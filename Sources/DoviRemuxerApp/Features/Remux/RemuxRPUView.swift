@@ -1,0 +1,156 @@
+import SwiftUI
+import DoviRemuxerCore
+
+struct RemuxL5Fields: View {
+    @Binding var area: ActiveArea
+    var body: some View {
+        HStack(spacing: 8) {
+            margin(localized("Top"), value: $area.top)
+            margin(localized("Bottom"), value: $area.bottom)
+            margin(localized("Left"), value: $area.left)
+            margin(localized("Right"), value: $area.right)
+        }.fixedSize()
+    }
+    private func margin(_ title: String, value: Binding<Int>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(.secondary).fixedSize()
+            AnalysisTextField("0", value: value).accessibilityLabel(localized("L5 \(title)"))
+        }.frame(width: 65)
+    }
+}
+
+struct RemuxSourceRPUView: View {
+    @Binding var source: RemuxSource
+    let rules: BatchRules
+    let detect: () -> Void
+    let chooseJSON: () -> Void
+    let saveExample: () -> Void
+    var inspect: () -> Void = {}
+    @State private var json: (identity: String, result: Result<L5Configuration, Error>)?
+    private enum L5Selection: Hashable { case mode(RemuxL5Mode), detected }
+    private var effective: RemuxRPUOptions { source.effectiveRPU(rules: rules) }
+    private var jsonResult: Result<L5Configuration, Error>? { json?.identity == jsonIdentity ? json?.result : nil }
+    private var jsonError: Error? { if case .failure(let error) = jsonResult { error } else { nil } }
+    private var jsonIdentity: String {
+        guard effective.l5 == .file, let file = effective.l5File else { return "" }
+        let video = source.tracks.first { $0.kind == .video && $0.selected }
+        return ((try? FileStamp(file).key) ?? file.path) + "|\(video?.width ?? 0)x\(video?.height ?? 0)"
+    }
+    private var l5Selection: Binding<L5Selection> {
+        Binding(get: { source.usesDetectedL5(rules: rules) ? .detected : .mode(effective.l5) }, set: { choice in
+            if case .mode(let mode) = choice {
+                value(.l5, \.l5).wrappedValue = mode
+            }
+        })
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Toggle(localized("Fix RPU"), isOn: value(.rpu, \.enabled)).font(.headline)
+                RemuxRuleResetButton(source: $source, rule: .rpu)
+                Spacer()
+            }
+            if effective.enabled {
+                HStack(spacing: 6) {
+                    ruleLabel(.l5)
+                    // Native popup widths also depend on their menu items.
+                    Picker(localized("L5"), selection: l5Selection) {
+                        if source.usesDetectedL5(rules: rules) {
+                            Text(source.detectedL5Area != nil ? localized("Detected") : localized("Detection"))
+                                .frame(width: 70, alignment: .leading).tag(L5Selection.detected).disabled(true)
+                        }
+                        ForEach(RemuxL5Mode.allCases, id: \.self) { Text($0.title).frame(width: 70, alignment: .leading).tag(L5Selection.mode($0)) }
+                    }.labelsHidden().frame(width: 110)
+                    if effective.l5 == .file {
+                        FileLoadButton(title: localized("L5 JSON file"), file: value(.l5, \.l5File), required: true,
+                                       error: jsonError.map { localized("Invalid L5 JSON") + "\n" + $0.localizedDescription },
+                                       validating: effective.l5File != nil && jsonResult == nil,
+                                       choose: chooseJSON, saveExample: saveExample)
+                    } else {
+                        Button(action: detect) { Text(localized("Detect")).frame(maxWidth: .infinity) }.frame(width: 110)
+                            .disabled(!source.canDetectL5(rules: rules, preservingManual: false))
+                        detectionStatus
+                    }
+                    Button(localized("Inspect L5"), action: inspect).fixedSize()
+                    Spacer(minLength: 0)
+                }
+                if effective.l5 == .file, case .success(let value) = jsonResult {
+                    Text(value.rangeDescription).font(.caption).textSelection(.enabled)
+                }
+                if source.usesDetectedL5(rules: rules) {
+                    if let area = source.detectedL5Area {
+                        HStack(alignment: .bottom, spacing: 8) {
+                            RemuxL5Fields(area: .constant(area)).disabled(true)
+                            Button(localized("Edit")) { source.useConstantL5(area) }.controlSize(.small).fixedSize().frame(height: 24)
+                                .help(localized("Copy detected values to Constant and edit them"))
+
+                            Spacer(minLength: 0)
+                        }
+                    } else if !source.hasL5DetectionAttempt {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                            Text(localized("L5 will be detected at Run. You can also use Detect.")).inlineFont(.caption1)
+                        }.foregroundStyle(.orange)
+                    }
+                } else if effective.l5 == .constant {
+                    RemuxL5Fields(area: value(.l5, \.area))
+                }
+                HStack(spacing: 6) {
+                    ruleLabel(.l6)
+                    Picker(localized("L6"), selection: value(.l6, \.fixL6)) {
+                        Text(localized("Keep")).frame(width: 70, alignment: .leading).tag(false)
+                        Text(localized("Auto")).frame(width: 70, alignment: .leading).tag(true)
+                    }.labelsHidden().frame(width: 110)
+                    Spacer(minLength: 0)
+                }
+                option(.firstCut, \.firstCut)
+                option(.lastCut, \.lastCut)
+                option(.edgeCuts, \.edgeCuts)
+                option(.saveRPU, \.saveRPU)
+            }
+        }
+        .task(id: jsonIdentity) {
+            json = nil
+            guard effective.l5 == .file, let file = effective.l5File else { return }
+            let identity = jsonIdentity
+            let result = Result {
+                let video = source.tracks.first { $0.kind == .video && $0.selected }
+                return try L5Configuration.read(file, width: video?.width, height: video?.height)
+            }
+            json = (identity, result)
+        }
+    }
+    @ViewBuilder private var detectionStatus: some View {
+        if source.usesDetectedL5(rules: rules), source.hasL5DetectionAttempt {
+            let consistent = source.l5Detection?.status == .consistent
+            let usable = source.detectedL5Area != nil
+            let text = source.l5DetectionFailure ?? (consistent ? localized("All samples agree. This L5 will be used.")
+                : localized("More than half of all samples agree. This L5 will be used, but inspect the samples before remuxing."))
+            Image(systemName: consistent ? "checkmark.circle.fill" : usable ? "exclamationmark.triangle.fill" : "xmark.circle.fill")
+                .foregroundStyle(consistent ? Color.green : usable ? .orange : .red)
+                .fastHelp(text).accessibilityLabel(text)
+        }
+    }
+    private func value<T>(_ rule: RemuxRule, _ path: WritableKeyPath<RemuxRPUOptions, T>) -> Binding<T> {
+        Binding(get: { effective[keyPath: path] }, set: { updated in
+            if rule == .l5, !source.customRules.contains(.l5) {
+                source.rpu.l5 = effective.l5; source.rpu.area = effective.area; source.rpu.l5File = effective.l5File
+            }
+            if rule == .l5 { source.l5DetectionActive = false }
+            source.rpu[keyPath: path] = updated; source.customRules.insert(rule)
+        })
+    }
+    private func option(_ rule: RemuxRule, _ path: WritableKeyPath<RemuxRPUOptions, Bool>) -> some View {
+        HStack {
+            Toggle(rule.title, isOn: value(rule, path))
+            RemuxRuleResetButton(source: $source, rule: rule)
+            Spacer()
+        }
+    }
+    private func ruleLabel(_ rule: RemuxRule) -> some View {
+        HStack(spacing: 4) {
+            Text(rule == .l5 ? localized("L5") : localized("L6"))
+            RemuxRuleResetButton(source: $source, rule: rule, alwaysVisible: true).frame(width: 20)
+        }.frame(width: 40, alignment: .leading)
+    }
+}

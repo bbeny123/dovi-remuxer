@@ -1,0 +1,262 @@
+{
+  // Copy to config.json to use these settings. Omitted entries use the app defaults.
+  // Saving in the app replaces the file with standard JSON and removes comments.
+
+  "copy_external_srt": true,                  // Separate SRT sidecars; mux inclusion is independent.
+  "subfolders": true,
+  "folder_search_levels": 3,
+  "search_subfolders_if_empty": true,         // Auto-enable Subfolders only for an empty list and a folder with no direct inputs.
+
+  // First available writable location. Set this before running jobs.
+  "temp_directories": [],
+  "clean_temp_on_exit": false,
+  "rpu_location": "Output directory",         // "Temp", "Beside source" or "Output directory".
+  "find_rpu_in_output": true,
+  "find_rpu_at_source": true,
+  "create_subfolder": true,
+  "remember_output_directory": false,
+  "sample_length": 15.0,                      // Starting duration in seconds when Sample is enabled manually.
+  "watcher_folder": "",                       // Prefill Watcher's folder at launch. Start is manual.
+  "comparison_auto_shift_fallback": true,     // Info/RPU only; never Hybrid.
+
+  // Startup defaults; changes in workspace views affect only the current session.
+  "comparison_trim": 100,                     // Frames removed from each end of normalized RPU copies.
+  "plot_trim": 100,                           // Frames skipped at each end of plots.
+  "l5_sample_count": 5,                       // 2–12; applies to the next L5 auto detection, including Remux Run.
+  "l5_black_threshold": 2,                    // 0–9; lower values preserve darker image content. 0 treats only RGB 0,0,0 as black.
+  "l5_pixel_tolerance": 0.5,                  // Percent of non-black pixels allowed per row/column: 0–1, in 0.1 steps. 0 allows none.
+
+  // HDR uses high-precision source luminance before preview tone mapping.
+  "l5_hdr_luminance": true,
+  "l5_hdr_threshold": 3.6,                    // 0–9, in 0.1 steps.
+  "l5_edge_refinement": 2,                    // Maximum extra inward correction: 0 (off), 1 or 2 pixels.
+  "l5_edge_threshold": 10,                    // 1–100%; weak edge signal and the maximum difference between retained lines.
+  "l5_stable_refinement": true,               // Remove weak lines before two image lines with similar brightness.
+  "l5_sub_black_refinement": true,            // Also allow 1–2 sub-black-average lines before a changing image, using the same edge threshold.
+  "l5_protect_bright_details": true,          // Veto sub-black refinement if a candidate line contains a contiguous bright detail.
+  "l5_bright_run": 16,                        // Consecutive pixels required to protect a candidate row/column (2–128).
+  "l5_bright_threshold": 5,                   // Bright-detail level as a percentage of the nominal signal range above black (1–100).
+  "l5_tone_map": "reinhard",
+  "comparison_inject_preset": "CM 4.0",       // "CM 2.9" or "Custom"
+  "comparison_inject_l4": false,
+  "comparison_inject_default": false,
+  "comparison_custom_inject_levels": "1,2,3,8,9,10",
+  "wrap_text": true,
+  "only_differences": false,
+  "subtitle_offsets_follow_shift": true,      // Move saved reference offsets when the subtitle target shift changes.
+  "subtitle_input_fps": "23.976",             // Initial frame rate for newly added SRT and TXT files.
+  "subtitle_target_fps": "23.976",            // Initial target FPS in Subtitles.
+  "log_collapsed": true,
+  "ffmpeg_log_output": "compact",             // "detailed" shows raw FFmpeg diagnostics and commands; applies immediately.
+
+  // Shared Output/Working session paths. Defaults apply at launch; queued jobs retain snapshots.
+  "storage": {
+    "output_directory": "",                   // Beside each source; Remember last base directory takes priority.
+    "app_data_directories": [                 // First available writable location, selected once at launch.
+      "~/Library/Application Support/DoviRemuxer/Metadata"
+    ],
+    "clean_app_data_on_startup": true,        // Removes data unused for at least 7 days, in the background.
+    "include_recovery_records": true,         // Include checkpoints and Custom-location records in App data cleanup.
+    "remux": {
+      "output": true,
+      "working": true,
+      "output_directory": "",                 // Independent startup default, used only when output=false.
+      "working_directory": ""                 // Independent startup default, empty uses the shared default.
+    },
+    "export": {
+      "output": true,
+      "working": true,
+      "output_directory": "",
+      "working_directory": ""
+    },
+    "hybrid": {
+      "output": true,
+      "working": true,
+      "output_directory": "",
+      "working_directory": ""
+    },
+    "info": {
+      "output": true,
+      "working": true,
+      "output_directory": "",
+      "working_directory": ""
+    }
+  },
+
+  // Remux Shared rules at startup. L5 JSON is per source.
+  "remux": {
+    "audio_languages": [],                    // Additional audio languages after first audio and its TrueHD compatibility track.
+    "srt_languages": [],                      // SRT and mov_text; external SRT is not language-filtered.
+    "pgs_languages": [],
+    "audio_all_languages": false,             // All includes every audio track and preserves the language list.
+    "srt_all_languages": false,               // All SRT and mov_text tracks; does not include PGS or ASS.
+    "pgs_all_languages": false,
+    "format": "auto",
+    "nearby_srt": true,
+    "keep_chapters": true,
+    "keep_attachments": true,
+    "l5_detection": true,                     // Run detects missing results. A majority warns; unresolved L5 blocks Run.
+    "rpu": {
+      "enabled": false,
+      "l5": "keep",                           // "constant" uses area; l5_detection above selects Detection instead.
+      "fix_l6": true,
+      "first_cut": true,
+      "edge_cuts": true,
+      "last_cut": true,
+      "save_rpu": true,
+      "area": {
+        "top": 0,
+        "bottom": 0,
+        "left": 0,
+        "right": 0
+      }
+    }
+  },
+
+  // Export startup defaults. Language lists are independent of Remux; create_subfolder above is shared.
+  // Sample starts off. Edits in Export are for the current session.
+  "export": {
+    "audio_languages": [],
+    "srt_languages": [],
+    "pgs_languages": [],
+    "kinds": ["RPU"],                         // HEVC, RPU, L5 JSON, SRT, Topsubs, PNG, MP3, Cuts TXT, Cuts EDL
+    "layers": ["Full HEVC"],                  // Any combination of Full HEVC, BL and EL.
+    "audio_all_languages": false,
+    "srt_all_languages": false,
+    "pgs_all_languages": false,
+    "maximum_y": 600,
+    "automatic_pictures": true,
+    "picture_times": "",                      // Manual PNG timestamps, e.g. "30, 00:01:00".
+    "tone_map": "reinhard",                   // reinhard, hable, mobius, clip, none
+    "fps": ""                                 // Fallback only; blank means 23.976. Video uses detected FPS.
+  },
+
+  // Hybrid defaults. Nearby SRT is always discovered; this controls selection.
+  "hybrid": {
+    // Language filters apply to Base only. Donor tracks and nearby SRT start unchecked.
+    // First Base audio + TrueHD compatibility is selected regardless of language.
+    "audio_languages": [],
+    "srt_languages": [],
+    "pgs_languages": [],
+    "audio_all_languages": false,
+    "srt_all_languages": false,
+    "pgs_all_languages": false,
+    "nearby_srt": true,
+    "nearby_srt_languages": [],
+    "nearby_srt_all_languages": true,
+    "show_donor": false,                      // Show Donor audio/subtitles in Hybrid; selection is unchanged.
+    "chapters": "fallback",                   // "none", "base", or Base chapters, otherwise Donor.
+    "attachments": "base",                    // "none", "base", "both"
+    "output": "Auto",                         // Auto, RPU, HEVC, MKV, MP4
+    "analysis_detection": false,              // Separate analysis L5 starts at Constant; true starts at Detection.
+    "quick_shift_seconds": 180,               // Donor prefix only; a prepared full RPU takes priority.
+    "prores_encoder": "VideoToolbox",         // Or "prores_ks".
+    // "prores_profile": 2,                   // 0 Proxy, 1 LT, 2 422, 3 422 HQ, 4 4444, 5 4444 XQ. Omit for Auto.
+    "fix": {
+      "l5_mode": "Detection",                 // Auto, From base, From donor, Constant, Detection
+      "fix_l6": true,
+      "l6_mode": "Auto",                      // Auto, From base, From donor, Constant
+      "first_cut": true,
+      "edge_cuts": true,
+      "last_cut": true,
+      "area": {
+        "top": 0,
+        "bottom": 0,
+        "left": 0,
+        "right": 0
+      }
+    }
+  },
+
+  "diff": {
+    // Two-column comparisons only; appearance applies immediately in the GUI.
+    "font_size": 12,                          // 8–32 pt
+    "color_text": true,
+    "background": false,
+    "bold": true,
+    "underline": false,
+    "italic": false
+  },
+
+  "subtitle_normalization": {
+    "ellipsis": "dots",
+    "italics": "cue"
+  },
+
+  "subtitle_comparison": {
+    "ignore_italics": false,
+    "ignore_position": false,
+    "ignore_dashes": true,
+    "ignore_ellipsis": true
+  },
+
+  "check": {
+    // Fixed severity; disable individual checks by their stable IDs.
+    "disabled": [],                           // e.g. ["italics", "top_alignment"]
+
+    // Independent of Remux and Export language filters; [] skips required subtitle languages.
+    "subtitle_languages": [],
+    "require_movie_title": true,
+    "require_episode_title": true
+  },
+
+  "tools": {
+    // Optional. Missing mkvpropedit skips the MKV writing-application update.
+    // "mkvpropedit": "/opt/homebrew/bin/mkvpropedit",
+    // Optional absolute paths. Executables are discovered in /opt/homebrew/bin, /usr/local/bin and PATH.
+    // "cm_analyze": "/path/to/cm_analyze",
+    // "mediainfo": "/opt/homebrew/bin/mediainfo",
+    // FEL reconstruction dependencies. Libraries are discovered in /opt/homebrew/lib and /usr/local/lib.
+    // "vspipe": "/opt/homebrew/bin/vspipe",
+    // "ffms2": "/path/to/libffms2.dylib",
+    // "felbaker": "/path/to/libfelbaker.dylib",
+  },
+
+  "watcher": {
+    "always_include_subfolders": true,        // Use folder_search_levels regardless of the window's Subfolders switch.
+    "interval": 5.0,
+    "sample": 2.0,
+    "timeout": 5.0,
+    "minutes": 5.0,
+
+    // Mixed samples with at most this many CM 4.0 frames are reported as CM 2.9.
+    // Pure CM 4.0 samples remain CM 4.0; zero disables the mixed-sample tolerance.
+    "cm40_threshold": 2
+  },
+
+  "working_files": {
+    // Defaults for intermediate directories; session views also allow Custom directory.
+    // ProRes and RPU are kept; owned large intermediates are removed after their last use.
+    "base_hevc": {
+      "location": "Temp"
+    },
+    "hybrid_hevc": {
+      "location": "Temp"
+    },
+    "fel_layers": {
+      "location": "Temp"
+    },
+    "mux_mkv": {
+      "location": "Temp"
+    },
+    "prores": {
+      "location": "Temp"
+    },
+    "final_rpu": {
+      "location": "Output directory"
+    },
+    "generated_rpu": {
+      "location": "Output directory"
+    }
+  },
+
+  "l5_preview": {
+    "initial_view": "corners",                // Or "full". Applies to new sources in Info and Inspect L5.
+    "full_zoom": 1.0,                         // 1–256, relative to fitting the full image in the preview.
+    "corner_zoom": 4.0,                       // 4–32.
+    "shadows": 0.0,                           // 0–100; shared by Full and all corner modes.
+    "per_source": true,                       // Session-only memory per input; false shares adjustments across inputs.
+    "zoom_modifiers": ["command", "option"],  // Any selected modifier + scroll zooms; option/control/shift also supported. [] disables.
+    "swap_boundary_clicks": false             // Default: left toggles shading, right hides both; either restores hidden boundaries.
+  }
+}

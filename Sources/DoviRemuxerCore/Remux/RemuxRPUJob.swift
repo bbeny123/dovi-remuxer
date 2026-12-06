@@ -1,0 +1,421 @@
+import Foundation
+
+/// Prepares replacement video for an RPU edit, a missing Matroska DV record, or separate DV7 layers.
+struct RemuxRPUJob {
+    static let timestampVersion = 6
+
+    private struct PreparedVideo {
+        let video: FileStamp
+        let timestamps: FileStamp?
+        let offset: Double
+        let temporary: [URL]
+    }
+
+    let request: RemuxRequest
+    let recovery: RemuxRecovery
+    let tools: Tools
+    let service: RPUService?
+    let runner: ToolRunner
+    let log: LogSink
+
+    func run() throws -> (plan: RemuxPlan, files: [FileStamp]) {
+        let plan = try request.plan()
+        let service = service ?? RPUService(tools: tools, temp: request.options.tempDirectory)
+        let (kind, settings) = try Self.operation(plan)
+        let checkpointInputs = plan.inputFiles + recovery.originalRPUs.map { URL(fileURLWithPath: $0.path) }
+        let workspace = try TaskWorkspace(input: request.asset.url, kind: kind, root: request.options.tempDirectory, runner: runner, log: log,
+                                          additionalInputs: recovery.inputs)
+        var temporary: [URL] = []
+        let inputs = Set(plan.inputFiles.map { $0.resolvingSymlinksInPath() })
+        let outputs = plan.outputFiles.filter { !inputs.contains($0.resolvingSymlinksInPath()) }
+        let stage = if plan.joinsDV7 { "Remux dual-track Dolby Vision" }
+                    else { plan.fixesRPU ? "Fix RPU remux" : "Restore MKV Dolby Vision" }
+        let files = try workspace.delegatedStage(stage, inputs: checkpointInputs, settings: settings, outputs: outputs, removing: { temporary }) { _ in
+            for stamp in Set((request.asset.tracks + request.chosen).compactMap(\.sourceStamp)) {
+                guard try FileStamp(URL(fileURLWithPath: stamp.path)) == stamp else { throw DoviRemuxerError(localized("Input files changed since the job was added. Reload them and add a new job.")) }
+            }
+            var video = request.chosen.first { $0.kind == .video }!
+            if let pair = video.dualTrackDV7 {
+                try VideoTimestamps.validateDualTrackMP4(video.source, baseIndex: pair.base, tools: tools, runner: runner, log: log)
+            }
+            let rawRate = try plan.fixesRPU && video.source.pathExtension.lowercased() == "hevc" ? plan.rawFrameRate(video) : nil
+            let correction = try plan.fixesRPU ? fixRPU(video, plan: plan, rawRate: rawRate, service: service, workspace: workspace) : nil
+            let needsInjection = correction.map { correction in
+                correction.original != correction.fixed.rpu || request.options.sampleSeconds == nil
+                    && !service.isFullExtraction(correction.fixed.file, from: video.source)
+            } ?? false
+            let inferMKVCompatibility = plan.format == .mkv && video.canRestoreMKVDVRecord && video.dolbyVisionHDR != nil
+            if let correction, video.dvProfile == nil, needsInjection || inferMKVCompatibility {
+                video.dvProfile = try service.summary(correction.original, runner: runner, log: log).profile
+            }
+            if video.dvProfile == 8, video.dvBLCompatibilityID == nil, plan.format == .mp4 || inferMKVCompatibility {
+                video.dvBLCompatibilityID = video.dolbyVisionHDR?.rawValue
+            }
+            var child = request
+            child.options.rpu.enabled = false
+            var childInputs: [FileStamp] = []
+            if needsInjection || plan.rebuildsMKVVideo || (inferMKVCompatibility && video.dvProfile == 8) {
+                let timeline = try VideoTimeline.read(video: video, remainingTracks: request.chosen, output: plan.format,
+                                                      sample: request.options.sampleSeconds != nil, tools: tools, runner: runner, log: log)
+                let metadata = try RemuxVideoMetadata.read(video, tools: tools, runner: runner, log: log)
+                let prepared: PreparedVideo
+                if let correction, needsInjection {
+                    if correction.original != correction.fixed.rpu {
+                        workspace.emit("Fix RPU", .stage, localized("RPU changed; preparing video with the same DV profile and enhancement layer."))
+                    }
+                    prepared = try prepareVideo(video, rpu: correction.original, fixed: correction.fixed.rpu, plan: plan, rawRate: rawRate,
+                                                timeline: timeline, metadata: metadata, service: service, workspace: workspace)
+                } else {
+                    let store = try WorkingFileStore(source: video.source, output: plan.output.deletingLastPathComponent(),
+                                                     temp: request.options.tempDirectory, options: request.options.workingFiles)
+                    let filter = try RemuxVideoMetadata.hdrFilter(for: video, tools: tools, runner: runner, log: log)
+                    let recipe = FileStamp.hash("MKV Dolby Vision \(Self.timestampVersion)|\(workspace.folder.path)" + (filter ?? ""))
+                    let raw = try store.path(.baseHEVC, recipe: recipe)
+                    let timing = workspace.artifact("Timestamps", settings: recipe, extension: "txt")
+                    let files = try videoAndTimestamps(video, raw: raw, timestamps: timing, timeline: timeline, filter: filter, workspace: workspace)
+                    prepared = PreparedVideo(video: files[0], timestamps: files[1], offset: 0, temporary: [raw, timing])
+                }
+                let replacementURL = URL(fileURLWithPath: prepared.video.path)
+                // Auto is already resolved. The recovered DV profile must not change the mux or its timeline.
+                child.options.format = plan.format
+                child.options.videoTimestamps = prepared.timestamps.map { URL(fileURLWithPath: $0.path) }
+                child.options.replacementVideoOffset = prepared.offset
+                if timeline.sourceOffset != 0 { child.options.replacementSourceOffset = timeline.sourceOffset }
+                if let offset = request.options.sourceOffsets[video.source.resolvingSymlinksInPath().path] {
+                    child.options.sourceOffsets[prepared.video.path] = offset
+                }
+                child.options.replacementVideoMetadata = metadata
+                childInputs = [prepared.video] + [prepared.timestamps].compactMap { $0 }
+                var replacement = Track(source: replacementURL, index: 0, kind: .video, codec: "hevc")
+                replacement.selected = true; replacement.mkvID = 0
+                replacement.dvProfile = video.dvProfile
+                replacement.hasDVConfiguration = plan.format == .mp4
+                replacement.dvBLCompatibilityID = video.dvBLCompatibilityID
+                if plan.format == .mp4, try video.writesMP4ColorRecord(tools: tools, runner: runner, log: log) {
+                    replacement.needsMP4ColorRecord = true
+                }
+                if video.mp4HEVCSampleEntry == "hev1" { replacement.inBandHEVCParameters = true }
+                replacement.frameRate = rawRate ?? video.frameRate; replacement.title = video.title; replacement.language = video.language
+                replacement.mkvLanguageTag = metadata?.mkvLanguageTag
+                replacement.languageOverride = video.languageOverride; replacement.isExternal = true
+                replacement.isDefault = video.isDefault; replacement.forced = video.forced; replacement.hearingImpaired = video.hearingImpaired
+                replacement.sourceStamp = prepared.video
+                child.tracks = request.tracks.map { $0.id == video.id ? replacement : $0 }
+                temporary = prepared.temporary
+            } else { workspace.emit("Fix RPU", .reused, localized("RPU already matches the rules; skipping video extraction and injection.")) }
+            let result = try RemuxJob(tools: tools, runner: runner, service: service).run(child, recovery: recovery.requiring(childInputs), log: log)
+            try workspace.requireInputs(result.files)
+            var files = result.files.filter { !inputs.contains(URL(fileURLWithPath: $0.path)) }
+            if let output = plan.rpuOutput, let correction {
+                // Stream-copy sample boundaries depend on keyframes and B-frame order. Only the small
+                // sample is reread so its sidecar matches the actual result; full films reuse prepared RPU.
+                let savedRPU = try request.options.sampleSeconds == nil ? correction.fixed.file : service.extractedFile(plan.output, persistIntermediate: false, runner: runner, log: log)
+                files += try workspace.withInputs([savedRPU]) {
+                    try workspace.stage("Save fixed RPU", inputs: [URL(fileURLWithPath: savedRPU.path)], outputs: [output]) { files in
+                        try FileManager.default.copyItem(at: URL(fileURLWithPath: savedRPU.path), to: files[0])
+                        try recovery.record(FileStamp(files[0]), destination: output)
+                    }
+                }
+            }
+            return files
+        }
+        try recovery.checkInputs()
+        return (plan, files)
+    }
+
+    static func operation(_ plan: RemuxPlan) throws -> (kind: String, settings: String) {
+        struct Settings: Encodable {
+            let options: RemuxOptions
+            let tracks: [Track]
+            let attachments: [RemuxRequest.AttachmentSelection]
+            let repairsRecord: Bool?
+            let fixesOnlyStartingConsecutiveCuts: Bool?
+        }
+        let request = plan.request
+        // The checkpoint used this flag for both MP4 restoration and a dual-track MP4 join.
+        let writesMissingRecord = plan.rebuildsMKVVideo && request.chosen.contains(where: \.canRestoreMKVDVRecord)
+        let value = Settings(options: request.options.checkpointOptions, tracks: request.tracks,
+                             attachments: request.recoveryAttachments, repairsRecord: writesMissingRecord ? true : nil,
+                             fixesOnlyStartingConsecutiveCuts: plan.fixesOnlyStartingConsecutiveCuts)
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        let settings = String(decoding: try encoder.encode(value), as: UTF8.self)
+        return ("remux-rpu-" + FileStamp.hash(settings).prefix(16), settings)
+    }
+
+    private func fixRPU(_ video: Track, plan: RemuxPlan, rawRate: String?, service: RPUService,
+                        workspace: TaskWorkspace) throws -> (original: URL, fixed: RPUFixed) {
+        // RPU extraction currently addresses the primary video stream.
+        let media = video.source == request.asset.url ? request.asset : try Inspector(tools: tools, temp: request.options.tempDirectory).inspect(video.source, runner: runner, log: log)
+        guard media.tracks.first(where: { $0.kind == .video })?.index == video.index else {
+            throw DoviRemuxerError(localized("Fix RPU requires the primary video track. Other tracks can be remuxed with Fix RPU off."))
+        }
+        let output = plan.output.deletingLastPathComponent()
+        func readSample(_ seconds: Double, videoRate: String? = nil, missingRPU: String) throws -> FileStamp {
+            do { return try service.extractedFile(video.source, sampleSeconds: seconds, sampleVideoRate: videoRate, runner: runner, log: log) }
+            catch is NoRPUMetadata {
+                throw DoviRemuxerError(missingRPU)
+            }
+        }
+        let rpuFile: FileStamp
+        if let seconds = request.options.sampleSeconds {
+            rpuFile = try readSample(seconds, videoRate: rawRate,
+                                     missingRPU: localized("No RPU found within the sample. Increase the sample duration or turn off Fix RPU."))
+        } else if video.dvUncertain,
+                  let existing = try service.existingOriginalFile(video.source, outputDirectory: output, expectedProfile: video.dvProfile, runner: runner, log: log) {
+            rpuFile = existing
+        } else {
+            if video.dvUncertain {
+                _ = try readSample(Double(Inspector.dvProfileSampleSeconds),
+                                   missingRPU: localized("No RPU found in the initial sample. Extract full RPU first or turn off Fix RPU."))
+            }
+            rpuFile = try service.extractedFile(video.source, outputDirectory: output, expectedProfile: video.dvProfile, runner: runner, log: log)
+        }
+        let rpu = URL(fileURLWithPath: rpuFile.path)
+        try workspace.requireInputs([rpuFile])
+        if request.options.sampleSeconds == nil || video.dvProfile != nil {
+            let summary = try service.summary(rpu, runner: runner, log: log)
+            if let expected = video.dvProfile, summary.profile != expected {
+                throw DoviRemuxerError(localized("Extracted RPU has DV profile \(summary.profile). Expected profile \(expected)."))
+            }
+            if request.options.sampleSeconds == nil {
+                do {
+                    let frames = try service.videoFrameCount(video.source, runner: runner, log: log)
+                    guard summary.frames == frames else { throw DoviRemuxerError(localized("Video and RPU frame counts differ.")) }
+                } catch is VideoScanRequired {
+                    // This check uses header or cached counts only.
+                }
+            }
+        }
+        let options = request.options.appliedRPU
+        var fix = RPUFixOptions()
+        fix.l5Mode = .keep; fix.fixL6 = options.fixL6; fix.firstCut = options.firstCut; fix.edgeCuts = options.edgeCuts; fix.lastCut = options.lastCut
+        switch options.l5 {
+        case .keep: break
+        case .constant: fix.l5Mode = .manual; fix.area = options.area
+        case .file: fix.l5Mode = .file; fix.l5File = options.l5File
+        }
+        let fixed = try service.fixed(rpu, base: rpu, donor: nil, baseVideo: video.source, options: fix,
+                                      skipUnchanged: true, includeConsecutiveEndCuts: request.options.sampleSeconds == nil,
+                                      runner: runner, log: log)
+        try workspace.requireInputs([fixed.file])
+        return (rpu, fixed)
+    }
+
+    private func prepareVideo(_ video: Track, rpu: URL, fixed: URL, plan: RemuxPlan, rawRate: String?, timeline: VideoTimeline,
+                              metadata: RemuxVideoMetadata?, service: RPUService, workspace: TaskWorkspace) throws
+        -> PreparedVideo {
+        // Extraction depends on the selected stream and sample boundary. The last A/V rebase belongs to the mux.
+        let frameRate = rawRate ?? video.frameRate
+        let filter = try plan.format == .mkv && rawRate == nil
+            ? RemuxVideoMetadata.hdrFilter(for: video, tools: tools, runner: runner, log: log) : nil
+        let scope = try FileStamp.hash(["Remux HEVC \(Self.timestampVersion)", String(video.index), frameRate ?? "",
+                                       request.options.sampleSeconds.map { String($0) } ?? "full",
+                                       String(timeline.copyTimestamps), String(timeline.extractionOrigin),
+                                       filter ?? "",
+                                       FileStamp(tools["ffmpeg"]).key, FileStamp(tools["dovi_tool"]).key].joined(separator: "|"))
+        let stageInputs = [video.source, fixed, rpu]
+        let jobScope = try FileStamp.hash(([scope, workspace.folder.path] + stageInputs.map { try FileStamp($0).key }).joined(separator: "|"))
+        let store = try WorkingFileStore(source: video.source, output: plan.output.deletingLastPathComponent(), temp: request.options.tempDirectory, options: request.options.workingFiles)
+        let raw = try store.path(.baseHEVC, recipe: jobScope)
+        let extractedTiming = workspace.artifact("Extracted timestamps", settings: jobScope, extension: "txt")
+        let borrowedTiming = workspace.artifact("Exported HEVC timestamps", settings: jobScope, extension: "txt")
+        let originalTiming = workspace.artifact("HEVC timestamps", settings: jobScope, extension: "txt")
+        let injected = try store.path(.hybridHEVC, recipe: jobScope)
+        let prepared = try store.path(.muxMKV, recipe: jobScope)
+        let stage = "HEVC inject"
+        let stageOutputs = [injected, originalTiming]
+        let offset = timeline.extractionOrigin - timeline.muxOrigin
+        let hasPrepared = try plan.format == .mp4 && workspace.completed("DV configuration", inputs: stageInputs, outputs: [prepared])
+        let workingKey = try request.workingFileKey
+        let injectedFiles = try hasPrepared
+            ? workspace.recordedFiles(stage, inputs: stageInputs, settings: scope, outputs: stageOutputs)
+            : workspace.stage(stage, inputs: stageInputs, settings: scope, outputs: stageOutputs, workingFile: (.hybridHEVC, workingKey, [])) { files in
+                if try linkPreparedVideo(stage: stage, inputs: stageInputs, settings: scope, staging: files, workspace: workspace) {
+                    workspace.emit(stage, .reused, localized("Reusing verified HEVC from another remux."))
+                    return
+                }
+                let rawFile: URL
+                var sourceFiles: [FileStamp] = []
+                if let rawRate, request.options.sampleSeconds == nil {
+                    rawFile = video.source
+                    let count = try service.summary(rpu, runner: runner, log: log).frames
+                    let fps = try MediaTime.fps(rawRate)
+                    let times = (0..<count).map { String(Double($0) * 1000 / fps) }
+                    try ("# timestamp format v2\n" + times.joined(separator: "\n") + "\n").write(to: files[1], atomically: true, encoding: .utf8)
+                } else {
+                    var extraction = timeline
+                    extraction.muxOrigin = timeline.extractionOrigin
+                    if request.options.sampleSeconds == nil,
+                       let exported = ExportPlan.publishedFullHEVC(.combined, from: video.source,
+                           temp: request.options.tempDirectory, colorFilter: filter) {
+                        let times = try workspace.stage("Base timestamps", inputs: [video.source], outputs: [borrowedTiming]) { staging in
+                            try copyVideo(video, timestamps: staging[0], timeline: extraction) {
+                                try service.summary(rpu, runner: runner, log: log).frames
+                            }
+                        }
+                        sourceFiles = [exported] + times
+                        workspace.emit("HEVC", .reused, localized("Existing HEVC from Export: ") + exported.path)
+                    } else {
+                        sourceFiles = try videoAndTimestamps(video, raw: raw, timestamps: extractedTiming, timeline: extraction,
+                                                             rawRate: rawRate, filter: filter, workspace: workspace) {
+                            try request.options.sampleSeconds == nil ? service.summary(rpu, runner: runner, log: log).frames : nil
+                        }
+                    }
+                    rawFile = URL(fileURLWithPath: sourceFiles[0].path)
+                }
+                try workspace.withInputs(sourceFiles) {
+                    if !sourceFiles.isEmpty {
+                        try FileManager.default.copyItem(at: URL(fileURLWithPath: sourceFiles[1].path), to: files[1])
+                    }
+                    do {
+                        _ = try muxStart(in: files[1], shiftedBy: offset)
+                    } catch {
+                        for file in [raw, extractedTiming, borrowedTiming] where workspace.owns(file) { try? workspace.removeTemporary(file) }
+                        throw error
+                    }
+                    var injectionRPU = fixed
+                    if request.options.sampleSeconds != nil {
+                        let times = try String(contentsOf: files[1], encoding: .utf8).split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }
+                        injectionRPU = try service.sync(fixed, baseFrames: times.count, shift: 0, runner: runner, log: log)
+                    }
+                    try service.inject(injectionRPU, into: rawFile, output: files[0], source: video.source, runner: runner, log: log)
+                }
+            }
+        for file in [raw, extractedTiming, borrowedTiming] where workspace.owns(file) { try workspace.removeTemporary(file) }
+        var timing = injectedFiles[1]
+        var workingTimestamps = [originalTiming]
+        if offset != 0 {
+            let timestamps = workspace.artifact("Mux timestamps", settings: timing.key + "|" + String(offset), extension: "txt")
+            timing = try workspace.withInputs([timing]) {
+                try workspace.stage("Remux timestamps", inputs: [originalTiming], settings: String(offset), outputs: [timestamps]) { files in
+                    try VideoTimestamps.shift(originalTiming, by: offset, to: files[0])
+                }[0]
+            }
+            workingTimestamps.append(timestamps)
+        }
+        let timingFile = URL(fileURLWithPath: timing.path)
+        let start = try workspace.withInputs([timing]) { try muxStart(in: timingFile) }
+        if plan.format == .mp4 {
+            let videoFiles: [FileStamp]
+            if hasPrepared {
+                videoFiles = try workspace.recordedFiles("DV configuration", inputs: stageInputs, outputs: [prepared])
+            } else {
+                videoFiles = try workspace.withInputs([injectedFiles[0], timing]) {
+                    try workspace.stage("DV configuration", inputs: stageInputs, outputs: [prepared], workingFile: (.muxMKV, workingKey, [timingFile])) { files in
+                        let args = ["-o", files[0].path, "--timestamps", "0:" + timingFile.path,
+                                    "--default-duration", "0:\(frameRate ?? "24000/1001")fps"]
+                            + (metadata?.arguments(id: 0) ?? []) + ["=" + injectedFiles[0].path]
+                        try RemuxMux.run(RemuxMux.matroska(tools, args), tools: tools, runner: runner, job: request.asset.url,
+                                         stage: "DV configuration", source: video.source, log: log)
+                    }
+                }
+            }
+            if (try? FileStamp(injected)) == injectedFiles[0] { try workspace.removeTemporary(injected) }
+            return PreparedVideo(video: videoFiles[0], timestamps: nil, offset: start, temporary: [prepared] + workingTimestamps)
+        }
+        return PreparedVideo(video: injectedFiles[0], timestamps: timing, offset: 0, temporary: [injected] + workingTimestamps)
+    }
+
+    private func muxStart(in timestamps: URL, shiftedBy offset: Double = 0) throws -> Double {
+        let start = try VideoTimestamps.first(in: timestamps, shiftedBy: offset)
+        guard start >= 0 else {
+            throw DoviRemuxerError(localized("Fix RPU cannot remux video with negative presentation timestamps. Use the untrimmed source or turn off Fix RPU."))
+        }
+        return start
+    }
+
+    private func linkPreparedVideo(stage: String, inputs: [URL], settings: String, staging: [URL], workspace: TaskWorkspace) throws -> Bool {
+        let manager = FileManager.default
+        let root = request.options.tempDirectory
+        let source = try TemporaryStorage.sourceDirectory(request.asset.url, root: root)
+        let folders = try manager.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)
+        for entry in folders where entry.lastPathComponent.hasPrefix("remux-rpu-") {
+            try runner.checkCancellation()
+            let folder = try TemporaryStorage.operationDirectory(request.asset.url, kind: entry.lastPathComponent, root: root)
+            guard folder.path != workspace.folder.path else { continue }
+            let files = TaskWorkspace.cachedFiles(stage, inputs: inputs, settings: settings, folder: folder)
+            if try linkPreparedVideo(files, to: staging) { return true }
+        }
+        return false
+    }
+
+    private func linkPreparedVideo(_ files: [FileStamp], to staging: [URL]) throws -> Bool {
+        guard files.count == 2, let identity = files[0].identity else { return false }
+        let video = URL(fileURLWithPath: files[0].path), timing = URL(fileURLWithPath: files[1].path)
+        guard let timestamps = try? Data(contentsOf: timing), (try? FileStamp(timing)) == files[1] else { return false }
+        // Each job owns a name for the same inode. Its cleanup cannot unlink another job's name.
+        let manager = FileManager.default
+        guard (try? manager.linkItem(at: video, to: staging[0])) != nil else { return false }
+        let link = try? FileStamp(staging[0])
+        let linkPath = staging[0].deletingLastPathComponent().resolvingSymlinksInPath()
+            .appendingPathComponent(staging[0].lastPathComponent).path
+        guard link?.path == linkPath,
+              link?.identity == identity, link?.size == files[0].size, link?.modified == files[0].modified else {
+            try manager.removeItem(at: staging[0])
+            return false
+        }
+        try timestamps.write(to: staging[1], options: .atomic)
+        return true
+    }
+
+    private func videoAndTimestamps(_ video: Track, raw: URL, timestamps: URL, timeline: VideoTimeline, rawRate: String? = nil,
+                                    filter: String? = nil, workspace: TaskWorkspace,
+                                    expectedFrames: () throws -> Int? = { nil }) throws -> [FileStamp] {
+        let pair = video.dualTrackDV7
+        let stage = pair == nil ? "Base HEVC and timestamps" : "Join DV7 layers and keep BL timestamps"
+        let sharingKey = pair == nil ? nil : request.dualTrackSharingKey
+        return try workspace.stage(stage, inputs: [video.source], outputs: [raw, timestamps],
+                                   workingFile: (.baseHEVC, try request.workingFileKey, []), sharingKey: sharingKey) { staging in
+            if let sharingKey {
+                let candidates = try request.reusableDualTrackVideo(key: sharingKey, directory: raw.deletingLastPathComponent(), excluding: workspace.folder)
+                for files in candidates {
+                    try runner.checkCancellation()
+                    if try linkPreparedVideo(files, to: staging) {
+                        workspace.emit(stage, .reused, localized("Reusing verified HEVC from another remux."))
+                        return
+                    }
+                }
+            }
+            let base = pair == nil ? staging[0] : staging[0].deletingPathExtension().appendingPathExtension("bl.hevc")
+            let enhancement = staging[0].deletingPathExtension().appendingPathExtension("el.hevc")
+            let layers = pair == nil ? [] : [base, enhancement]
+            for file in layers where FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+            defer {
+                for file in layers { try? FileManager.default.removeItem(at: file) }
+            }
+            try copyVideo(video, base: base, enhancement: pair == nil ? nil : enhancement, timestamps: staging[1],
+                          timeline: timeline, rawRate: rawRate, filter: filter, expectedFrames: expectedFrames)
+            if pair != nil {
+                _ = try runner.run(DualTrackDV7.muxCommand(base: base, enhancement: enhancement, output: staging[0], tools: tools),
+                                   job: request.asset.url.lastPathComponent, stage: "HEVC", source: video.source, log: log)
+            }
+        }
+    }
+
+    private func copyVideo(_ video: Track, base: URL? = nil, enhancement: URL? = nil, timestamps: URL, timeline: VideoTimeline,
+                           rawRate: String? = nil, filter: String? = nil, expectedFrames: () throws -> Int?) throws {
+        var args = ["-v", "error", "-nostdin", "-xerror"]
+        if timeline.copyTimestamps {
+            // Match video-only sample extraction, then apply the final mux origin to framecrc.
+            args += ["-copyts"]
+            if timeline.extractionOrigin != 0 { args += ["-itsoffset", String(-timeline.extractionOrigin)] }
+        }
+        if let rawRate { args += ["-r", rawRate] }
+        args += ["-i", video.source.path]
+        var stream = ["-map", "0:\(video.index)", "-c:v", "copy"]
+        if let seconds = request.options.sampleSeconds { stream += ["-t", String(seconds)] }
+        if let base {
+            args += stream
+            if let filter { args += ["-bsf:v", filter] }
+            args += ["-f", "hevc", base.path]
+        }
+        if let pair = video.dualTrackDV7, let enhancement {
+            args += ["-map", "0:\(pair.enhancement)", "-c:v", "copy", "-f", "hevc", enhancement.path]
+        }
+        args += stream + ["-f", "framecrc", timestamps.path]
+        try RemuxMux.run(ToolCommand(tools["ffmpeg"], args), tools: tools, runner: runner, job: request.asset.url,
+                         stage: "HEVC", source: video.source, log: log)
+        try VideoTimestamps.convertFrameCRC(timestamps, rawFPS: rawRate.map(MediaTime.fps), expectedFrames: expectedFrames(),
+                                            offset: timeline.extractionOrigin - timeline.muxOrigin)
+    }
+}

@@ -1,0 +1,253 @@
+import Foundation
+import Observation
+import DoviRemuxerCore
+
+enum JobStatus: String {
+    case waiting = "Waiting", running = "Running", stopping = "Stopping"
+    case done = "Completed", failed = "Error", stopped = "Stopped"
+    var active: Bool { self == .running || self == .stopping }
+
+    var title: String {
+        switch self {
+        case .waiting: localized("Waiting")
+        case .running: localized("Running")
+        case .stopping: localized("Stopping")
+        case .done: localized("Completed")
+        case .failed: localized("Error")
+        case .stopped: localized("Stopped")
+        }
+    }
+}
+
+@MainActor @Observable final class QueuedJob: Identifiable {
+    let id = UUID()
+    let task: JobTask
+    var input: URL { task.input }
+    let tools: Tools
+    let batchID: UUID?
+    let added = Date()
+    var logDirectory: URL
+    var status = JobStatus.waiting
+    var stage = localized("Waiting to start")
+    var error: String?
+    var events: [LogEvent] = []
+    var logURL: URL { logDirectory.appendingPathComponent("\(id.uuidString).jsonl") }
+    // Events arrive after the archive opens, and completed jobs retain a tail.
+    var hasLogHistory: Bool { !events.isEmpty }
+    var value: RemuxPlan? { task.remux }
+    var results: [URL] = []
+    var rpuExtractionKeys: Set<String> = []
+    var completion: ((QueuedJob) -> Void)?
+    fileprivate var leases: JobLeases?
+
+    init(task: JobTask, tools: Tools, batchID: UUID?, logDirectory: URL) {
+        self.task = task; self.tools = tools
+        self.batchID = batchID; self.logDirectory = logDirectory
+    }
+    func append(_ event: LogEvent) {
+        let limit = status.active ? RemuxModel.logLimit : 200
+        if events.count >= limit { events.removeFirst(max(1, events.count - limit + limit / 4)) }
+        events.append(event); stage = event.stage
+    }
+    func finish(_ status: JobStatus, error: String? = nil) {
+        self.status = status; self.error = error; leases = nil
+        // Full history is on disk; inactive jobs only retain a small tail in memory.
+        if events.count > 200 { events.removeFirst(events.count - 200) }
+    }
+}
+
+fileprivate struct JobLeases: Sendable {
+    private let working: TemporarySourceLease
+    private let inputs: [WorkingSourceLock]
+    var logDirectory: URL { working.folder.appendingPathComponent("logs") }
+
+    init(_ task: JobTask) throws {
+        working = try TemporarySourceLease(input: task.input, root: task.temp)
+        inputs = try Set(task.sources).subtracting([task.input]).compactMap(WorkingSourceLock.protecting)
+    }
+}
+
+@MainActor @Observable final class JobQueue {
+    struct PreparedJob: Sendable {
+        fileprivate let task: JobTask
+        fileprivate let leases: JobLeases
+
+        init(_ task: JobTask) throws {
+            self.task = task
+            leases = try JobLeases(task)
+        }
+    }
+
+    weak var session: SourceSession?
+    private(set) var jobs: [QueuedJob] = []
+    @ObservationIgnored private var runner: ToolRunner?
+    @ObservationIgnored private(set) var pendingRemuxCleanup: Task<Void, Never>?
+    var reservedPaths: Set<URL> {
+        Set(jobs.filter { $0.status.active || $0.status == .waiting }
+            .flatMap { [$0.input] + $0.task.sources + $0.task.outputs })
+    }
+    var active: QueuedJob? { jobs.first { $0.status.active } }
+    var waitingCount: Int { jobs.filter { $0.status == .waiting }.count }
+    var completedCount: Int { jobs.lazy.filter { $0.status == .done }.count }
+    var hasWork: Bool { active != nil || waitingCount > 0 }
+    var operations: [QueueOperation] {
+        var result: [QueueOperation] = []
+        var positions: [UUID: Int] = [:]
+        for job in jobs where job.status.active || job.status == .waiting {
+            let id = job.batchID ?? job.id
+            if let index = positions[id] { result[index].jobs.append(job) }
+            else {
+                positions[id] = result.count
+                result.append(QueueOperation(id: id, jobs: [job]))
+            }
+        }
+        return result
+    }
+
+    @discardableResult
+    func enqueue(_ tasks: [JobTask], tools: Tools, batchID: UUID? = nil, completion: ((QueuedJob) -> Void)? = nil) throws -> [QueuedJob] {
+        try enqueue(prepared: tasks.map(PreparedJob.init), tools: tools, batchID: batchID, completion: completion)
+    }
+    @discardableResult
+    func enqueue(prepared: [PreparedJob], tools: Tools, batchID: UUID? = nil, completion: ((QueuedJob) -> Void)? = nil) throws -> [QueuedJob] {
+        guard !prepared.isEmpty else { throw DoviRemuxerError(localized("No jobs selected.")) }
+        let batchID = batchID ?? (prepared.count > 1 ? UUID() : nil)
+        let entries = prepared.map { entry in
+            let job = QueuedJob(task: entry.task, tools: tools, batchID: batchID, logDirectory: entry.leases.logDirectory)
+            job.completion = completion; job.leases = entry.leases
+            return job
+        }
+        try validate(entries)
+        jobs.append(contentsOf: entries)
+        startNext()
+        return entries
+    }
+    func removeWaiting() {
+        let removed = jobs.filter { $0.status == .waiting }
+        jobs.removeAll { $0.status == .waiting }
+        for job in removed {
+            discardVideoWorkingFiles(job)
+            job.finish(.stopped); job.completion?(job)
+        }
+    }
+    func stopAll() {
+        stop(jobs)
+    }
+    func stopOperation(_ id: UUID) {
+        stop(jobs.filter { ($0.batchID ?? $0.id) == id })
+    }
+    private func stop(_ entries: [QueuedJob]) {
+        let waiting = entries.filter { $0.status == .waiting }
+        // Mark the whole pending group before callbacks can schedule any more work.
+        for job in waiting { job.finish(.stopped) }
+        if let active, entries.contains(where: { $0.id == active.id }) { stop(active) }
+        for job in waiting { job.completion?(job) }
+    }
+    func stop(_ job: QueuedJob) {
+        guard jobs.contains(where: { $0.id == job.id }) else { return }
+        if job.status == .waiting { stop([job]); return }
+        guard job.status == .running, active?.id == job.id else { return }
+        job.status = .stopping; runner?.cancel()
+    }
+    func remove(_ job: QueuedJob) {
+        guard !job.status.active, jobs.contains(where: { $0.id == job.id }) else { return }
+        jobs.removeAll { $0.id == job.id }
+        discardVideoWorkingFiles(job)
+        if job.status == .waiting { job.finish(.stopped); job.completion?(job) }
+    }
+    private func discardVideoWorkingFiles(_ job: QueuedJob) {
+        guard job.status != .done, let plan = job.value, plan.fixesRPU || plan.restoresMKVDV else { return }
+        // Two entries for the same destination can represent the same resumable workspace.
+        guard !jobs.contains(where: {
+            $0.status != .done && $0.input == job.input && $0.task.temp.standardizedFileURL == job.task.temp.standardizedFileURL
+                && $0.value?.output == plan.output
+        }) else { return }
+        let previous = pendingRemuxCleanup
+        pendingRemuxCleanup = Task.detached(priority: .utility) {
+            await previous?.value
+            try? plan.discardVideoWorkingFiles()
+        }
+    }
+    func resume(_ job: QueuedJob) throws {
+        guard jobs.contains(where: { $0.id == job.id }), job.status == .stopped || job.status == .failed else { return }
+        guard job.task.error == nil else { throw DoviRemuxerError(localized("No valid plan. Fix the input and add the job again.")) }
+        try validate([job])
+        let leases = try JobLeases(job.task)
+        let directory = leases.logDirectory
+        try JobLogArchive.relocate(job.logURL, to: directory.appendingPathComponent("\(job.id.uuidString).jsonl"), recovering: job.events)
+        jobs.removeAll { $0.id == job.id }
+        job.leases = leases; job.logDirectory = directory
+        job.status = .waiting; job.error = nil; job.stage = localized("Waiting to resume")
+        jobs.append(job); startNext()
+    }
+    private func validate(_ entries: [QueuedJob]) throws {
+        let pending = jobs.filter { $0.status.active || $0.status == .waiting } + entries
+        let sources = Set(pending.flatMap { [$0.input] + $0.task.sources }.map { $0.resolvingSymlinksInPath() })
+        var outputs = Set<URL>()
+        for job in pending {
+            for output in job.task.outputs {
+                let path = output.resolvingSymlinksInPath()
+                let unchangedSidecar = job.value?.subtitles.contains { $0.destination == output && $0.source.resolvingSymlinksInPath() == path } == true
+                guard outputs.insert(path).inserted, !sources.contains(path) || unchangedSidecar else {
+                    throw DoviRemuxerError(localized("Conflict with an input file or queued job: \(output.path)"))
+                }
+            }
+        }
+    }
+    private func startNext() {
+        guard runner == nil, let job = jobs.first(where: { $0.status == .waiting }) else { return }
+        let runner = ToolRunner(); self.runner = runner
+        job.status = .running; job.stage = localized("Preparation")
+        let task = job.task, input = job.input, url = job.logURL
+        let cleanup = pendingRemuxCleanup
+        pendingRemuxCleanup = nil
+        Task {
+            // A re-added job can use the same lock as the removed job's cleanup.
+            await cleanup?.value
+            let result = await Task.detached { () -> Result<[URL], Error> in
+                Result {
+                    let archive = try JobLogArchive(url)
+                    let sink: LogSink = { event in
+                        archive.append(event)
+                        Task { @MainActor in job.append(event) }
+                    }
+                    sink(LogEvent(job: input.lastPathComponent, stage: localized("Queue"), source: input, level: .stage, message: localized("Starting / resuming job")))
+                    do {
+                        try runner.checkCancellation()
+                        let outputs = try task.run(runner, sink)
+                        try archive.checkWriting()
+                        return outputs
+                    } catch {
+                        sink(LogEvent(job: input.lastPathComponent, stage: localized("Queue"), source: input, level: error is CancellationError ? .warning : .error,
+                                      message: error is CancellationError ? localized("Stopped — completed stages preserved.") : error.localizedDescription))
+                        throw error
+                    }
+                }
+            }.value
+            switch result {
+            case .success(let outputs):
+                job.results = outputs; job.finish(.done)
+                for output in outputs { session?.register(output) }
+            case .failure(let error): job.finish(error is CancellationError ? .stopped : .failed, error: error is CancellationError ? nil : error.localizedDescription)
+            }
+            self.runner = nil
+            job.completion?(job)
+            startNext()
+        }
+    }
+}
+
+struct QueueOperation: Identifiable {
+    let id: UUID
+    var jobs: [QueuedJob]
+
+    @MainActor var title: String {
+        let title: String
+        switch jobs.first?.task.kind {
+        case "Extract RPU": title = localized("Stop extraction")
+        case "Process RPUs": title = localized("Stop RPU processing")
+        default: title = localized("Stop: \(jobs.first?.task.kind ?? "")")
+        }
+        return jobs.count > 1 ? "\(title) (\(jobs.count))" : title
+    }
+}

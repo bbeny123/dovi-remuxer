@@ -1,0 +1,746 @@
+import AppKit
+import Observation
+import UniformTypeIdentifiers
+import DoviRemuxerCore
+
+@MainActor @Observable final class HybridModel {
+    static let inputTypes = HybridPlan.baseTypes.union(GeneratePlan.inputTypes)
+    private(set) var baseChoice = SourceSelection()
+    var base: URL?
+    var donor: URL?
+    var asset: MediaAsset? { didSet { invalidate() } }
+    var donorAsset: MediaAsset? { didSet { invalidate() } }
+    var tracks: [Track] = [] { didSet { invalidate() } }
+    var defaultTracks: [Track] = []
+    private var manualSubtitles: [Track] = []
+    var options: HybridOptions { didSet { invalidate() } }
+    var generationOptions: GenerateOptions {
+        didSet {
+            if oldValue.cuts != generationOptions.cuts { automaticCutsFile = false }
+            invalidate()
+        }
+    }
+    private var automaticCutsFile = false
+    var rpuSource: HybridRPUSource?
+    var levelPreset = HybridLevelPreset.cm40
+    var operation = HybridOperation.base { didSet { rpuSource = operation.source; invalidate() } }
+    var generationPrepared: GeneratePrepared?
+    var proresMovies: [ProResMovie] = []
+    var chapterOverride: HybridChapterSource? { didSet { invalidate() } }
+    var sampleLength: Double
+    var donorSources: [URL] = []
+    var baseRPUState = SourceRPUState.unknown { didSet { updateAutomaticCuts() } }
+    var donorRPUState = SourceRPUState.unknown
+    private var detectedTiming: (sources: [FileStamp], shift: Int)?
+    @ObservationIgnored var quickShiftSources: [FileStamp]?
+    var shiftSources: [FileStamp]? {
+        guard let base, let donor else { return nil }
+        return try? [base, donor].map(FileStamp.init)
+    }
+    var detectedShift: Int? {
+        get {
+            guard let detectedTiming, detectedTiming.sources == shiftSources else { return nil }
+            return detectedTiming.shift
+        }
+        set { detectedTiming = newValue.flatMap { shift in shiftSources.map { ($0, shift) } } }
+    }
+    var generationShiftRequired = false
+    var donorL5ShiftRequired = false
+    var tracksExpanded = true
+    var showDonor: Bool {
+        didSet {
+            if oldValue != showDonor,
+               tracks.contains(where: { $0.selected && donorSources.contains($0.source) }) || donorAsset?.attachments.contains(where: \.selected) == true { invalidate() }
+        }
+    }
+    var hasDonorTracks: Bool {
+        donor != nil && (tracks.contains { [.audio, .subtitles].contains($0.kind) && donorSources.contains($0.source) }
+                        || donorAsset?.attachments.isEmpty == false)
+    }
+    var showsDonorTracks: Bool { showDonor && hasDonorTracks }
+    var outputDonorAsset: MediaAsset? {
+        guard !showDonor, var asset = donorAsset else { return donorAsset }
+        asset.attachments = asset.attachments.map { var item = $0; item.selected = false; return item }
+        return asset
+    }
+    var outputTracks: [Track] {
+        guard !showDonor, !donorSources.isEmpty else { return tracks }
+        return tracks.map { track in
+            var value = track
+            if donorSources.contains(value.source) { value.selected = false }
+            return value
+        }
+    }
+    func visibleTracks(_ kind: TrackKind) -> [Track] {
+        let showDonor = showsDonorTracks
+        return tracks.filter { $0.kind == kind && (showDonor || !donorSources.contains($0.source)) }
+    }
+    func moveTrack(_ track: Track, by offset: Int) {
+        let group = visibleTracks(track.kind)
+        guard let index = group.firstIndex(where: { $0.id == track.id }), group.indices.contains(index + offset),
+              let from = tracks.firstIndex(where: { $0.id == track.id }),
+              let to = tracks.firstIndex(where: { $0.id == group[index + offset].id }) else { return }
+        tracks.swapAt(from, to)
+    }
+    var l5Detection: L5Detection?
+    @ObservationIgnored var l5DetectionStamp: FileStamp?
+    var outputL5DetectionError: String?
+    var analysisL5DetectionError: String?
+    var l5PreparationError: L5ResolutionError?
+    func l5Error(analysis: Bool) -> String? {
+        if analysis && (!operation.generates || !generationOptions.separateAnalysisL5) { return nil }
+        if let failure = l5PreparationError, failure.analysis == analysis { return failure.detail }
+        let fix = analysis ? generationOptions.analysisL5 : options.fix
+        guard fix.l5Mode == .detection, fix.detectionArea == nil else { return nil }
+        return analysis ? analysisL5DetectionError : outputL5DetectionError
+    }
+    let defaults: HybridDefaults
+    let remuxDefaults: (createSubfolder: Bool, workingFiles: WorkingFiles)
+    var selectedProRes: ProResMovie? {
+        guard generationOptions.newProResID == nil else { return nil }
+        if let selected = generationOptions.prores { return proresMovies.first { $0.stamp == selected } }
+        if let generationPrepared { return generationPrepared.prores }
+        return proresMovies.first
+    }
+    var workingCandidates: [WorkingFileKind: WorkingFileCandidate] = [:]
+    @ObservationIgnored var lastWorkingKey: String?
+    func invalidate() { prepared = nil; generationPrepared = nil; l5PreparationError = nil; donorL5ShiftRequired = false; workingCandidates = [:]; lastWorkingKey = nil; lastAutomaticKey = nil }
+    var levelsText = HybridOptions.standardLevels.map(String.init).joined(separator: ", ") { didSet { prepared = nil } }
+    var directories: WorkspaceDirectories
+    var outputPath: String { get { directories.outputPath } set { directories.outputPath = newValue; invalidate() } }
+    var tempPath: String { get { directories.workingPath } set { directories.workingPath = newValue; invalidate() } }
+    var createSubfolder: Bool { get { directories.createSubfolder } set { directories.createSubfolder = newValue; invalidate() } }
+    var busy = false
+    private var readingMetadata = false
+    var scanningSources: Bool { busy && !readingMetadata }
+    var canEditSources: Bool { !busy || readingMetadata }
+    var analyzing = false
+    var detectionAllowed = true
+    var needsDetection: Bool {
+        guard let base else { return false }
+        func needsMetadata(_ source: URL, asset: MediaAsset?) -> Bool {
+            if ["bin", "rpu"].contains(source.pathExtension.lowercased()) { return false }
+            if sourceIssues[source] != nil { return true }
+            guard let asset else { return true }
+            return asset.tracks.first?.sourceStamp.map { $0 != (try? FileStamp(source)) } ?? false
+        }
+        if let donor, needsMetadata(donor, asset: donorAsset) { return true }
+        if ["bin", "rpu"].contains(base.pathExtension.lowercased()) { return !detectionAllowed }
+        return needsMetadata(base, asset: asset)
+    }
+    var error: String?
+    var sourceIssues: [URL: String] = [:]
+    var status = localized("Choose Base and optional Donor")
+    var prepared: HybridPrepared?
+    @ObservationIgnored var runner: ToolRunner?
+    @ObservationIgnored private var appliedShift: Int?
+    @ObservationIgnored private var deferredInheritance = false
+    var generation = 0
+    init(configuration: Configuration, directories: WorkspaceDirectories? = nil) {
+        sampleLength = configuration.sampleLength
+        self.directories = directories ?? DirectorySession(configuration: configuration).hybrid
+        defaults = configuration.hybrid
+        showDonor = configuration.hybrid.showDonor
+        remuxDefaults = (configuration.createSubfolder, configuration.workingFiles)
+        options = HybridOptions(input: URL(fileURLWithPath: "/Movie.mkv"), configuration: configuration)
+        generationOptions = GenerateOptions(input: URL(fileURLWithPath: "/Movie.mkv"), configuration: configuration)
+        generationOptions.analysisL5.l5Mode = configuration.hybrid.analysisDetection ? .detection : .manual
+        options.fix = configuration.hybrid.fix; options.fix.detection = configuration.l5Settings
+        options.output = configuration.hybrid.output
+    }
+    var plan: Result<HybridPlan, Error> { Result {
+        guard let base else { throw DoviRemuxerError(localized("Choose a base.")) }
+        var options = resolvedOptions()
+        if operation == .transfer, donor != nil {
+            let parts = levelsText.split(whereSeparator: { $0 == "," || $0.isWhitespace })
+            let levels = parts.compactMap { Int($0) }
+            guard levels.count == parts.count else { throw DoviRemuxerError(localized("Levels must be comma-separated numbers.")) }; options.levels = levels
+        }
+        options.remux.tempDirectory = try directories.workingDirectory
+        options.remux.outputDirectory = directories.outputDirectory ?? base.deletingLastPathComponent()
+        return try HybridPlan(base: base, donor: donor, asset: asset, tracks: outputTracks, options: options, donorAsset: outputDonorAsset)
+    } }
+    // Keep the layout stable while filenames or other draft fields are invalid.
+    var resolvedOutput: HybridOutput {
+        guard let base else { return .rpu }
+        if operation.generates {
+            var value = generationOptions
+            value.output = options.output; value.transferLevels = operation == .generateTransfer
+            return GeneratePlan.resolvedOutput(source: base, asset: asset, tracks: outputTracks, options: value, donorAsset: outputDonorAsset)
+        }
+        return HybridPlan.resolvedOutput(base: base, asset: asset, tracks: outputTracks, options: resolvedOptions(), donorAsset: outputDonorAsset)
+    }
+    var outputFiles: Result<[URL], Error> { Result { operation.generates ? try generatePlan.get().outputFiles() : try plan.get().outputFiles() } }
+    func outputFrameCount(_ count: Int) -> String {
+        let container = base.map { !["hevc", "bin", "rpu"].contains($0.pathExtension.lowercased()) } ?? false
+        if options.remux.sampleSeconds != nil {
+            if resolvedOutput != .rpu { return localized("up to \(count) frames") }
+            if container { return localized("\(count) preview frames") }
+        }
+        return localized("\(count) frames")
+    }
+    var dualTrackIssue: String? {
+        asset?.dualTrackDV7 != nil || donorAsset?.dualTrackDV7 != nil ? DualTrackDV7.hybridMessage : nil
+    }
+    var validationError: String? {
+        guard base != nil else { return nil }
+        if let dualTrackIssue { return dualTrackIssue }
+        do {
+            let files = try outputFiles.get()
+            if [.mkv, .mp4].contains(resolvedOutput), !chapterSourceAvailable(effectiveChapters) {
+                return localized("Selected chapter source is unavailable. Retry metadata or choose another.")
+            }
+            if let output = files.first(where: { FileManager.default.fileExists(atPath: $0.path) }) { return localized("Output file already exists: \(output.path)") }
+            if operation.generates, !canResume {
+                if generationOptions.cuts == .base, baseRPUState == .absent {
+                    return localized("Base has no RPU cuts. Choose Donor or TXT / EDL.")
+                }
+                if generationOptions.cuts == .donor, donor == nil || donorRPUState == .absent {
+                    return localized("Donor has no RPU cuts. Choose Base or TXT / EDL.")
+                }
+            }
+            if !canResume {
+                if options.fix.l5Mode == .base && !baseRPUAvailable || options.fix.l5Mode == .donor && !donorRPUAvailable {
+                    return localized("The selected L5 source has no prepared RPU.")
+                }
+                if options.fix.fixL6 && (options.fix.l6Mode == .base && !baseRPUAvailable || options.fix.l6Mode == .donor && !donorRPUAvailable) {
+                    return localized("The selected L6 source has no prepared RPU.")
+                }
+            }
+            return nil
+        } catch { return error.localizedDescription }
+    }
+    func canRun(context: RemuxModel) -> Bool {
+        guard context.tools != nil, rpuSource != nil, !busy, !analyzing, sourceIssues.isEmpty, base != nil,
+              validationError == nil, l5Error(analysis: false) == nil, l5Error(analysis: true) == nil,
+              operationAvailable(operation, context: context) else { return false }
+        if operation.generates { return canResume || generationPrepared?.mastering != nil && generationIssue(context: context) == nil }
+        return (try? plan.get()) != nil
+    }
+    private func resolveBase(in session: SourceSession) -> URL? {
+        let source = baseChoice.resolve(in: session.inputs, types: Self.inputTypes)
+        guard baseChoice.isAutomatic, source == session.donor else { return source }
+        return session.inputs.first { $0 != session.donor && Self.inputTypes.contains($0.pathExtension.lowercased()) }
+    }
+    @discardableResult func synchronizeSources(_ context: RemuxModel) -> Bool {
+        let input = resolveBase(in: context.session)
+        guard canEditSources else { return false }
+        let changed = base != input || donor != context.session.donor
+        if changed {
+            applySources(base: input, donor: context.session.donor, context: context, detect: false)
+            deferredInheritance = true
+        }
+        restoreShift(context.session)
+        return changed
+    }
+    func inherit(_ context: RemuxModel, deferredOnly: Bool = false) {
+        synchronizeSources(context)
+        guard !busy, !deferredOnly || deferredInheritance else { return }
+        deferredInheritance = false
+        let failed = [base, donor].compactMap { $0 }.contains { sourceIssues[$0] != nil && context.analysis.reads[$0]?.status == .failed }
+        if let base, needsDetection, !failed {
+            detectionAllowed = true
+            readMetadata(base, context: context)
+        }
+    }
+    func useAutomaticBase(_ context: RemuxModel) {
+        baseChoice.select(nil); inherit(context)
+    }
+    func setBase(_ value: URL?, context: RemuxModel) {
+        if let value { selectDrop([value.resolvingSymlinksInPath()], asDonor: false, context: context, detect: true) }
+        else {
+            if let base { context.session.remove([base]) }
+            baseChoice.select(nil); inherit(context)
+        }
+    }
+    func setDonor(_ value: URL?, context: RemuxModel, detect: Bool = true) {
+        guard value.map({ HybridPlan.donorTypes.contains($0.pathExtension.lowercased()) }) ?? true else { error = localized("Unsupported Hybrid source."); return }
+        if let value, value.resolvingSymlinksInPath() == base {
+            if donor != nil { swap(context, detect: detect) }
+            return
+        }
+        context.session.setDonor(value)
+        let base = resolveBase(in: context.session)
+        applySources(base: base, donor: context.session.donor, context: context, detect: detect)
+    }
+    func load(base: URL?, donor: URL?, context: RemuxModel, detect: Bool = true) {
+        guard base.map({ Self.inputTypes.contains($0.pathExtension.lowercased()) }) ?? true,
+              donor.map({ HybridPlan.donorTypes.contains($0.pathExtension.lowercased()) }) ?? true else { error = localized("Unsupported Hybrid source."); return }
+        baseChoice.select(base)
+        if let base { context.session.add([base]) }
+        context.session.setDonor(donor)
+        applySources(base: base, donor: donor, context: context, detect: detect)
+    }
+    private func restoreShift(_ session: SourceSession, force: Bool = false) {
+        let value = base.flatMap { base in donor.flatMap { session.shift(base, $0) } }
+        let manual = base.flatMap { base in donor.flatMap { session.manualShift(base, $0) } }
+        guard force || value != appliedShift || (manual != nil) != (options.sync == .manual)
+                || manual == nil && detectedShift != value else { return }
+        appliedShift = value
+        options.sync = manual == nil ? .auto : .manual; options.shift = manual ?? 0; detectedShift = manual == nil ? value : nil
+    }
+    func rememberDetectedShift(_ shift: Int, sources: [FileStamp]?, session: SourceSession) {
+        guard let sources, sources.count == 2, sources == shiftSources, let base, let donor else { return }
+        session.rememberShift(shift, a: sources[0], b: sources[1])
+        guard session.manualShift(base, donor) == nil else { return }
+        detectedTiming = (sources, shift); appliedShift = shift
+    }
+    func setSync(_ sync: RPUSync, session: SourceSession) {
+        options.sync = sync
+        guard let base, let donor else { return }
+        appliedShift = sync == .manual ? options.shift : nil
+        session.rememberManualShift(appliedShift, a: base, b: donor)
+        if sync == .auto, let detectedShift { rememberDetectedShift(detectedShift, sources: shiftSources, session: session) }
+    }
+    func setShift(_ shift: Int, session: SourceSession) {
+        options.sync = .manual; options.shift = shift
+        guard let base, let donor else { return }
+        appliedShift = shift; session.rememberManualShift(shift, a: base, b: donor)
+    }
+    func choose(side: Int, context: RemuxModel) {
+        let panel = NSOpenPanel(); panel.allowsMultipleSelection = side == 0; panel.canChooseDirectories = true
+        panel.message = side == 0 ? localized("Add Hybrid inputs") : localized("Choose a Hybrid donor")
+        if panel.runModal() == .OK { drop(panel.urls, context: context, asDonor: side == 1) }
+    }
+    var canSwap: Bool { canEditSources && donor != nil && base.map { HybridPlan.donorTypes.contains($0.pathExtension.lowercased()) } == true }
+    func swap(_ context: RemuxModel, detect: Bool = true) {
+        guard canSwap else { return }
+        load(base: donor, donor: base, context: context, detect: detect)
+    }
+    private func selectDrop(_ inputs: [URL], asDonor: Bool, context: RemuxModel, detect: Bool) {
+        guard let first = inputs.first else { return }
+        if asDonor {
+            if first == base {
+                if donor != nil { swap(context, detect: detect) }
+            } else { setDonor(first, context: context, detect: detect) }
+        } else {
+            guard first != donor || base != nil else { return }
+            context.session.add(inputs)
+            if first == donor {
+                if base != nil { swap(context, detect: detect) }
+            } else { load(base: first, donor: donor, context: context, detect: detect) }
+        }
+    }
+    @discardableResult func drop(_ urls: [URL], context: RemuxModel, asDonor: Bool = false, detect: Bool = true) -> Bool {
+        let types = asDonor ? HybridPlan.donorTypes : Self.inputTypes
+        var seen = Set<URL>()
+        let roots = urls.filter(\.isFileURL).map { $0.resolvingSymlinksInPath() }.filter {
+            seen.insert($0).inserted && (types.contains($0.pathExtension.lowercased()) ||
+            (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true) }
+        guard canEditSources, !roots.isEmpty else { return false }
+        if !roots.contains(where: { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }) {
+            selectDrop(roots, asDonor: asDonor, context: context, detect: detect)
+            return true
+        }
+        stopAnalysis()
+        let id = UUID(), runner = ToolRunner()
+        let donorRevision = context.session.donorRevision
+        let previousBase = resolveBase(in: context.session)
+        let previousInputs = Set(context.session.infoInputs)
+        let explicitRoots = Set(roots)
+        self.runner = runner; context.lightRunners[id] = runner; context.lightInputs[id] = roots
+        busy = true; error = nil; status = localized("Finding inputs…")
+        Task {
+            var imported: [URL] = []
+            defer {
+                busy = false; self.runner = nil
+                context.lightRunners.removeValue(forKey: id); context.lightInputs.removeValue(forKey: id)
+                synchronizeSources(context)
+                let donorChanged = context.session.donorRevision != donorRevision
+                let baseChanged = base != previousBase
+                let staleSelection = asDonor ? donorChanged || (baseChanged && imported.first == base)
+                    : baseChanged || (donorChanged && imported.first == donor)
+                if staleSelection {
+                    if !asDonor, let first = imported.first, base != nil || first != donor {
+                        context.session.add(imported)
+                        synchronizeSources(context)
+                    }
+                } else { selectDrop(imported, asDonor: asDonor, context: context, detect: detect) }
+            }
+            do {
+                let found = try await context.session.discoverInputs(roots, types: types, runner: runner)
+                let removed = previousInputs.subtracting(context.session.infoInputs)
+                imported = found.filter { !removed.contains($0) || explicitRoots.contains($0) }
+                status = imported.isEmpty ? localized("No supported inputs found.") : localized("Sources found: \(imported.count)")
+            } catch is CancellationError { status = localized("Reading cancelled") }
+            catch { self.error = error.localizedDescription }
+        }
+        return true
+    }
+    private func applySources(base: URL?, donor: URL?, context: RemuxModel, detect: Bool) {
+        guard canEditSources else { return }
+        let base = base?.resolvingSymlinksInPath(), donor = donor?.resolvingSymlinksInPath()
+        guard base.map({ Self.inputTypes.contains($0.pathExtension.lowercased()) }) ?? true,
+              donor.map({ HybridPlan.donorTypes.contains($0.pathExtension.lowercased()) }) ?? true else { error = localized("Unsupported Hybrid source."); return }
+        deferredInheritance = false
+        guard self.base != base || self.donor != donor else {
+            if detect, !busy {
+                if needsDetection { self.detect(context) }
+                else if let base, asset != nil || donorAsset != nil { readMetadata(base, context: context) }
+            }
+            return
+        }
+        stopAnalysis()
+        let changedBase = self.base != base, changedDonor = self.donor != donor
+        self.base = base; self.donor = donor
+        sourceIssues = sourceIssues.filter { $0.key == base || $0.key == donor }
+        generationShiftRequired = false
+        invalidate(); detectedShift = nil; detectionAllowed = detect
+        if levelPreset != .custom, let levels = levelPreset.levels {
+            options.levels = levels; levelsText = levels.map(String.init).joined(separator: ", ")
+        }
+        restoreShift(context.session, force: true)
+        if changedDonor { donorAsset = nil; donorRPUState = .unknown }
+        if changedBase {
+            manualSubtitles = []
+            asset = nil; tracks = []; defaultTracks = []; chapterOverride = nil; generationOptions.prores = nil; generationOptions.newProResID = nil; proresMovies = []
+            baseRPUState = .unknown
+            if base?.pathExtension.lowercased() == "mov" { generationOptions.cuts = .file(generationOptions.cuts.url) }
+            clearL5Detection()
+            if let base {
+                options.remux = RemuxOptions(input: base, configuration: context.configuration); options.remux.filename += ".Hybrid"
+                options.remux.workingFiles = remuxDefaults.workingFiles
+                options.output = ["bin", "rpu"].contains(base.pathExtension.lowercased()) ? .rpu : defaults.output
+            }
+        }
+        guard let base else { return }
+        if detect { readMetadata(base, context: context) }
+        else { applyCachedMetadata(context) }
+    }
+    func selectCuts(_ cuts: GenerateCutsSource) {
+        automaticCutsFile = false
+        generationOptions.cuts = cuts
+    }
+    private func updateAutomaticCuts() {
+        guard let base else { return }
+        let needsFile = base.pathExtension.lowercased() == "mov" || baseRPUState == .absent
+        if generationOptions.cuts == .base, needsFile {
+            generationOptions.cuts = .file(nil)
+            automaticCutsFile = true
+        } else if automaticCutsFile, !needsFile {
+            generationOptions.cuts = .base
+        }
+    }
+    private func applyCachedMetadata(_ context: RemuxModel) {
+        guard let base, let tools = context.tools else { return }
+        let inspector = context.inspectorFor(tools, temp: FileManager.default.temporaryDirectory)
+        func read(_ source: URL?) -> (asset: MediaAsset?, subtitles: [Track]?) {
+            guard let source, let cached = inspector.cached(source) else { return (nil, nil) }
+            do {
+                let subtitles = try Subtitles.discover(beside: source)
+                sourceIssues.removeValue(forKey: source)
+                return (cached, subtitles)
+            } catch {
+                sourceIssues[source] = error.localizedDescription
+                return (nil, nil)
+            }
+        }
+        let first = read(base), second = read(donor)
+        applyMetadata(first.asset, donor: second.asset, nearbyBase: first.subtitles, nearbyDonor: second.subtitles, context: context)
+        if asset != nil { detectionAllowed = true }
+        if sourceIssues.isEmpty, !needsDetection, status == localized("Review source analysis.") {
+            status = localized("Metadata ready. Configure processing and output.")
+        }
+    }
+    func detect(_ context: RemuxModel, source: URL? = nil, completion: (() -> Void)? = nil) {
+        guard !busy, let base, source == nil || source == base || source == donor else { return }
+        for input in source.map({ [$0] }) ?? [base, donor].compactMap({ $0 }) { context.analysis.retry(input, context: context) }
+        deferredInheritance = false
+        stopAnalysis(); prepared = nil
+        detectionAllowed = true
+        if !["bin", "rpu"].contains(base.pathExtension.lowercased()) || donor != nil { readMetadata(base, context: context, completion: completion) }
+        else { completion?() }
+    }
+    private func readMetadata(_ base: URL, context: RemuxModel, completion: (() -> Void)? = nil) {
+        guard let tools = context.tools else { return }
+        deferredInheritance = false
+        let id = UUID(), runner = ToolRunner(), donor = donor
+        let inclusion = context.session.sourceInclusion(base)
+        self.runner = runner; context.lightRunners[id] = runner; context.lightInputs[id] = [base] + [donor].compactMap { $0 }
+        readingMetadata = true; busy = true; error = nil
+        Task {
+            var completed = false
+            defer {
+                context.lightRunners.removeValue(forKey: id); context.lightInputs.removeValue(forKey: id)
+                if self.runner === runner {
+                    busy = false; readingMetadata = false; self.runner = nil
+                    synchronizeSources(context)
+                    if self.base == base, context.session.inputs.contains(base), context.session.sourceInclusion(base) !== inclusion {
+                        deferredInheritance = true
+                    }
+                    if completed, self.base == base, self.donor == donor,
+                       context.session.inputs.contains(base), context.session.sourceInclusion(base) === inclusion { completion?() }
+                }
+            }
+            do {
+                func read(_ source: URL?) async -> Result<(MediaAsset?, [Track]), Error> {
+                    guard let source else { return .success((nil, [])) }
+                    do {
+                        let metadata = try await context.analysis.read(source, context: context, runner: runner)
+                        guard let asset = metadata.asset else { return .success((nil, [])) }
+                        let subtitles = try await Task.detached { try Subtitles.discover(beside: source) }.value
+                        return .success((asset, subtitles))
+                    } catch { return .failure(error) }
+                }
+                let firstRead = await read(base)
+                try runner.checkCancellation()
+                let result = (firstRead, await read(donor))
+                try runner.checkCancellation()
+                guard tools === context.tools, self.base == base, self.donor == donor,
+                      resolveBase(in: context.session) == base,
+                      context.session.donor == donor, context.session.sourceInclusion(base) === inclusion else { return }
+                var issues: [URL: String] = [:]
+                for (source, value) in [(Optional(base), result.0), (donor, result.1)] {
+                    if let source, case .failure(let failure) = value { issues[source] = failure.localizedDescription }
+                }
+                sourceIssues = issues
+                let first = try? result.0.get(), second = try? result.1.get()
+                applyMetadata(first?.0, donor: second?.0, nearbyBase: first?.1, nearbyDonor: second?.1, context: context)
+                status = sourceIssues.isEmpty ? localized("Metadata ready. Configure processing and output.") : localized("Review source analysis.")
+                completed = sourceIssues.isEmpty
+            } catch is CancellationError {
+                if self.runner === runner { status = localized("Reading cancelled") }
+            }
+            catch { if self.runner === runner { self.error = error.localizedDescription } }
+        }
+    }
+    func chooseSubtitles(_ session: SourceSession) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [UTType(filenameExtension: "srt")!]
+        if panel.runModal() == .OK { _ = addSubtitles(panel.urls, session: session) }
+    }
+    @discardableResult func addSubtitles(_ urls: [URL], session: SourceSession) -> Bool {
+        guard base != nil, canEditSources, !urls.isEmpty,
+              urls.allSatisfy({ $0.pathExtension.lowercased() == "srt" }) else { return false }
+        do {
+            let added = try urls.map { url -> Track in
+                let track = Subtitles.track(at: url)
+                guard (try track.source.resourceValues(forKeys: [.isRegularFileKey])).isRegularFile == true else {
+                    throw DoviRemuxerError(localized("Not a subtitle file: \(url.lastPathComponent)"))
+                }
+                return track
+            }
+            for track in added {
+                session.register(track.source)
+                if !manualSubtitles.contains(where: { $0.id == track.id }) {
+                    manualSubtitles.append(track)
+                    defaultTracks.removeAll { $0.id == track.id }
+                    defaultTracks.append(track)
+                }
+                donorSources.removeAll { $0 == track.source }
+                if let index = tracks.firstIndex(where: { $0.id == track.id }) {
+                    tracks[index].selected = true
+                } else {
+                    tracks.append(track)
+                }
+            }
+            error = nil
+        } catch { self.error = error.localizedDescription }
+        return true
+    }
+    private func applyMetadata(_ base: MediaAsset?, donor: MediaAsset?, nearbyBase: [Track]? = nil, nearbyDonor: [Track]? = nil, context: RemuxModel) {
+        if let l5DetectionStamp, l5DetectionStamp != self.base.flatMap({ try? FileStamp($0) }) { clearL5Detection() }
+        let previous = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let previousDefaults = Dictionary(defaultTracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        func sourceTracks(_ loaded: MediaAsset?, previous: MediaAsset?, nearby: [Track]?, donor: Bool) -> [Track] {
+            let retained = previous == nil ? [] : tracks.filter { donorSources.contains($0.source) == donor }
+            let metadata = loaded ?? previous.flatMap { sourceIssues[$0.url] == nil ? $0 : nil }
+            guard let metadata else { return retained.map { previousDefaults[$0.id] ?? $0 } }
+            let subtitles = nearby ?? (try? Subtitles.discover(beside: metadata.url))
+                ?? retained.filter { $0.source != metadata.url }
+            return defaults.select(metadata.tracks + subtitles, donor: donor)
+        }
+        let manualIDs = Set(manualSubtitles.map(\.id))
+        let baseTracks = sourceTracks(base, previous: asset, nearby: nearbyBase, donor: false)
+            .filter { !manualIDs.contains($0.id) } + manualSubtitles
+        let baseIDs = Set(baseTracks.map(\.id))
+        let donorTracks = sourceTracks(donor, previous: donorAsset, nearby: nearbyDonor, donor: true)
+            .filter { !baseIDs.contains($0.id) && $0.kind != .video }
+        defaultTracks = baseTracks + donorTracks
+        let loaded = (baseTracks + donorTracks).map { track in
+            if let old = previous[track.id], old.sourceStamp == track.sourceStamp { return old }
+            return track
+        }
+        let byID = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let retained = tracks.compactMap { byID[$0.id] }
+        let retainedIDs = Set(retained.map(\.id))
+        tracks = retained + loaded.filter { !retainedIDs.contains($0.id) }
+        func attachments(_ loaded: MediaAsset?, previous: MediaAsset?, selected: Bool) -> MediaAsset? {
+            guard var value = loaded else { return previous }
+            let unchanged = previous?.url == value.url && previous?.tracks.first?.sourceStamp != nil
+                && previous?.tracks.first?.sourceStamp == value.tracks.first?.sourceStamp
+            for i in value.attachments.indices {
+                value.attachments[i].selected = unchanged
+                    ? previous?.attachments.first(where: { $0.id == value.attachments[i].id })?.selected ?? selected : selected
+            }
+            return value
+        }
+        asset = attachments(base, previous: asset, selected: defaults.attachments != .none)
+        donorAsset = attachments(donor, previous: donorAsset, selected: defaults.attachments == .both)
+        donorSources = ([self.donor].compactMap { $0 } + donorTracks.map(\.source)).reduce(into: [URL]()) { if !$0.contains($1) { $0.append($1) } }
+        updateCapabilities(context)
+    }
+    private func stopAnalysis() {
+        runner?.cancel(); runner = nil
+        if readingMetadata { readingMetadata = false; busy = false }
+        analyzing = false; generation += 1; lastAutomaticKey = nil
+    }
+    private func clearL5Detection() {
+        l5Detection = nil; l5DetectionStamp = nil
+        outputL5DetectionError = nil; analysisL5DetectionError = nil
+        options.fix.detectionArea = nil; options.fix.detectionWarning = false
+        generationOptions.analysisL5.detectionArea = nil; generationOptions.analysisL5.detectionWarning = false
+    }
+    func applyL5DetectionSettings(_ settings: L5DetectionSettings) {
+        guard options.fix.detection != settings || generationOptions.analysisL5.detection != settings else { return }
+        clearL5Detection()
+        options.fix.detection = settings; generationOptions.fix.detection = settings
+        generationOptions.analysisL5.detection = settings
+        invalidate()
+    }
+    func chooseJSON(l5: Bool) {
+        let panel = NSOpenPanel(); panel.message = l5 ? localized("Variable L5 presets and edits (JSON)") : localized("dovi_tool editor configuration")
+        if panel.runModal() == .OK, let url = panel.url {
+            if l5 { options.fix.l5File = url; options.fix.l5Mode = .file }
+            else { options.fix.editorFile = url }
+        }
+    }
+    func saveJSON(_ data: Data, name: String) {
+        let panel = NSSavePanel(); panel.nameFieldStringValue = base.map { $0.lastPathComponent + "." + name } ?? name; panel.canCreateDirectories = true
+        if panel.runModal() == .OK, let url = panel.url { do { try data.write(to: url, options: .atomic) } catch { self.error = error.localizedDescription } }
+    }
+    func chooseDirectory(temp: Bool) {
+        let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
+        if panel.runModal() == .OK, let url = panel.url { if temp { tempPath = url.path } else { outputPath = url.path } }
+    }
+    var automaticKey: String {
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        let settings = (try? encoder.encode(options)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let generationSettings = (try? encoder.encode(generationOptions)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let selections = (try? encoder.encode(outputTracks)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        // Resetting stored, hidden Donor choices also invalidates the preview.
+        let attachments = [asset, donorAsset, outputDonorAsset].map { $0?.attachments.filter(\.selected).map(\.id) }
+        return [String(describing: chapterOverride), String(describing: detectedShift), String(describing: rpuSource), operation.rawValue, generationSettings,
+                [base, donor].compactMap { $0?.path }.joined(separator: "|"), levelsText, settings, selections, String(describing: attachments),
+                tempPath, outputPath, String(createSubfolder), String(detectionAllowed)].joined(separator: "|")
+    }
+    @ObservationIgnored var lastAutomaticKey: String?
+    func refreshKey(_ context: RemuxModel) -> String {
+        automaticKey + "|\(context.rpuRevision)|\(context.tempCleanupGeneration)|\(String(describing: context.configuration.l5Settings))"
+    }
+    func refresh(context: RemuxModel, queue: JobQueue) {
+        applyL5DetectionSettings(context.configuration.l5Settings)
+        guard rpuSource != nil, dualTrackIssue == nil, !busy, !analyzing, sourceIssues.isEmpty, detectionAllowed else { return }
+        updateCapabilities(context)
+        let key = refreshKey(context)
+        guard key != lastAutomaticKey else { return }
+        lastAutomaticKey = key
+        refreshWorkingFiles(context: context) {
+            self.lastAutomaticKey = nil
+            self.refresh(context: context, queue: queue)
+        }
+        if canResume { return }
+        refreshFullShift(context: context)
+        if operation.generates { prepareGenerate(context: context); return }
+        prepare(context: context, queue: queue)
+    }
+    func rpuExtractions() throws -> [RPUExtractionRequest] {
+        guard let base else { return [] }
+        let temp = try directories.workingDirectory
+        let output = rpuOutputDirectory ?? base.deletingLastPathComponent()
+        let sampling = operation.generates ? nil : try HybridPlan.rpuSampling(
+            frameRate: asset?.tracks.first { $0.kind == .video }?.frameRate, hasDonor: donor != nil,
+            donorTimingForMux: donorMuxTimingNeeded, options: resolvedOptions()
+        )
+        var requests: [RPUExtractionRequest] = []
+        if base.pathExtension.lowercased() != "mov" {
+            let sample = sampling?.fullBase == true ? nil : sampling?.basePrefix
+            requests.append(RPUExtractionRequest(source: base, sample: sample, temp: temp, outputDirectory: output))
+        }
+        if let donor {
+            requests.append(RPUExtractionRequest(source: donor, sample: sampling?.donor, temp: temp, outputDirectory: output))
+        }
+        return requests
+    }
+    func extractRPU(side: Int? = nil, context: RemuxModel, queue: JobQueue) {
+        guard !busy else { return }
+        if let base, asset == nil, !["bin", "rpu"].contains(base.pathExtension.lowercased()) {
+            detect(context) { [weak self] in self?.extractRPU(side: side, context: context, queue: queue) }; return
+        }
+        detectionAllowed = true
+        do {
+            let batchID = side == nil ? UUID() : nil
+            for request in try rpuExtractions() where side == nil || request.source == (side == 0 ? base : donor) {
+                if operation.generates, request.source == base {
+                    try extractGenerationBase(request, context: context, queue: queue, batchID: batchID)
+                } else { try request.enqueue(context: context, queue: queue, batchID: batchID) }
+            }
+        } catch { self.error = error.localizedDescription }
+    }
+    func prepare(context: RemuxModel, queue: JobQueue) {
+        guard sourceIssues.isEmpty else { return }
+        if operation.generates { prepareGenerate(context: context); return }
+        do {
+            guard let tools = context.tools, !busy, !analyzing else { return }
+            prepared = nil; l5PreparationError = nil
+            guard let plan = try? plan.get() else { return }
+            let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+            let snapshot = try encoder.encode(plan.options), token = generation
+            let revision = context.rpuRevision, cleanup = context.tempCleanupGeneration
+            let service = context.rpuServiceFor(tools, temp: plan.options.remux.tempDirectory)
+            let inputs = try plan.inputFiles(), shiftInputs = shiftSources
+            let stamps = try inputs.map(FileStamp.init)
+            let id = UUID(), runner = ToolRunner(timeout: 30)
+            analyzing = true; error = nil; self.runner = runner
+            context.lightRunners[id] = runner; context.lightInputs[id] = inputs
+            Task {
+                let result = await Task.detached { Result { try plan.prepare(service: service, allowExtraction: false, runner: runner) { event in Task { @MainActor in context.append(event) } } } }.value
+                if self.runner === runner { analyzing = false; self.runner = nil }
+                context.lightRunners.removeValue(forKey: id); context.lightInputs.removeValue(forKey: id)
+                guard generation == token, revision == context.rpuRevision, cleanup == context.tempCleanupGeneration,
+                      (try? encoder.encode(self.plan.get().options)) == snapshot else { return }
+                do { try runner.checkCancellation() }
+                catch { if !(error is CancellationError) { self.error = error.localizedDescription }; return }
+                guard (try? plan.inputFiles().map(FileStamp.init)) == stamps else {
+                    lastAutomaticKey = nil
+                    error = localized("Source changed while reading metadata. Retry to update it."); return
+                }
+                switch result {
+                case .success(let value):
+                    prepared = value
+                    status = localized("Prepared \(value.summary.profileName) · \(outputFrameCount(value.summary.frames))")
+                    donorL5ShiftRequired = value.usesVariableDonorL5
+                    if let shift = value.automaticShift {
+                        rememberDetectedShift(shift, sources: shiftInputs, session: context.session)
+                    }
+                case .failure(let missing as RPUExtractionRequired): status = missing.localizedDescription
+                case .failure(is VideoScanRequired): status = VideoScanRequired().localizedDescription
+                case .failure(is CancellationError): break
+                case .failure(let failure as L5ResolutionError): l5PreparationError = failure
+                case .failure(let failure):
+                    donorL5ShiftRequired = (failure as? DonorShiftRequired)?.usesDonorL5 == true
+                    if !canResume { error = failure.localizedDescription }
+                }
+            }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func cancel(context: RemuxModel) {
+        if analyzing { lastAutomaticKey = refreshKey(context) }
+        runner?.cancel()
+    }
+    func submit(context: RemuxModel, queue: JobQueue) {
+        do {
+            guard canRun(context: context), let tools = context.tools else { return }
+            let service = context.rpuServiceFor(tools, temp: try directories.workingDirectory)
+            if operation.generates {
+                _ = try queue.enqueue([generatePlan.get().task(tools: tools, service: service, configuration: context.configuration)], tools: tools)
+            } else {
+                _ = try queue.enqueue([plan.get().task(tools: tools, service: service)], tools: tools)
+            }
+            if context.configuration.rememberOutputDirectory { directories.rememberOutput() }
+            error = nil; status = localized("Hybrid added to queue")
+        } catch { self.error = error.localizedDescription }
+    }
+}

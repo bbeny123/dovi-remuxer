@@ -1,0 +1,125 @@
+import SwiftUI
+import DoviRemuxerCore
+
+struct RemuxView: View {
+    @Bindable var model: RemuxModel
+    var body: some View {
+        VStack(spacing: 0) {
+            RememberingHSplitView(size: model.rulesColumnSize, limits: 340...480, otherMinimum: 610, trailingPane: true) {
+                ScrollView {
+                    RemuxSourcesView(model: model, remux: model.remux).padding(16)
+                        .containerRelativeFrame(model.remux.items.isEmpty ? .vertical : [])
+                }.frame(minWidth: 610, idealWidth: 740)
+            } detail: {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        RemuxRulesView(remux: model.remux, chooseDirectory: model.chooseDirectory, detectL5: { model.detectRemuxL5() }, cleanupGeneration: model.tempCleanupGeneration, tools: model.tools)
+                        RemuxPreview(model: model, remux: model.remux)
+                    }.padding(16)
+                }.frame(minWidth: 340, idealWidth: model.rulesColumnSize.value, maxWidth: 480)
+            }.disabled(model.preparingSubmission || model.busy && !model.readingMetadata)
+        }
+        .background(.background)
+        .contentShape(Rectangle())
+        .dropDestination(for: URL.self) { urls, _ in model.dropInputs(urls) }
+        .onAppear { model.inheritRemuxInputs(expandSingle: true) }
+        .onChange(of: model.session.inputs) { model.inheritRemuxInputs(expandSingle: true) }
+        .onChange(of: model.busy) { if !model.busy { model.inheritRemuxInputs(deferredOnly: true, expandSingle: true) } }
+    }
+}
+
+struct RemuxSourcesView: View {
+    @Bindable var model: RemuxModel
+    @Bindable var remux: RemuxWorkspace
+    @State private var reviewSource: URL?
+    var body: some View {
+        let previews = remux.previews
+        let rules = remux.rules
+        VStack(alignment: .leading, spacing: 12) {
+            SourceListHeader(selection: remux.items.map { item in
+                Binding(get: { remux.items.first { $0.id == item.id }?.selected ?? false }, set: { value in
+                    if let i = remux.items.firstIndex(where: { $0.id == item.id }) { remux.items[i].selected = value }
+                })
+            }, clearDisabled: remux.items.isEmpty && remux.roots.isEmpty,
+                history: model.session.availableHistory(excluding: remux.items.map(\.url), types: Batch.inputExtensions),
+                clear: {
+                    remux.clear()
+                    if !model.busy { model.statusMessage = nil }
+                }, add: model.chooseInput,
+                useHistory: { model.dropInputs([$0]) })
+            if remux.items.isEmpty {
+                AnalysisPlaceholder(title: model.busy ? localized("Reading sources…") : localized("Add videos or folders"), symbol: "folder.badge.plus",
+                                    detail: localized("Drop files here or choose Add. Expand a source to edit its tracks and output settings."),
+                                    busy: model.busy, actionTitle: localized("Add…"), action: model.chooseInput)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(remux.items) { source in
+                        RemuxSourceCard(source: binding(source), rules: rules, preview: previews[source.url],
+                                        add: { model.chooseAuxiliary(for: source.url, hevc: $0) },
+                                        drop: { model.dropInputs($0, onto: source.url) },
+                                        remove: {
+                                            remux.remove(source.url)
+                                            if !model.busy { model.statusMessage = nil }
+                                        },
+                                        detectMetadata: { model.detectRemuxSource(source.url) },
+                                        detectL5: { model.detectRemuxL5(source: source.url) }, chooseL5: { model.chooseRemuxL5(source.url) }, saveL5Example: model.saveRemuxL5Example,
+                                        inspectL5: {
+                                            do { _ = try remux.directories.workingDirectory; reviewSource = source.url }
+                                            catch { model.error = error.localizedDescription }
+                                        },
+                                        auxiliaryHistory: { hevc in
+                                            model.session.availableHistory(excluding: source.tracks.map(\.source), types: hevc ? ["hevc"] : ["srt"])
+                                        })
+                    }
+                }
+            }
+        }
+        .disabled(model.waitingForTools)
+        .sheet(isPresented: Binding(get: { reviewSource != nil }, set: { if !$0 { reviewSource = nil } })) {
+            if let source = remux.items.first(where: { $0.url == reviewSource }),
+               let video = source.tracks.first(where: { $0.kind == .video && $0.selected }),
+               let working = try? remux.directories.workingDirectory {
+                L5InspectionView(inspection: L5Inspection(video: video.source, temp: working,
+                    result: source.l5Detection, detectionStamp: source.l5DetectionStamp), context: model) { area in
+                    if let i = remux.items.firstIndex(where: { $0.id == source.id }),
+                       remux.items[i].tracks.first(where: { $0.kind == .video && $0.selected })?.source == video.source {
+                        remux.items[i].useConstantL5(area)
+                    }
+                    reviewSource = nil
+                }
+            }
+        }
+    }
+    private func binding(_ source: RemuxSource) -> Binding<RemuxSource> {
+        Binding(get: { remux.items.first { $0.id == source.id } ?? source }, set: { updated in
+            if let i = remux.items.firstIndex(where: { $0.id == source.id }) { remux.items[i] = updated }
+        })
+    }
+}
+
+struct InfoTip: View {
+    let text: String
+    @State private var presented = false
+    var body: some View {
+        Button { presented.toggle() } label: { Image(systemName: "info.circle") }
+            .buttonStyle(.plain).iconHover(.secondary).accessibilityLabel(localized("Information")).accessibilityHint(text)
+            .fastHelp(text, presented: $presented, triggerTogglesHelp: true)
+    }
+}
+
+struct ErrorMessage: View {
+    let message: String
+    @State private var presented = false
+    var body: some View {
+        Button { presented.toggle() } label: {
+            Label(message.withoutFinalPeriod, systemImage: "exclamationmark.triangle.fill")
+                .font(.callout).lineLimit(1).foregroundStyle(.red)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain).buttonHover().accessibilityHint(localized("Show full error message"))
+        .popover(isPresented: $presented, arrowEdge: .bottom) {
+            Text(message).font(.callout).textSelection(.enabled).padding(16).frame(width: 440, alignment: .leading)
+        }
+    }
+}

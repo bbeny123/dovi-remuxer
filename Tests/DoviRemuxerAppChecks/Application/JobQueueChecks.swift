@@ -1,0 +1,191 @@
+import AppKit
+import DoviRemuxerCore
+@testable import DoviRemuxerApp
+
+extension JobQueue {
+    func enqueue(_ plans: [(input: URL, plan: Result<RemuxPlan, Error>)], tools: Tools, temp: URL, service: RPUService, batchID: UUID? = nil) throws {
+        try enqueue(plans.map { JobTask(input: $0.input, plan: $0.plan, tools: tools, temp: temp, service: service) }, tools: tools, batchID: batchID)
+    }
+}
+
+extension DoviRemuxerAppChecks {
+    @MainActor static func checkQueue(model: RemuxModel, queue: JobQueue, root: URL, a: URL, window: NSWindow, switchSection: (AppSection) -> Void) async throws {
+        let fm = FileManager.default
+        let hold = root.appendingPathComponent("gate.hold"), trace = root.appendingPathComponent("gate.events")
+        try Data().write(to: hold)
+        defer { queue.stopAll(); try? fm.removeItem(at: hold) }
+        var configuration = model.configuration
+        configuration.tools["mkvmerge"] = root.appendingPathComponent("gate-mkvmerge.py").path
+        let tools = try Tools(configuration: configuration)
+        let service = RPUService(tools: tools, temp: configuration.tempURL, configuration: configuration)
+        model.remux.clear()
+        try await drop(model, [a])
+        model.remux.format = .mkv; model.remux.createSubfolder = false
+        model.remux.items[0].filename = "Captured-one"; model.remux.items[0].title = "Captured title"
+        model.remux.outputPath = root.appendingPathComponent("controlled-one").path
+        try await queue.enqueue(model.submissions(), tools: tools, temp: configuration.tempURL, service: service)
+        let first = queue.jobs.last!, original = first.value!
+        try await waitUntil { fm.fileExists(atPath: trace.path) }
+        try await waitUntil { first.events.contains { $0.level == .tool && $0.message.contains("controlled tool output") } }
+        let conflicting = try await model.submissions(queue: queue)
+        if case .failure(let conflict) = conflicting.first?.plan {
+            try expect(conflict is RemuxConflict, "A queued Remux output is still reserved before publication")
+        } else { throw DoviRemuxerError("Remux planning missed an unpublished queued output") }
+        model.remux.items[0].filename = "Captured-two"; model.remux.outputPath = root.appendingPathComponent("controlled-two").path
+        try await queue.enqueue(model.submissions(), tools: tools, temp: configuration.tempURL, service: service)
+        let second = queue.jobs.last!
+        model.remux.items[0].filename = "Removed-waiting"; model.remux.outputPath = root.appendingPathComponent("controlled-three").path
+        try await queue.enqueue(model.submissions(), tools: tools, temp: configuration.tempURL, service: service)
+        let third = queue.jobs.last!
+        try expect(first.status == .running && second.status == .waiting && third.status == .waiting, "Exactly one heavy job runs")
+        let count = queue.jobs.count
+        do {
+            try queue.enqueue([(original.request.asset.url, .success(original))], tools: tools, temp: configuration.tempURL, service: service)
+            throw DoviRemuxerError("Duplicate destination must be rejected")
+        } catch { try expect(queue.jobs.count == count, "Collision rejection is atomic") }
+        switchSection(.settings)
+        try await Task.sleep(for: .milliseconds(50))
+        switchSection(.export)
+        try await drop(model, [a])
+        try expect(first.status == .running && queue.active?.id == first.id && !model.busy, "Input inspection runs beside heavy execution")
+        switchSection(.remux)
+        try await Task.sleep(for: .milliseconds(50)); window.contentView?.layoutSubtreeIfNeeded()
+        let submittedIDs = queue.jobs.map(\.id)
+        model.remux.clear()
+        try await Task.sleep(for: .milliseconds(50)); window.contentView?.layoutSubtreeIfNeeded()
+        try expect(queue.jobs.map(\.id) == submittedIDs && first.status == .running, "Clearing the Remux source list preserves active and waiting jobs")
+        try await drop(model, [a])
+        model.remux.items[0].title = "Changed after enqueue"; model.remux.items[0].filename = "Changed after enqueue"
+        model.configuration.tools["mkvmerge"] = "/changed-after-enqueue"
+        try expect(first.value?.request.options.title == "Captured title" && first.value?.output == original.output && second.value?.request.options.filename == "Captured-two", "Active and waiting requests are immutable snapshots")
+        try expect(first.tools["mkvmerge"] == tools["mkvmerge"] && model.tools?["mkvmerge"] != first.tools["mkvmerge"], "Enqueued tool paths stay captured")
+        switchSection(.queue)
+        try await Task.sleep(for: .milliseconds(50)); window.contentView?.layoutSubtreeIfNeeded()
+        guard let split = splitViews(in: window.contentView!).first(where: { !$0.isVertical }) else { throw DoviRemuxerError("Shared log splitter missing") }
+        // Keep the row used for pinning visible after navigating through different editor layouts.
+        split.setPosition(split.bounds.height - 250, ofDividerAt: 0)
+        try await snapshot(window, name: "queue-active")
+        guard let prior = queue.jobs.first(where: { $0.status == .done }), let priorOutput = prior.value?.output else {
+            throw DoviRemuxerError("Completed remux fixture missing")
+        }
+        func checkPinnedLog() async throws {
+            let pasteboard = NSPasteboard.general
+            let changeCount = pasteboard.changeCount
+            try await pressControl("Copy log", in: window)
+            try await waitUntil { pasteboard.changeCount != changeCount }
+            let copied = pasteboard.string(forType: .string) ?? ""
+            try expect(copied.contains(priorOutput.path) && !copied.contains("controlled tool output"),
+                       "The log panel shows the pinned completed remux while a different job runs")
+        }
+        try await pressControl("Completed · Collapsed", in: window, role: .button)
+        try await checkPinnedLog()
+        try await snapshot(window, name: "queue-pinned")
+        queue.stop(first)
+        try expect(first.status == .stopping && queue.jobs.contains { $0.id == first.id }, "Stopping retains the job and waits for process exit")
+        try await waitUntil { first.status == .stopped && queue.active?.id == second.id }
+        try await waitUntil { ((try? String(contentsOf: trace, encoding: .utf8)) ?? "").components(separatedBy: "start ").count == 3 }
+        try await checkPinnedLog()
+        let lifecycle = try String(contentsOf: trace, encoding: .utf8).split(separator: "\n")
+        try expect(lifecycle.count == 3 && lifecycle[0].hasPrefix("start ") && lifecycle[1].hasPrefix("exit ") && lifecycle[2].hasPrefix("start "), "Next heavy process starts only after the stopped one exits: \(lifecycle)")
+        queue.removeWaiting()
+        try expect(!queue.jobs.contains { $0.id == third.id } && second.status == .running, "Remove waiting leaves the running job alone")
+        queue.remove(prior)
+        try expect(!queue.jobs.contains { $0.id == prior.id } && fm.fileExists(atPath: priorOutput.path), "Removing history retains output files")
+        try queue.enqueue([(original.request.asset.url, .success(try changed(original, root: root, name: "Never-started")))], tools: tools, temp: configuration.tempURL, service: service)
+        let pending = queue.jobs.last!
+        queue.stopAll()
+        try expect(pending.status == .stopped && queue.jobs.contains { $0.id == pending.id }, "Stop all retains pending work as stopped before cancelling the process")
+        try await waitUntil { !queue.hasWork }
+        try expect(second.status == .stopped && queue.jobs.contains { $0.id == second.id }, "Stop all retains stopped history")
+        let before = try JobLogArchive.tail(first.logURL)
+        try expect(before.contains { $0.level == .command } && before.contains { $0.level == .tool && $0.message.contains("controlled tool output") }, "Per-job archive includes commands and external tool output")
+        try expect(before.allSatisfy { [first.input.lastPathComponent, original.output.lastPathComponent].contains($0.job) }, "Concurrent inspection does not mix into job logs")
+        try fm.removeItem(at: hold)
+        try queue.resume(first)
+        try await waitUntil { !queue.hasWork }
+        try expect(first.status == .done && fm.fileExists(atPath: original.output.path), "Stopped snapshot resumes independently of edited form")
+        try Data().write(to: root.appendingPathComponent("gate.fail-once"))
+        let bad = root.appendingPathComponent("bad.mkv")
+        try queue.enqueue([(bad, .failure(DoviRemuxerError("Unreadable input"))),
+                           (original.request.asset.url, .success(try changed(original, root: root, name: "Tool-error"))),
+                           (original.request.asset.url, .success(try changed(original, root: root, name: "After-error")))], tools: tools, temp: configuration.tempURL, service: service, batchID: UUID())
+        let invalid = queue.jobs[queue.jobs.count - 3], failing = queue.jobs[queue.jobs.count - 2], after = queue.jobs.last!
+        try await waitUntil { !queue.hasWork }
+        try expect(invalid.status == .failed && failing.status == .failed && after.status == .done, "Input/tool failures are recorded and the next film completes")
+        try queue.resume(failing)
+        try await waitUntil { !queue.hasWork }
+        try expect(failing.status == .done && fm.fileExists(atPath: failing.value!.output.path), "A failed mux can resume with captured parameters")
+        try await snapshot(window, name: "queue-history")
+        click(window, at: NSPoint(x: 38, y: window.contentView!.bounds.height - 164))
+        try await snapshot(window, name: "queue-details")
+        let resumed = try JobLogArchive.tail(first.logURL)
+        try expect(resumed.filter { $0.stage == "Queue" && $0.level == .stage }.count == 2 && resumed.prefix(before.count).map(\.id) == before.map(\.id), "Resume appends to the same log, preserving old events")
+        try expect(queue.jobs.allSatisfy { $0.status.active || $0.events.count <= 200 }, "History has bounded in-memory log tails")
+        try expect(!fm.fileExists(atPath: pending.value!.output.path), "Stopped waiting task never writes its output")
+        model.configuration.tools.removeValue(forKey: "mkvmerge")
+        let copy = root.appendingPathComponent("generic-job-copy.mkv")
+        let task = try JobTask(kind: "Export", input: a, sources: [a], outputs: [copy], temp: root) { runner, sink in
+            _ = try runner.run(ToolCommand(URL(fileURLWithPath: "/bin/cp"), [a.path, copy.path]), job: a.lastPathComponent, stage: "copy", log: sink)
+            return [copy]
+        }
+        try queue.enqueue([task], tools: tools)
+        try await waitUntil { !queue.hasWork }
+        try expect(queue.jobs.last?.status == .done && queue.jobs.last?.results == [copy] && fm.contentsEqual(atPath: a.path, andPath: copy.path), "Queue executes and records results of non-remux tasks")
+        let snapshot = try JobTask(kind: "Export", input: copy, sources: [copy], outputs: [], temp: root) { _, _ in [] }
+        let stamp = try FileStamp(copy), bytes = try Data(contentsOf: copy)
+        try bytes.write(to: copy, options: .atomic)
+        try fm.setAttributes([.modificationDate: stamp.modified], ofItemAtPath: copy.path)
+        do {
+            _ = try snapshot.run(ToolRunner(), { _ in })
+            throw DoviRemuxerError("Changed task source should fail")
+        } catch let error as DoviRemuxerError {
+            try expect(error.message.contains("changed"), "Queued snapshots reject replaced inputs even with unchanged bytes and timestamp")
+        }
+        switchSection(.remux)
+        try await checkResumeWithUnavailableTemp(root: root, source: a, tools: tools)
+    }
+    @MainActor static func checkResumeWithUnavailableTemp(root: URL, source: URL, tools: Tools) async throws {
+        let fm = FileManager.default, queue = JobQueue()
+        let temp = root.appendingPathComponent("resume-storage"), saved = root.appendingPathComponent("resume-storage-saved")
+        let allowed = root.appendingPathComponent("resume-allowed")
+        let task = try JobTask(kind: "Export", input: source, sources: [source], outputs: [], temp: temp) { _, _ in
+            guard FileManager.default.fileExists(atPath: allowed.path) else { throw DoviRemuxerError("Controlled first failure") }
+            return []
+        }
+        let job = try queue.enqueue([task], tools: tools)[0]
+        try await waitUntil { !queue.hasWork }
+        try expect(job.status == .failed, "Resume fixture must start as a failed job")
+        try fm.moveItem(at: temp, to: saved)
+        try Data().write(to: temp)
+        defer {
+            if fm.fileExists(atPath: saved.path) { try? fm.removeItem(at: temp); try? fm.moveItem(at: saved, to: temp) }
+        }
+        let before = queue.jobs.map(\.id), originalError = job.error
+        var rejected = false
+        do { try queue.resume(job) } catch { rejected = true }
+        try expect(rejected, "Resume must reject unavailable storage")
+        try expect(queue.jobs.map(\.id) == before && job.status == .failed && job.error == originalError,
+                   "Failed storage acquisition must preserve the job, history order and error")
+        try fm.removeItem(at: temp); try fm.moveItem(at: saved, to: temp)
+        try Data().write(to: allowed)
+        try queue.resume(job)
+        try await waitUntil { !queue.hasWork }
+        try expect(job.status == .done && queue.jobs.count == 1, "Preserved job must resume once storage is available")
+    }
+    private static func changed(_ original: RemuxPlan, root: URL, name: String) throws -> RemuxPlan {
+        var request = original.request
+        request.options.filename = name; request.options.outputDirectory = root.appendingPathComponent("queue-output")
+        return try request.plan()
+    }
+    static func checkArchive(_ root: URL) throws {
+        let url = root.appendingPathComponent("archive-check/events.jsonl")
+        let archive = try JobLogArchive(url)
+        let events = (0..<12_030).map { LogEvent(job: "input.mkv", stage: "mux", level: .command, message: "full command \($0)", tool: "mkvmerge", displayMessage: "short \($0)") }
+        for event in events { archive.append(event) }
+        try archive.checkWriting()
+        let tail = try JobLogArchive.tail(url, limit: 137)
+        guard tail.map(\.id) == events.suffix(137).map(\.id), tail.last?.time == events.last?.time,
+              tail.last?.displayMessage == "short 12029", tail.last?.message == "full command 12029",
+              try JobLogArchive.tail(url).count == 10_000 else { throw DoviRemuxerError("Archive tail must preserve full events and enforce the display limit") }
+    }
+}

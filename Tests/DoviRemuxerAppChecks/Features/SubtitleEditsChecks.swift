@@ -1,0 +1,88 @@
+import AppKit
+import SwiftUI
+import DoviRemuxerCore
+@testable import DoviRemuxerApp
+
+extension DoviRemuxerAppChecks {
+    @MainActor static func checkSubtitleEdits(root: URL) async throws {
+        let files = ["Edits target.srt", "Edits reference.srt"].map { root.appendingPathComponent($0) }
+        let text = "1\n00:00:01,000 --> 00:00:02,000\nOpening line\n\n2\n00:00:03,000 --> 00:00:04,000\nLast line\n"
+        for file in files { try text.write(to: file, atomically: true, encoding: .utf8) }
+        let model = SubtitleModel(), context = RemuxModel()
+        try expect(model.acceptDrop(files, session: context.session), "Edits accepts two real SRT sources")
+        try await waitUntil { !model.anyLoading && !model.busy && model.reference != nil }
+        let target = model.target!, reference = model.reference!
+        model.select(target)
+        let host = NSHostingView(rootView: SubtitleView(model: model, context: context))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 850, height: 390), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host; window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+
+        func checkboxEnabled() -> Bool? {
+            host.layoutSubtreeIfNeeded()
+            return windowControl(window, title: "Show edits", role: .checkBox).flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool }
+        }
+        func editor() -> SubtitleTextView? { subtitleEditors(host).first { $0.source === target && $0.cueID == 0 } }
+        func original() -> SubtitleTextView? { subtitleEditors(host).first { !$0.isEditable && $0.cueID == 0 } }
+
+        try await waitUntil { checkboxEnabled() == false && editor() != nil && !model.busy }
+        try expect(!model.showsEdits && windowControl(window, title: "Ignore italics", role: .button) == nil,
+                   "Clean solo preview shows disabled Show edits in place of Ignore")
+        let initialEditor = editor()!
+        window.makeFirstResponder(initialEditor)
+        target.undoManager.beginUndoGrouping()
+        initialEditor.insertText("", replacementRange: NSRange(location: 0, length: initialEditor.string.utf16.count))
+        target.undoManager.endUndoGrouping()
+        try await waitUntil { !model.busy && checkboxEnabled() == true && target.cues[0].text.isEmpty }
+        try expect(!model.showsEdits && original() == nil && window.firstResponder === initialEditor && editor() === initialEditor,
+                   "First edit enables Show edits without opening Original or disturbing the editor")
+
+        model.select(reference)
+        try await waitUntil { !model.busy && windowControl(window, title: "Ignore italics", role: .button) != nil }
+        model.select(target)
+        try await waitUntil { model.difference?.comparesOriginal == true && original()?.string == "Opening line" }
+        try expect(model.showsEdits && editor()?.string == "" && model.left[0].id == model.right[0].id &&
+                   model.difference?.removed == 1 && model.difference?.added == 0,
+                   "Returning to the edited target automatically shows the original of the cleared cue")
+        try expect(windowControl(window, title: "Align target") == nil &&
+                   windowControl(window, title: "Select timestamp: \(target.url.lastPathComponent) · \(model.left[0].timeLabel)") == nil,
+                   "Comparing with Original omits alignment controls and timestamp selection")
+        try await pressControl("Next change", in: window, role: .button)
+
+        target.undoManager.undo()
+        try await waitUntil { !model.busy && editor()?.string == "Opening line" }
+        try expect(model.showsEdits && model.difference?.comparesOriginal == true && model.difference?.removed == 0 && checkboxEnabled() == true,
+                   "Undoing the final edit keeps the open comparison and shows zero changes")
+        model.tab = .timing
+        model.tab = .compare
+        try await waitUntil { !model.busy && checkboxEnabled() == false && original() == nil }
+        try expect(!model.showsEdits, "Returning to a clean target clears and disables Show edits")
+
+        model.select(reference)
+        target.setText("Edited alongside Reference", cueID: 0)
+        try await waitUntil { !model.busy && model.reference === reference }
+        model.select(target)
+        try await waitUntil { model.difference?.comparesOriginal == true && checkboxEnabled() == true }
+        try await pressControl("Show edits", in: window, role: .checkBox)
+        try await waitUntil { !model.busy && !model.showsEdits && original() == nil }
+        model.select(reference)
+        model.select(target)
+        try await waitUntil { !model.busy && checkboxEnabled() == true }
+        try expect(!model.showsEdits, "Manual opt-out is remembered after returning to an edited target")
+        try await pressControl("Show edits", in: window, role: .checkBox)
+        try await waitUntil { model.difference?.comparesOriginal == true }
+        target.setText("Opening line", cueID: 0)
+        try await waitUntil { !model.busy && model.difference?.removed == 0 && model.difference?.added == 0 }
+        try await pressControl("Show edits", in: window, role: .checkBox)
+        try await waitUntil { !model.busy && checkboxEnabled() == false && original() == nil }
+        try expect(!model.showsEdits, "Manually closing the empty comparison also disables Show edits")
+        target.setText("Another edit", cueID: 0)
+        try await pressControl("Show edits", in: window, role: .checkBox)
+        model.select(reference)
+        target.setText("Opening line", cueID: 0)
+        model.select(target)
+        try await waitUntil { !model.busy && checkboxEnabled() == false }
+        try expect(!model.showsEdits, "Reverting the final edit while a reference is selected keeps the clean target closed")
+        print("PASS: Show edits starts on re-entry, compares cleared cues, keeps the editor on undo and remembers manual opt-outs")
+    }
+}

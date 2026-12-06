@@ -1,0 +1,280 @@
+import SwiftUI
+import DoviRemuxerCore
+
+struct RemuxSourceCard: View {
+    @Binding var source: RemuxSource
+    let rules: BatchRules
+    let preview: Result<RemuxPlan, Error>?
+    let add: (Bool) -> Void
+    let drop: ([URL]) -> Bool
+    let remove: () -> Void
+    var detectMetadata: () -> Void = {}
+    var detectL5: () -> Void = {}
+    var chooseL5: () -> Void = {}
+    var saveL5Example: () -> Void = {}
+    var inspectL5: () -> Void = {}
+    var auxiliaryHistory: (Bool) -> [SourceSession.Source] = { _ in [] }
+    @State private var outputFilesExpanded = false
+    @State private var headerHovered = false
+    @Environment(\.isEnabled) private var isEnabled
+    private var request: RemuxRequest? { try? source.request(rules: rules) }
+    private var tracks: [Track] { request?.tracks ?? [] }
+    private var previewError: Error? { if case .failure(let error) = preview { error } else { nil } }
+    private func reviews(for request: RemuxRequest?) -> [(name: String, detail: String)] {
+        guard let request, source.status == .ready else { return [] }
+        var result: [(String, String)] = []
+        if request.hasAudioOrderWarning { result.append((localized("Audio"), localized("Lossy audio precedes lossless audio."))) }
+        if request.hasDVWarning { result.append(("DV", localized("DV profile is unknown. Existing RPU or a 2 s sample will be checked before MP4."))) }
+        if request.hasTitleWarning { result.append((localized("Title"), localized("Metadata title is empty."))) }
+        if source.effectiveRPU(rules: rules).enabled, source.usesDetectedL5(rules: rules) {
+            if !source.hasL5DetectionAttempt {
+                result.append(("L5", localized("Detection runs when you click Run.\nAll samples agree → use the result\nMajority → use the result; review in Inspect L5\nNo majority → Run is blocked")))
+            } else if source.detectedL5Area != nil, source.l5Detection?.status != .consistent {
+                result.append(("L5", localized("A majority of samples agree. This L5 will be used; review in Inspect L5.")))
+            }
+        }
+        return result
+    }
+    private func status(reviews: [(name: String, detail: String)]) -> (title: String, color: Color) {
+        if source.status == .ready, case .failure(let error) = preview {
+            return (error is RemuxConflict ? localized("Conflict") : localized("Invalid"), .red)
+        }
+        if !reviews.isEmpty {
+            return (reviews.count == 1 ? localized("Review: \(reviews[0].name)") : localized("Review: \(reviews.count)"), .orange)
+        }
+        return (source.status.title, source.status == .reading ? .secondary : source.status.color)
+    }
+
+    var body: some View {
+        let request = self.request
+        let reviews = self.reviews(for: request)
+        let status = self.status(reviews: reviews)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Toggle(localized("Remux \(source.url.lastPathComponent)"), isOn: $source.selected).labelsHidden()
+                Button {
+                    source.initialExpansionPending = false; source.expanded.toggle()
+                    if source.expanded, source.status == .failed { detectMetadata() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: source.expanded ? "chevron.down" : "chevron.right").font(.caption.weight(.semibold))
+                            .frame(width: 14).foregroundStyle(headerHovered && isEnabled ? Color.primary : .secondary)
+                        Text(source.url.lastPathComponent).inlineFont(.body, weight: .semibold).lineLimit(1).truncationMode(.middle)
+                            .foregroundStyle(Color.primary.opacity(headerHovered && isEnabled ? 1 : 0.85))
+                            .help(source.url.path)
+                        Spacer(minLength: 0)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).onHover { headerHovered = $0 }
+                    .accessibilityLabel(localized("Details: \(source.url.lastPathComponent)"))
+                    .accessibilityValue(source.expanded ? localized("Expanded") : localized("Collapsed"))
+                if let request {
+                    if let profile = request.chosen.first(where: { $0.kind == .video })?.dvProfile { SourceBadge("DV \(profile)", color: .purple) }
+                    SourceBadge(localized("Audio: \(request.chosen.filter { $0.kind == .audio }.count)"))
+                    SourceBadge(localized("Subtitles: \(request.chosen.filter { $0.kind == .subtitles }.count)"))
+                }
+                if !source.customRules.isEmpty {
+                    Button { source.customRules.removeAll() } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                            .foregroundStyle(isEnabled ? Color.orange : Color(nsColor: .disabledControlTextColor)).frame(width: 12)
+                    }
+                    .controlSize(.small).help(localized("Restore shared rules"))
+                    .accessibilityLabel(localized("Use rules for \(source.url.lastPathComponent)"))
+                }
+                if source.status == .pending {
+                    SourceBadge(source.status.title, status: true)
+                } else if source.status != .failed {
+                    SourceBadge(status.title, color: status.color, status: true)
+                        .fastHelp(previewError?.localizedDescription ?? reviews.map { "\($0.name): \($0.detail)" }.joined(separator: "\n"))
+                }
+                if source.status == .failed {
+                    SourceAnalysisBadge(source: source.url, action: detectMetadata)
+                }
+                Button(action: remove) {
+                    Image(systemName: "xmark").frame(width: 20, height: 20).contentShape(Rectangle())
+                }.buttonStyle(.plain).iconHover(.secondary)
+                    .help(localized("Remove source")).accessibilityLabel(localized("Remove \(source.url.lastPathComponent)"))
+            }.frame(minHeight: 22)
+            if let error = source.error { Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            if preview == nil, source.error == nil {
+                Text(source.url.deletingLastPathComponent().path)
+                    .font(source.status == .ready ? .caption.monospaced() : .caption)
+                    .foregroundStyle(source.status == .ready ? Color.primary : .secondary)
+                    .lineLimit(1).truncationMode(.head).help(source.url.path).textSelection(.enabled)
+            }
+            if let preview {
+                switch preview {
+                case .success(let plan):
+                    Text(plan.output.path).font(.caption.monospaced()).lineLimit(1).truncationMode(.head)
+                        .help(plan.output.path).textSelection(.enabled)
+                case .failure(let error):
+                    if source.error == nil, source.asset != nil || source.status == .failed {
+                        Text(error.localizedDescription).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                    }
+                }
+            }
+            if source.expanded {
+                Divider()
+                if source.status != .failed, source.asset != nil { editor.disabled(source.status == .reading) }
+                else {
+                    HStack {
+                        Text(source.status == .reading ? localized("Analyzing…") : localized("Read metadata to edit tracks and output settings."))
+                            .font(.callout).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        if source.status == .failed { Button(localized("Retry"), action: detectMetadata) }
+                        else { ActivityIndicator(active: source.status == .reading) }
+                    }
+                }
+            }
+        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(source.selected ? 0.05 : 0.025), in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+            .dropDestination(for: URL.self) { urls, _ in drop(urls) }
+    }
+    private var editor: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            trackGroup(.video, title: localized("Video"), icon: "video")
+            trackGroup(.audio, title: localized("Audio"), icon: "waveform")
+            trackGroup(.subtitles, title: localized("Subtitles"), icon: "captions.bubble")
+            if let asset = source.asset, asset.chapterCount > 0 {
+                HStack(alignment: .center) {
+                    Toggle(localized("Keep chapters (\(asset.chapterCount))"), isOn: Binding(get: { request?.options.keepChapters ?? true }, set: {
+                        source.keepChapters = $0; source.customRules.insert(.chapters)
+                    }))
+                    RemuxRuleResetButton(source: $source, rule: .chapters)
+                    Spacer(minLength: 0)
+                }
+            }
+            if let attachments = request?.asset.attachments, !attachments.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(localized("Attachments")).font(.headline)
+                        RemuxRuleResetButton(source: $source, rule: .attachments)
+                        Spacer()
+                    }
+                    ForEach(attachments) { attachment in
+                        Toggle(attachment.name, isOn: Binding(get: {
+                            request?.asset.attachments.first(where: { $0.id == attachment.id })?.selected ?? attachment.selected
+                        }, set: { source.selectAttachment(attachment.id, selected: $0, rules: rules) }))
+                    }
+                }
+            }
+            if let video = request?.chosen.first(where: { $0.kind == .video }),
+               video.codec == "hevc", video.dualTrackDV7 == nil, video.dvProfile != nil || video.dvUncertain {
+                Divider()
+                RemuxSourceRPUView(source: $source, rules: rules, detect: detectL5, chooseJSON: chooseL5, saveExample: saveL5Example, inspect: inspectL5)
+            }
+            Divider()
+            HStack(alignment: .center, spacing: 8) {
+                Text(localized("Output")).font(.headline)
+                RemuxRuleResetButton(source: $source, rule: .container)
+                Spacer()
+                Picker(localized("Container"), selection: Binding(get: { request?.options.format ?? .auto }, set: {
+                    source.format = $0; source.customRules.insert(.container)
+                })) {
+                    Text(localized("Auto")).tag(OutputFormat.auto)
+                    Text(localized("MKV")).tag(OutputFormat.mkv)
+                    Text(localized("MP4")).tag(OutputFormat.mp4).disabled(!(request?.mp4Problems.isEmpty ?? true))
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    .disabled(source.asset?.dualTrackDV7 != nil)
+                InfoTip(text: localized("Auto chooses MP4 for DV 5/8 without lossless audio, bitmap subtitles or attachments. Other cases use MKV."))
+            }
+            HStack(alignment: .top, spacing: 12) {
+                field(localized("Metadata title"), text: $source.title)
+                field(localized("Filename without extension"), text: $source.filename)
+            }
+            if case .success(let plan) = preview {
+                DisclosureSection(localized("Output files"), isExpanded: $outputFilesExpanded) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(plan.output.path).font(.caption.monospaced()).textSelection(.enabled)
+                        if let rpu = plan.rpuOutput { Text(rpu.lastPathComponent).font(.caption.monospaced()).textSelection(.enabled) }
+                        ForEach(plan.subtitles, id: \.destination) { Text($0.destination.lastPathComponent).font(.caption.monospaced()).textSelection(.enabled) }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    private func field(_ label: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            TextField(label, text: text).textFieldStyle(.roundedBorder)
+        }
+    }
+
+    private func trackGroup(_ kind: TrackKind, title: String, icon: String) -> some View {
+        let group = tracks.filter { $0.kind == kind }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.headline)
+                Text(title).inlineFont(.headline, weight: .semibold)
+                if kind != .video { RemuxRuleResetButton(source: $source, rule: kind == .audio ? .audio : .subtitles) }
+                if kind == .video, request?.hasDVWarning == true {
+                    SourceBadge(localized("DV unverified"), color: .orange)
+                        .fastHelp(localized("Dolby Vision is signalled, but the profile is unknown. Existing RPU or a 2 s sample will be checked before MP4."))
+                }
+                if kind == .audio, request?.hasAudioOrderWarning == true {
+                    SourceBadge(localized("Audio order"), color: .orange).fastHelp(localized("Lossy audio precedes lossless audio."))
+                }
+                Spacer()
+                if kind == .video {
+                    let dualTrack = source.asset?.dualTrackDV7 != nil
+                    SourceAddButton(sources: auxiliaryHistory(true), browse: { add(true) }, choose: { _ = drop([$0]) }, title: localized("Add / drop HEVC…"))
+                        .controlSize(.small).disabled(dualTrack)
+                        .help(dualTrack ? DualTrackDV7.replacementMessage : localized("Add HEVC to the list and select it as the active video. Drop HEVC onto this source card."))
+                } else if kind == .subtitles {
+                    SourceAddButton(sources: auxiliaryHistory(false), browse: { add(false) }, choose: { _ = drop([$0]) }, title: localized("Add / drop SRT…"))
+                        .controlSize(.small).help(localized("Drop SRT files onto this source card."))
+                }
+            }.frame(minHeight: 20)
+            if group.isEmpty { Text(localized("No tracks")).font(.callout).foregroundStyle(.secondary) }
+            ForEach(group) { track in
+                trackRow(track, group: group)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    private func trackRow(_ track: Track, group: [Track]) -> some View {
+        // SwiftUI can still read a disappearing row after the input has changed.
+        let binding = Binding(
+            get: { tracks.first(where: { $0.id == track.id }) ?? track },
+            set: { source.updateTrack($0, rules: rules) })
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                if track.kind == .video {
+                    Toggle(localized("Select video \(track.source.lastPathComponent)"), isOn: Binding(get: { track.selected }, set: { _ in
+                        source.selectVideo(track.id)
+                    })).toggleStyle(.checkbox).labelsHidden()
+                } else if track.isExternal {
+                    Toggle(localized("Keep subtitle \(track.source.lastPathComponent)"), isOn: binding.selected)
+                        .labelsHidden().accessibilityHint(track.source.path)
+                } else {
+                    Toggle(localized("Keep \(track.displayName), track \(track.index)"), isOn: binding.selected).labelsHidden()
+                }
+                Text([track.codec.uppercased(), track.profile ?? "", track.channels.map { "\($0) ch" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .inlineFont(.callout, weight: .bold).lineLimit(1).help(track.displayName)
+                if let profile = track.dvProfile {
+                    Text(localized("DV \(profile)"))
+                        .inlineFont(.callout, weight: .bold).foregroundStyle(.purple)
+                        .fixedSize()
+                        .fastHelp(track.dualTrackDV7 == nil ? localized("Dolby Vision Profile \(profile)") : DualTrackDV7.fixMessage)
+                }
+                if track.lossless { Text(localized("Lossless")).inlineFont(.caption1).foregroundStyle(.secondary) }
+                Text(track.isExternal || track.source != source.asset?.url ? track.source.lastPathComponent : "#\(track.index)").inlineFont(.caption1).foregroundStyle(.secondary).lineLimit(1).help(track.source.path)
+                Spacer(minLength: 0)
+                if track.kind != .video {
+                    Button { source.move(track.id, by: -1) } label: { Image(systemName: "chevron.up") }.disabled(track.id == group.first?.id).help(localized("Move up"))
+                        .accessibilityLabel(localized("Move up"))
+                    Button { source.move(track.id, by: 1) } label: { Image(systemName: "chevron.down") }.disabled(track.id == group.last?.id).help(localized("Move down"))
+                        .accessibilityLabel(localized("Move down"))
+                }
+            }.frame(height: 22)
+            HStack {
+                TextField(localized("Track title"), text: binding.title)
+                TrackLanguageField(track: binding).frame(width: 48)
+                Toggle(localized("Default"), isOn: binding.isDefault).toggleStyle(.checkbox)
+                if track.kind == .subtitles { Toggle(localized("Forced"), isOn: binding.forced).toggleStyle(.checkbox) }
+            }.font(.caption)
+        }
+        .padding(10)
+        .background(track.selected ? Color.accentColor.opacity(0.07) : Color.secondary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+    }
+}

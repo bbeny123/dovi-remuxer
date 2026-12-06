@@ -1,0 +1,249 @@
+import AppKit
+import DoviRemuxerCore
+@testable import DoviRemuxerApp
+
+extension DoviRemuxerAppChecks {
+    @MainActor static func checkExport(_ export: ExportModel, context: RemuxModel, queue: JobQueue, root: URL, a: URL, b: URL,
+                                      window: NSWindow, navigation: CheckNavigation) async throws {
+        try checkExportTrackFilters(a)
+        try await checkExportWorkflow(export, context: context, queue: queue, root: root, a: a, b: b)
+        try await select(.export, window: window, navigation: navigation)
+        try await checkExportFilterAction(export, context: context, window: window)
+        try await waitUntil { controlElement(window.contentView!, title: "Sources: 2") != nil }
+        try await snapshot(window, name: "export-sources")
+        export.items[0].tracksExpanded = true
+        try await snapshot(window, name: "export-tracks")
+        let options = export.options
+        export.options.kinds = [.hevc]; export.options.layers = [.combined]
+        try await snapshot(window, name: "export-hevc-default")
+        try await pressControl("BL", in: window)
+        try await waitUntil { export.options.layers == [.combined, .base] }
+        try await pressControl("EL", in: window)
+        try await waitUntil { export.options.layers == Set(HEVCLayer.allCases) }
+        try expect(export.options.layers == Set(HEVCLayer.allCases), "HEVC checkboxes allow all three variants at once")
+        try await snapshot(window, name: "export-hevc")
+        try await pressControl("Full HEVC", in: window)
+        try await waitUntil { export.options.layers == [.base, .enhancement] }
+        try expect(export.options.layers == [.base, .enhancement], "Full HEVC can be deselected independently")
+        try await pressControl("BL", in: window)
+        try await waitUntil { export.options.layers == [.enhancement] }
+        try await pressControl("EL", in: window)
+        try await waitUntil { export.options.layers.isEmpty }
+        try expect(export.options.layers.isEmpty, "Each HEVC checkbox toggles independently")
+        window.setContentSize(NSSize(width: 1050, height: 900))
+        try await snapshot(window, name: "export-hevc-empty")
+        try expect(controlElement(window.contentView!, title: "HEVC skipped") != nil, "An empty HEVC selection shows its inline warning")
+        window.setContentSize(NSSize(width: 1200, height: 900))
+        let count = queue.jobs.count
+        export.submit(context: context, queue: queue)
+        try await waitUntil { !export.submitting }
+        try expect(queue.jobs.count == count && export.error == nil, "An empty HEVC-only selection adds no jobs and no global error")
+        export.error = nil
+        export.options.kinds = [.edl]
+        try await snapshot(window, name: "export-metadata-video")
+        try expect(controlElement(window.contentView!, title: "Fallback FPS") == nil, "Known video frame rates do not show a manual fallback field")
+        let cuts = root.appendingPathComponent("Cuts.txt")
+        try "0\n25\n50\n".write(to: cuts, atomically: true, encoding: .utf8)
+        try expect(export.add([cuts], context: context), "Export accepts a standalone cuts list")
+        try await waitUntil { !export.busy && controlElement(window.contentView!, title: "Fallback FPS") != nil }
+        try await snapshot(window, name: "export-metadata-fallback")
+        export.remove(cuts)
+        export.options.kinds = [.png, .edl]
+        let automaticPictures = export.automaticPictures
+        export.automaticPictures = true
+        try await snapshot(window, name: "export-png-automatic")
+        export.automaticPictures = false
+        try await snapshot(window, name: "export-png-manual")
+        export.automaticPictures = automaticPictures
+        export.options = options
+        let saved = export.items.map(\.trackIDs), selected = export.items.map(\.url)
+        try await select(.info, window: window, navigation: navigation)
+        context.session.add([b])
+        try await select(.export, window: window, navigation: navigation)
+        try expect(export.items.map(\.trackIDs) == saved && export.items.map(\.url) == selected, "Navigation preserves independent Export selections")
+        context.remux.clear(); export.clear(); context.session.recursive = false
+        try expect(export.add([root.appendingPathComponent("one")], context: context), "Export accepts folders")
+        try await waitUntil { !export.busy && context.remux.items.count == 1 }
+        try expect(export.items.count == 1, "A folder with one direct input uses the same source list without scanning children")
+        try await pressControl("Subfolders", in: window)
+        try await waitUntil { !export.busy && export.items.count == 2 }
+        try await select(.remux, window: window, navigation: navigation)
+        try expect(context.session.recursive && context.remux.items.map(\.url) == export.items.map(\.url),
+                   "Export's folder discoveries and subfolder preference reach inactive Remux through the shared list")
+        try await pressControl("Subfolders", in: window)
+        try await waitUntil { !context.busy }
+        try await select(.info, window: window, navigation: navigation)
+        try expect(!context.session.recursive && windowControl(window, title: "Subfolders").flatMap { controlAttribute($0, "accessibilityValue") } as? String == "Disabled",
+                   "Info displays the subfolder choice changed in Remux")
+        try await select(.export, window: window, navigation: navigation)
+        try expect(export.items.count == 2 && !export.busy, "Inactive Export keeps its list until explicitly refreshed")
+        try expect(export.add(export.roots, context: context, searchSubfoldersIfEmpty: false), "Adding the folder again explicitly rescans its current subfolder scope")
+        try await waitUntil { !export.busy && export.items.count == 1 }
+        print("PASS: global Subfolders across Export, Remux and Info without inactive-view scans")
+    }
+
+    @MainActor static func checkExportTrackFilters(_ source: URL) throws {
+        let model = ExportModel(configuration: Configuration())
+        var audioEN = Track(source: source, index: 1, kind: .audio, codec: "aac"); audioEN.language = "eng"
+        var audioPL = Track(source: source, index: 2, kind: .audio, codec: "aac"); audioPL.language = "pol"
+        var srtEN = Track(source: source, index: 3, kind: .subtitles, codec: "mov_text"); srtEN.language = "eng"
+        var srtPL = Track(source: source, index: 4, kind: .subtitles, codec: "subrip"); srtPL.language = "pol"
+        var pgs = Track(source: source, index: 5, kind: .subtitles, codec: "hdmv_pgs_subtitle"); pgs.language = "pol"
+        var item = ExportSource(url: source)
+        item.asset = MediaAsset(url: source, tracks: [audioEN, audioPL, srtEN, srtPL, pgs])
+        model.items = [item]
+        model.options.audioLanguages = ExportLanguages(["pl"])
+        model.options.srtLanguages = ExportLanguages(["pl"])
+        model.options.topsubsLanguages = ExportLanguages(["pl"])
+        model.applyFilters(source: source)
+        try expect(model.items[0].trackIDs == [audioPL.id, srtPL.id, pgs.id], "All three track groups follow their canonical language filters")
+        model.options.srtLanguages.all = true
+        try expect(model.items[0].trackIDs == [audioPL.id, srtEN.id, srtPL.id, pgs.id], "SRT filter edits preserve matching audio and PGS selections")
+        model.items[0].trackIDs.remove(pgs.id)
+        model.options.audioLanguages = ExportLanguages(["en"])
+        try expect(model.items[0].trackIDs == [audioEN.id, srtEN.id, srtPL.id], "A manual PGS exception does not block automatic audio filter changes")
+        model.applyFilters(source: source, kind: .srt)
+        try expect(!model.items[0].trackIDs.contains(pgs.id), "Restoring SRT preserves manual PGS choices")
+        model.items[0].selected = false
+        model.applyFiltersToAll(.topsubs)
+        try expect(model.items[0].trackIDs.contains(pgs.id), "Applying PGS to all restores that group even on an unchecked source")
+        model.applyFilters(source: source)
+        try expect(model.items[0].trackIDs == [audioEN.id, srtEN.id, srtPL.id, pgs.id], "Apply restores the latest filters for every group")
+    }
+
+    @MainActor static func checkExportFilterAction(_ export: ExportModel, context: RemuxModel, window: NSWindow) async throws {
+        let savedOptions = export.options, savedItems = export.items
+        defer { export.options = savedOptions; export.items = savedItems }
+        let source = export.items[0].url, audio = export.items[0].tracks(for: .mp3)
+        let label = "Use filters for " + source.lastPathComponent
+        let sectionLabel = "Restore Audio filters for " + source.lastPathComponent
+        func trackLabel(_ track: Track) -> String {
+            "Export \(track.displayName), track \(track.index) from \(source.lastPathComponent)"
+        }
+        let firstTrackLabel = trackLabel(audio[0]), secondTrackLabel = trackLabel(audio[1])
+        export.options.kinds = [.mp3]; export.options.audioLanguages.all = true
+        for item in export.items { export.applyFilters(source: item.url) }
+        export.items[0].tracksExpanded = true
+        try await waitUntil {
+            [firstTrackLabel, secondTrackLabel].allSatisfy {
+                controlElement(window.contentView!, title: $0, role: .checkBox) != nil
+            }
+        }
+        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+        try await waitUntil { NSApp.isActive && window.isKeyWindow }
+        try await snapshot(window, name: "export-filters-matching")
+        let selection = controlElement(window.contentView!, title: "Export " + source.lastPathComponent)!
+        let firstTrack = controlElement(window.contentView!, title: firstTrackLabel)!
+        try expect(abs(controlFrame(selection).minX - controlFrame(firstTrack).minX) < 2,
+                   "Expanded track rows stay at the card's left edge")
+        try expect(controlElement(window.contentView!, title: sectionLabel) == nil,
+                   "A matching section hides its reset")
+        try expect(controlElement(window.contentView!, title: label) == nil,
+                   "Matching filters do not show a source-wide reset")
+        try await pressControl(secondTrackLabel, in: window)
+        try await waitUntil { export.items[0].trackIDs == [audio[0].id] }
+        var filter = ExportLanguages(["pl"])
+        export.options.audioLanguages = filter
+        try expect(export.items[0].trackIDs == [audio[0].id] && export.items[1].trackIDs.isEmpty,
+                   "Filter edits preserve manual exceptions and update matching sources")
+        try await pressControl(sectionLabel, in: window)
+        try await waitUntil { export.items[0].trackIDs == [audio[1].id] }
+        try await waitUntil {
+            controlElement(window.contentView!, title: label) == nil && controlElement(window.contentView!, title: sectionLabel) == nil
+        }
+        try expect(export.items[0].tracksExpanded, "Applying current filters preserves disclosure")
+        try await pressControl(firstTrackLabel, in: window)
+        try await waitUntil { export.items[0].trackIDs.count == 2 }
+        try await pressControl(firstTrackLabel, in: window)
+        try await waitUntil { controlElement(window.contentView!, title: label) == nil }
+        filter.all = true; export.options.audioLanguages = filter
+        try expect(export.items[0].trackIDs == Set(audio.map(\.id)) && !export.items[1].trackIDs.isEmpty,
+                   "Manually restoring matching tracks resumes following the filters without a stored mode")
+        try await pressControl(secondTrackLabel, in: window)
+        try await waitUntil { export.items[0].trackIDs == [audio[0].id] }
+        filter.all = false; export.options.audioLanguages = filter
+        let manual = export.items[0].trackIDs
+        try expect(controlElement(window.contentView!, title: "Analyze") == nil,
+                   "Metadata no longer needs a manual Analyze action")
+        export.analyzeSelected(context: context)
+        try expect(!export.busy && export.items[0].trackIDs == manual, "Refresh preserves manual tracks without rereading ready data")
+        try await pressControl("Tracks for " + source.lastPathComponent, in: window)
+        try await waitUntil { !export.items[0].tracksExpanded }
+        try await snapshot(window, name: "export-filters-custom-collapsed")
+        try expect(controlElement(window.contentView!, title: label) != nil && controlElement(window.contentView!, title: "Custom") == nil,
+                   "Collapsed custom tracks show a source-wide reset without a redundant Custom badge")
+        try await pressControl(label, in: window)
+        try await waitUntil { export.items[0].trackIDs == [audio[1].id] }
+        try await waitUntil { controlElement(window.contentView!, title: label) == nil }
+        try expect(!export.items[0].tracksExpanded, "The header resets filters without opening the editor")
+        print("PASS: native matching/custom filter actions, manual exceptions, unchanged refresh and stable header layout")
+    }
+
+    @MainActor static func checkExportWorkflow(_ export: ExportModel, context: RemuxModel, queue: JobQueue, root: URL, a: URL, b: URL) async throws {
+        try await waitUntil { !export.busy }
+        export.clear()
+        context.session.remove(context.session.infoInputs)
+        context.session.add([a, b])
+        try expect(export.add([a], context: context), "Export accepts the main source alone")
+        try await waitUntil { !export.busy }
+        try expect(context.session.inputs == [a, b], "One Export source preserves the secondary source for other views")
+        export.options.kinds = [.mp3, .png, .rpu]
+        export.options.audioLanguages.all = true; export.applyFilters(source: a)
+        let audio = export.items[0].tracks(for: .mp3)
+        try expect(audio.count == 2, "Fixture has two audio tracks")
+        export.items[0].trackIDs = [audio[1].id]
+        try expect(export.add([b], context: context), "A second source appends to the list")
+        try await waitUntil { !export.busy }
+        try expect(export.items.count == 2 && export.items.allSatisfy { $0.status == .ready }, "All Export sources are inspected")
+        try expect(export.items[0].trackIDs == [audio[1].id] && export.items[1].trackIDs.count == 1, "Appending preserves manual choices and applies filters only to the new source")
+        let calls = context.logs.filter { $0.level == .command }.count
+        try expect(export.add(export.roots, context: context), "Sources can be refreshed")
+        try await waitUntil { !export.busy }
+        try expect(export.items[0].trackIDs == [audio[1].id] && context.logs.filter { $0.level == .command }.count == calls,
+                   "Refreshing unchanged inputs preserves manual choices and reuses metadata without processes")
+        export.options.audioLanguages.all = false; export.options.audioLanguages.languages = ["pl"]
+        try expect(export.items[0].trackIDs == [audio[1].id] && export.items[1].trackIDs.isEmpty, "Language filters preserve manual sources and update automatic sources with canonicalized codes")
+        let bAudio = export.items[1].tracks(for: .mp3)[0]
+        export.items[1].trackIDs = [bAudio.id]
+        export.options.srtLanguages.all.toggle()
+        try expect(export.items[0].trackIDs == [audio[1].id] && export.items[1].trackIDs == [bAudio.id], "Subtitle filters preserve manual audio choices in all files")
+        export.options.sampleSeconds = 0.2
+        export.outputPath = root.appendingPathComponent("gui-export").path
+        let count = queue.jobs.count
+        export.submit(context: context, queue: queue)
+        export.options.kinds = [.cuts]; export.items[0].trackIDs = []
+        try await waitUntil { !export.submitting && !queue.hasWork }
+        let jobs = Array(queue.jobs.dropFirst(count))
+        try expect(jobs.count == 2 && jobs.allSatisfy { $0.status == .done && $0.task.kind == "Export" } && jobs[0].batchID == jobs[1].batchID && jobs[0].batchID != nil,
+                   "Multiple sources create sequential successful jobs: \(jobs.map { $0.error ?? $0.status.rawValue })")
+        try expect(jobs.allSatisfy { $0.results.filter { $0.pathExtension == "mp3" }.count == 1 && $0.results.contains { $0.pathExtension == "png" } },
+                   "Queued snapshots preserve each source's manual selection after form edits")
+        try expect(jobs.allSatisfy { !$0.results.contains { $0.pathExtension == "bin" } && $0.events.contains { $0.level == .warning && $0.message.contains("RPU") } }, "Non-DV AVC skips only unavailable RPU with a reason")
+        export.options.kinds = [.mp3]; export.items[0].trackIDs = [audio[1].id]; export.items[1].selected = false
+        export.outputPath = root.appendingPathComponent("gui-export-one").path
+        try expect(export.plans.count == 1 && export.canRun(tools: context.tools), "A single selected source uses the same planning path")
+        let previous = queue.jobs.count
+        export.submit(context: context, queue: queue)
+        try await waitUntil { !export.submitting && !queue.hasWork }
+        try expect(queue.jobs.count == previous + 1 && queue.jobs.last?.status == .done && queue.jobs.last?.results.count == 1 && queue.jobs.last?.batchID == nil,
+                   "One selected source exports exactly its chosen track without a batch group")
+        export.items[0].selected = false
+        try expect(!export.canRun(tools: context.tools) && export.plans.isEmpty, "No selected sources cannot start")
+        export.items[0].selected = true; export.items[1].selected = true
+        let changed = root.appendingPathComponent("Changed.2024.mkv")
+        try FileManager.default.copyItem(at: a, to: changed)
+        try expect(export.add([changed], context: context), "Another source appends")
+        try await waitUntil { !export.busy }
+        let index = export.items.firstIndex { $0.url == changed }!
+        export.items[index].trackIDs = []
+        let date = try FileStamp(changed).modified.addingTimeInterval(2)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: changed.path)
+        try expect(export.add(export.roots, context: context), "A changed input can be refreshed")
+        try await waitUntil { !export.busy }
+        try expect(export.items.first { $0.url == changed }?.trackIDs.count == 1 && export.items.first { $0.url == a }?.trackIDs == [audio[1].id],
+                   "Refreshing a changed input resets its rules and preserves another source's manual choices")
+        export.remove(changed)
+        try expect(export.items.count == 2 && export.status == "Sources: 2", "Removing a source immediately updates the footer count")
+        print("PASS: unified Export selections, filters, metadata reuse, changed sources and real queued exports")
+    }
+}

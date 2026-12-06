@@ -1,0 +1,99 @@
+import Foundation
+import Synchronization
+import DoviRemuxerCore
+
+func checkLogs() throws {
+    let a = URL(fileURLWithPath: "/a/Movie.mkv"), b = URL(fileURLWithPath: "/b/Movie.mkv")
+    let events = [
+        LogEvent(job: "Movie.mkv", stage: LogStage.metadata, source: a, level: .command,
+                 message: "$ /opt/homebrew/bin/ffprobe /a/Movie.mkv", tool: "ffprobe", displayMessage: "$ ffprobe /a/Movie.mkv"),
+        LogEvent(job: "Movie.mkv", stage: LogStage.metadata, source: a, level: .tool, message: "First line\nSecond line", tool: "ffprobe"),
+        LogEvent(job: "Movie.mkv", stage: LogStage.metadata, source: a, level: .warning, message: "Check the source"),
+        LogEvent(job: "Movie.mkv", stage: LogStage.metadata, source: a, level: .command, message: "$ ffprobe again", tool: "ffprobe"),
+        LogEvent(job: "Movie.mkv", stage: LogStage.metadata, source: a, level: .command, message: "$ mediainfo /a/Movie.mkv", tool: "mediainfo"),
+        LogEvent(job: "Movie.mkv", stage: LogStage.metadata, source: a, level: .error, message: "Read failed")
+    ]
+    let rows = LogLayout.rows(events)
+    try expect(rows.filter(\.startsStage).count == 1 && rows.filter(\.startsSource).count == 1,
+               "adjacent tools and application messages share one stage and source heading")
+    try expect(rows.map(\.id) == events.map(\.id), "grouping preserves event order and scroll anchors")
+    let expected = """
+    Metadata
+      Movie.mkv
+      $ /opt/homebrew/bin/ffprobe /a/Movie.mkv
+      First line
+      Second line
+      ⚠ Check the source
+      $ ffprobe again
+      $ mediainfo /a/Movie.mkv
+      ✕ Read failed
+    """
+    try expect(LogLayout.text(events) == expected, "copied logs retain stage, input, full commands, output and severity without redundant tool headings")
+    let otherSource = LogEvent(job: "Movie.mkv", stage: LogStage.metadata, source: b, level: .command, message: "other source", tool: "ffprobe")
+    let otherStage = LogEvent(job: "Movie.mkv", stage: LogStage.rpuExtraction, source: a, level: .command, message: "extraction", tool: "ffmpeg")
+    let interleaved = LogLayout.rows([events[0], otherSource, events[0], otherStage])
+    try expect(interleaved.allSatisfy(\.startsSource) && interleaved.map(\.startsStage) == [true, false, false, true],
+               "intervening sources get new input headings; only an actual stage change repeats the main heading")
+    try expect(LogLayout.text([events[0], otherSource, otherStage]) == """
+    Metadata
+      Movie.mkv
+      $ /opt/homebrew/bin/ffprobe /a/Movie.mkv
+
+      Movie.mkv
+      other source
+
+    RPU extraction
+      Movie.mkv
+      extraction
+    """, "copy preserves chronological file and stage transitions, including identically named inputs")
+    let restored = try JSONDecoder().decode(LogEvent.self, from: JSONEncoder().encode(events[0]))
+    try expect(restored.id == events[0].id && restored.source == a && restored.message == events[0].message
+               && restored.displayMessage == events[0].displayMessage, "archived events retain source identity and both command representations")
+    try expect(LogLayout.text([]).isEmpty, "an empty log copies as empty text")
+
+    let ffmpeg = [
+        LogEvent(job: "Movie.mkv", stage: "L5", level: .command, message: "$ ffmpeg -i /movie.mkv | dovi_tool extract-rpu", tool: "ffmpeg | dovi_tool"),
+        LogEvent(job: "Movie.mkv", stage: "L5", level: .tool, message: "[info] Input #0, matroska, from '/movie.mkv':", tool: "ffmpeg"),
+        LogEvent(job: "Movie.mkv", stage: "L5", level: .tool, message: "[hevc @ 0x78b9271180] [warning] Multiple Dolby Vision RPUs found in one AU. Skipping previous.", tool: "ffmpeg"),
+        LogEvent(job: "Movie.mkv", stage: "L5", level: .tool, message: "[Parsed_showinfo_0 @ 0x1234] [info] n: 0 pts: 1000 pts_time:1", tool: "ffmpeg"),
+        LogEvent(job: "Movie.mkv", stage: "L5", level: .tool, message: "[info] frame= 1 fps=0.0 size=5KiB time=00:00:01.00 speed=1x", tool: "ffmpeg"),
+        LogEvent(job: "Movie.mkv", stage: "L5", level: .tool, message: "[hevc @ 0x1234] [error] Invalid NAL unit", tool: "ffmpeg"),
+        LogEvent(job: "Movie.mkv", stage: "L5", level: .tool, message: "[hevc @ 0x1234] Invalid input /folder/[info]/movie.mkv", tool: "ffmpeg"),
+        LogEvent(job: "Movie.mkv", stage: "L5", level: .warning, message: "L5 needs review"),
+        LogEvent(job: "Movie.mkv", stage: "L5", level: .success, message: "Finished"),
+        LogEvent(job: "Movie.mkv", stage: "L5", level: .tool, message: "[warning] RPU diagnostic", tool: "dovi_tool")
+    ]
+    try expect(ffmpeg.filter(FFmpegLogOutput.compact.includes).map(\.id) == Array(ffmpeg[4...]).map(\.id),
+               "Compact hides FFmpeg commands, metadata, showinfo and RPU warnings, preserving progress, tagged and untagged errors, app status and other tools")
+    try expect(ffmpeg.filter(FFmpegLogOutput.detailed.includes).map(\.id) == ffmpeg.map(\.id), "Detailed restores every collected event without altering its contents")
+    try expect(LogLayout.text(ffmpeg).contains("Multiple Dolby Vision RPUs") && LogLayout.text(ffmpeg).contains("$ ffmpeg"), "Full logs retain hidden diagnostics and commands")
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ffmpeg-log-check-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let configURL = folder.appendingPathComponent("config.json")
+    var config = Configuration()
+    try expect(config.ffmpegLogOutput == .compact, "FFmpeg log output defaults to Compact")
+    config.ffmpegLogOutput = .detailed
+    try config.save(to: configURL)
+    try expect(try Configuration.load(from: configURL).ffmpegLogOutput == .detailed, "The FFmpeg log mode persists in JSON")
+    try #"{"ffmpeg_log_output":"invalid"}"#.write(to: configURL, atomically: true, encoding: .utf8)
+    do { _ = try Configuration.load(from: configURL); throw DoviRemuxerError("Invalid FFmpeg log mode accepted") }
+    catch { try expect(error.localizedDescription != "Invalid FFmpeg log mode accepted", "Invalid FFmpeg log modes are rejected") }
+
+    let tools = try Tools(configuration: Configuration())
+    let collected = Mutex<[LogEvent]>([])
+    let sink: LogSink = { event in collected.withLock { $0.append(event) } }
+    let runner = ToolRunner(timeout: 10)
+    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-hide_banner", "-loglevel", "level+info", "-stats", "-f", "lavfi", "-i", "color=size=16x16:rate=1", "-frames:v", "1", "-f", "null", "-"]), job: "Log check", stage: "FFmpeg", log: sink)
+    let real = collected.withLock { $0 }, visible = real.filter(FFmpegLogOutput.compact.includes)
+    try expect(real.contains { $0.level == .tool && $0.message.contains("Input #0") }, "Detailed retains actual FFmpeg input metadata")
+    try expect(visible.contains { $0.message.contains("frame=") && $0.message.contains("time=") }
+               && !visible.contains { $0.message.contains("Input #0") || $0.message.contains("Output #0") || $0.message.contains("Stream #") },
+               "Actual FFmpeg stats remain visible while stream metadata is hidden")
+    collected.withLock { $0.removeAll() }
+    do {
+        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", folder.appendingPathComponent("missing.mkv").path, "-f", "null", "-"]), job: "Log check", stage: "FFmpeg", log: sink)
+        throw DoviRemuxerError("Missing input accepted")
+    } catch is ToolFailure { }
+    try expect(collected.withLock { $0 }.filter(FFmpegLogOutput.compact.includes).contains { $0.level == .tool && $0.message.contains("No such file") }, "Actual untagged FFmpeg errors remain visible in Compact")
+    print("✓ FFmpeg Compact/Detailed logs, real progress/errors, grouping, archives and persisted settings passed.")
+}
