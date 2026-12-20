@@ -9,7 +9,10 @@ public struct SRTCue: Identifiable, Equatable, Sendable {
     public init(id: Int, start: Int64, end: Int64, text: String) {
         self.id = id; self.start = start; self.end = end; self.text = text
     }
-    public var hasTopPlacement: Bool { text.range(of: #"\{[\\/]an8\}"#, options: .regularExpression) != nil }
+    package static let topPlacementTag = try? NSRegularExpression(pattern: #"\{[\\/]an8\}"#)
+    public var hasTopPlacement: Bool {
+        Self.topPlacementTag?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
     public var hasItalics: Bool { text.range(of: "<i>", options: .caseInsensitive) != nil }
     public var timeLabel: String { SRTDocument.timestamp(start) + " → " + SRTDocument.timestamp(end) }
 }

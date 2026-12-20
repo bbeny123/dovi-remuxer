@@ -4,7 +4,112 @@ import DoviRemuxerCore
 @testable import DoviRemuxerApp
 
 extension DoviRemuxerAppChecks {
+    @MainActor static func checkTimingTags(root: URL) async throws {
+        let anchor = SubtitleScrollAnchor<Int>()
+        func updateVisible(_ ordered: [Int], requested: Int?) -> Bool {
+            anchor.updateVisible(Set(ordered), first: ordered.first, requested: requested)
+        }
+        _ = updateVisible([1, 2, 3], requested: nil)
+        anchor.beginNavigation(to: 10, visible: [1, 2, 3])
+        try expect(!updateVisible([7, 8, 9], requested: 10)
+                   && !updateVisible([9, 10, 11], requested: 10)
+                   && !updateVisible([10, 11, 12], requested: 10),
+                   "Changes during a programmed jump preserve the navigation cue")
+        anchor.beginNavigation(to: 12, visible: [10, 11, 12])
+        try expect(!updateVisible([11, 12, 13], requested: 12), "The newer jump settles with its destination visible")
+        try expect(updateVisible([10, 11, 12], requested: 12),
+                   "A new viewport top invalidates the last jump even if its cue is still visible")
+        anchor.beginNavigation(to: 20, visible: [10, 11, 12])
+        try expect(!updateVisible([18, 19, 20], requested: 20), "A jump clamped at the bottom preserves the cue")
+        anchor.isAtBottom = true
+        anchor.beginNavigation(to: 19, visible: [18, 19, 20])
+        try expect(updateVisible([17, 18, 19], requested: 19),
+                   "Scrolling after a stationary jump at the bottom resets the cue")
+
+        let imageOrder = [8, 2, 5].enumerated().map { index, id in
+            SRTCue(id: id, start: Int64(index * 1000), end: Int64(index * 1000 + 1), text: "\(id).png")
+        }
+        let images = SubtitleModel.TimingCues(cues: imageOrder, isText: false)
+        let visible = Set([2, 5, 8])
+        let first = images.firstVisibleIndex(in: visible).map { images.cues[$0].id }
+        let imageAnchor = SubtitleScrollAnchor<Int>()
+        _ = imageAnchor.updateVisible(visible, first: 8, requested: nil)
+        imageAnchor.beginNavigation(to: 8, visible: visible)
+        try expect(!imageAnchor.updateVisible(visible, first: first, requested: 8) && imageAnchor.id == 8,
+                   "A visibility report preserves the top cue and navigation in display order even with unordered image IDs")
+
+        let files = ["Tag target.srt", "Tag reference.srt"].map { root.appendingPathComponent($0) }
+        let left = ["First", "{\\an8}<I>Cue</I> 1 <i>tail</i>", "{\\an8}Cue 2", "<i>Cue 3</i>"]
+        let right = ["First", "{/an8}Cue 1", "Cue 2", "Cue 3"]
+        let tail = (4..<16).map { "Cue \($0)" }
+        for (file, lines) in zip(files, [left, right]) {
+            let srt = (lines + tail).enumerated().map { id, text in
+                let start = Int64(id * 2000)
+                return "\(id + 1)\n\(SRTDocument.timestamp(start)) --> \(SRTDocument.timestamp(start + 1000))\n\(text)\n"
+            }.joined(separator: "\n")
+            try srt.write(to: file, atomically: true, encoding: .utf8)
+        }
+        let model = SubtitleModel()
+        _ = model.acceptDrop(files, session: SourceSession())
+        try await waitUntil { !model.anyLoading && !model.busy && model.reference != nil && model.difference != nil }
+        let hosting = NSHostingView(rootView: AnyView(SubtitleTimingView(model: model, appearance: DiffAppearance())))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        defer { window.close() }
+        try await waitUntil { window.isKeyWindow && model.visibleTargetCues.contains(3) && model.visibleReferenceCues.contains(3) }
+
+        let italics = "Highlight <i> in Target", placement = "Highlight an8 in Reference"
+        try expect(model.timingCues(on: .target).italicsCount == 2 && model.timingCues(on: .reference).topCount == 1,
+                   "The counts include each matching cue once, even with multiple tag pairs")
+        func highlightedTags(in source: SubtitleSource?) -> [String] {
+            guard let editor = subtitleEditors(hosting).first(where: { $0.source === source && $0.cueID == 1 }),
+                  let storage = editor.textStorage else { return [] }
+            var highlighted: [String] = []
+            storage.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+                if value as? NSColor == .systemBlue { highlighted.append((storage.string as NSString).substring(with: range)) }
+            }
+            return highlighted
+        }
+        try await pressControl(italics, in: window, role: .button)
+        try await waitUntil { highlightedTags(in: model.target) == ["<I>", "</I>", "<i>", "</i>"] }
+        try expect(highlightedTags(in: model.reference).isEmpty, "Highlighting italics affects only the target column")
+        try await pressControl(placement, in: window, role: .button)
+        try await waitUntil { highlightedTags(in: model.reference) == ["{/an8}"] }
+        try await pressControl(italics, in: window, role: .button)
+        try await waitUntil { highlightedTags(in: model.target).isEmpty && highlightedTags(in: model.reference) == ["{/an8}"] }
+        let target = model.target!, reference = model.reference!
+        hosting.rootView = AnyView(Color.clear)
+        try await waitUntil { model.visibleTargetCues.isEmpty && model.visibleReferenceCues.isEmpty }
+        model.select(target)
+        try await waitUntil { !model.busy && model.reference == nil }
+        model.select(reference)
+        try await waitUntil { !model.busy && model.reference === reference }
+        hosting.rootView = AnyView(SubtitleTimingView(model: model, appearance: DiffAppearance()))
+        try await waitUntil { highlightedTags(in: model.target).isEmpty && highlightedTags(in: reference) == ["{/an8}"] }
+
+        for (action, cue) in [("Next", 1), ("Next", 2), ("Previous", 1), ("Previous", 2)] {
+            try await pressControl("\(action) an8 in Target", in: window, role: .button)
+            try await waitUntil { model.targetScrollCue == cue }
+        }
+        try await waitUntil { (model.visibleTargetCues.min() ?? 0) > 0 && model.visibleTargetCues.contains(2) }
+        guard let targetScroll = subtitleScrollViews(hosting).filter({ !$0.hasHorizontalScroller })
+            .min(by: { $0.convert(.zero, to: nil).x < $1.convert(.zero, to: nil).x }) else {
+            throw DoviRemuxerError("Missing target scroll view")
+        }
+        targetScroll.contentView.scroll(to: .zero)
+        try await waitUntil { model.visibleTargetCues.min() == 0 && model.targetScrollCue == nil }
+        try await pressControl("Next an8 in Target", in: window, role: .button)
+        try await waitUntil { model.targetScrollCue == 1 }
+        model.setOffset("-4000", for: reference)
+        try await waitUntil { !model.busy && model.timingCues(on: .reference).topCount == 0 }
+        print("✓ Timing highlights tags independently, counts matching cues, and navigates one tagged cue at a time.")
+    }
+
     @MainActor static func checkSubtitleViewport(root: URL, interactive: Bool = false) async throws {
+        if interactive { try await checkTimingTags(root: root) }
         try await checkSubtitleDiffWidth(root: root)
         try await checkShortFilteredComparison(root: root)
         try await checkUnwrappedCaret(root: root)
@@ -61,7 +166,7 @@ extension DoviRemuxerAppChecks {
         hosting.rootView = AnyView(SubtitleTimingView(model: model, appearance: DiffAppearance()))
         try await waitUntil { firstVisibleCue(for: model.target) == targetCue && model.visibleReferenceCues.min() == referenceCue }
         model.navigate(1, tag: .top, from: .reference)
-        try expect(model.referenceScrollCue! > referenceCue, "Next tag starts from the restored visible cues")
+        try expect(model.referenceScrollCue == referenceCue + 1, "Next tag starts from the restored first visible cue")
         showCompare()
         try await waitUntil { verticalScrolls().count == 1 && firstVisibleCue(for: model.target) == comparisonCue }
         print("✓ Compare and both Timing columns return to their visible cues on long variable-height lists.")

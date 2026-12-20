@@ -682,6 +682,7 @@
 "Hide ready results" = "Hide ready results";
 "Hide result" = "Hide result";
 "Higher priority" = "Higher priority";
+"Highlight %@ in %@" = "Highlight %@ in %@";
 "Highlight background" = "Highlight background";
 "Hold any selected modifier while scrolling over the image to zoom. No selection disables scroll zoom. Full and single-corner previews zoom around the pointer; Corners preserves the visible center in each pane. Scrolling without a selected modifier pans." = "Hold any selected modifier while scrolling over the image to zoom. No selection disables scroll zoom. Full and single-corner previews zoom around the pointer; Corners preserves the visible center in each pane. Scrolling without a selected modifier pans.";
 "Hybrid" = "Hybrid";

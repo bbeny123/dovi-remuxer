@@ -188,7 +188,6 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !model.busy }
         try expect(model.reference == nil && model.difference?.rows.allSatisfy({ $0.right == nil }) == true,
                    "The target can be edited in one column with Show edits off even with multiple inputs")
-        // Long tagged runs advance to the first unseen cue instead of skipping the rest of the run.
         let tagsA = root.appendingPathComponent("tags-a.srt"), tagsB = root.appendingPathComponent("tags-b.srt")
         let tagText = (0..<80).map { index in
             let text = (10...60).contains(index) ? "{\\an8}Line \(index)" : ((70...71).contains(index) ? "<i>Line \(index)</i>" : "Line \(index)")
@@ -198,9 +197,15 @@ extension DoviRemuxerAppChecks {
         let tags = SubtitleModel(); _ = tags.acceptDrop([tagsA, tagsB], session: context.session)
         try await waitUntil { !tags.anyLoading && !tags.busy && tags.difference != nil }
         tags.visibleReferenceCues = Set(10...14); tags.navigate(1, tag: .top, from: .reference)
-        try expect(tags.referenceScrollCue == 15 && tags.targetScrollCue == 14, "Navigation advances within a partly visible run and preserves context in the other column")
-        tags.visibleReferenceCues = Set(15...19); tags.navigate(1, tag: .top, from: .reference)
-        try expect(tags.referenceScrollCue == 20, "Repeated next advances through the remaining tagged run")
+        try expect(tags.referenceScrollCue == 11 && tags.targetScrollCue == 10, "Next advances to the next visible tag and preserves context in the other column")
+        tags.navigate(1, tag: .top, from: .reference)
+        try expect(tags.referenceScrollCue == 12, "Repeated next advances one cue even before the viewport updates")
+        tags.navigate(-1, tag: .top, from: .reference)
+        try expect(tags.referenceScrollCue == 11, "Previous returns to the preceding tag within the run")
+        tags.clearScrollCue(on: .reference); tags.visibleReferenceCues = Set(10...14)
+        tags.navigate(-1, tag: .top, from: .reference)
+        try expect(tags.referenceScrollCue == 60, "Previous after manual scrolling starts from the first visible cue and wraps to the last match")
+        tags.clearScrollCue(on: .reference)
         tags.visibleReferenceCues = Set(0...9); tags.navigate(1, tag: .italics, from: .reference)
         try expect(tags.referenceScrollCue == 70, "Italic navigation uses tagged reference cues")
         tags.setOffset("-20000", for: tags.reference!)

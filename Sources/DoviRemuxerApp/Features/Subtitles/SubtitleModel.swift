@@ -10,7 +10,7 @@ import DoviRemuxerCore
     enum Tab: String, CaseIterable { case compare, timing
         var title: String { self == .compare ? localized("Compare") : localized("Timing & tags") }
     }
-    enum Tag {
+    enum Tag: Hashable {
         case italics, top, image
         var title: String {
             switch self {
@@ -26,11 +26,36 @@ import DoviRemuxerCore
             case .image: true
             }
         }
+        func ranges(in text: String) -> [NSRange] {
+            let pattern: NSRegularExpression? = switch self {
+            case .italics: SubtitleNormalization.italicTags
+            case .top: SRTCue.topPlacementTag
+            case .image: nil
+            }
+            return pattern?.matches(in: text, range: NSRange(text.startIndex..., in: text)).map(\.range) ?? []
+        }
     }
-    enum Side {
+    enum Side: Hashable {
         case target, reference
         var title: String { self == .target ? localized("Target") : localized("Reference") }
         var copyTitle: String { self == .target ? localized("Copy target text") : localized("Copy reference text") }
+    }
+    struct TimingCues {
+        let cues: [SRTCue]
+        let italicsCount: Int
+        let topCount: Int
+        let indicesByID: [Int: Int]
+
+        init(cues: [SRTCue], isText: Bool) {
+            self.cues = cues
+            italicsCount = isText ? cues.count(where: Tag.italics.matches) : 0
+            topCount = isText ? cues.count(where: Tag.top.matches) : 0
+            indicesByID = Dictionary(uniqueKeysWithValues: cues.enumerated().map { ($0.element.id, $0.offset) })
+        }
+
+        func firstVisibleIndex(in visible: Set<Int>) -> Int? {
+            visible.lazy.compactMap { indicesByID[$0] }.min()
+        }
     }
     private(set) var sources: [SubtitleSource] = []
     private(set) var scanning = false
@@ -48,7 +73,10 @@ import DoviRemuxerCore
     var options: SubtitleCompareOptions { didSet { if oldValue != options { refresh() } } }
     private(set) var targetID: UUID?
     private(set) var selectedID: UUID?
-    private(set) var difference: SubtitleDifference?
+    private(set) var difference: SubtitleDifference? {
+        didSet { timingCache.removeAll() }
+    }
+    @ObservationIgnored private var timingCache: [Side: TimingCues] = [:]
     private(set) var showsEdits = false
     @ObservationIgnored private var hiddenEdits: Set<UUID> = []
     private(set) var busy = false
@@ -59,7 +87,8 @@ import DoviRemuxerCore
     var anchors: [UUID: Int] = [:]
     private struct Pair: Hashable { let target: UUID; let reference: UUID }
     private var offsets: [Pair: String] = [:]
-    private(set) var scrollRequest = 0
+    var targetTagHighlights: Set<Tag> = []
+    var referenceTagHighlights: Set<Tag> = []
     private(set) var targetScrollCue: Int?
     private(set) var referenceScrollCue: Int?
     @ObservationIgnored var visibleTargetCues: Set<Int> = []
@@ -89,6 +118,16 @@ import DoviRemuxerCore
     var reference: SubtitleSource? { selectedID == targetID ? nil : selected }
     var left: [SRTCue] { difference?.rows.compactMap(\.left) ?? [] }
     var right: [SRTCue] { difference?.rows.compactMap(\.right) ?? [] }
+    func timingCues(on side: Side) -> TimingCues {
+        // Keep views subscribed to the prepared subtitles even when the counts are cached.
+        _ = difference
+        if let cached = timingCache[side] { return cached }
+        let source = side == .target ? target : reference
+        let cues = side == .target ? left : right
+        let prepared = TimingCues(cues: cues, isText: source?.isImages == false)
+        timingCache[side] = prepared
+        return prepared
+    }
     var anyLoading: Bool { sources.contains(where: \.loading) }
     var isGrouping: Bool { grouping != nil }
     var existingGroups: [Int] { Set(sources.compactMap(\.group)).sorted() }
@@ -539,38 +578,32 @@ import DoviRemuxerCore
         else { targetScrollCue = nil }
     }
 
-    func navigate(_ direction: Int, tag: Tag, from side: Side) {
+    @discardableResult func navigate(_ direction: Int, tag: Tag, from side: Side) -> Bool {
         let isReference = side == .reference
-        guard let source = isReference ? reference : target, source.isImages == (tag == .image) else { return }
-        let cues = isReference ? right : left
+        guard let source = isReference ? reference : target, source.isImages == (tag == .image) else { return false }
+        let timing = timingCues(on: side)
+        let cues = timing.cues
         let visibleCues = isReference ? visibleReferenceCues : visibleTargetCues
         let lastRequest = isReference ? referenceScrollCue : targetScrollCue
-        let current = lastRequest.flatMap { id in cues.firstIndex(where: { $0.id == id }) }
+        // A second click can arrive before SwiftUI reports the updated viewport.
+        let current = lastRequest.flatMap { timing.indicesByID[$0] } ?? timing.firstVisibleIndex(in: visibleCues)
+        func matches(_ index: Int) -> Bool { tag.matches(cues[index]) }
         let target: Int?
-        if tag == .image {
-            guard !cues.isEmpty else { return }
-            // The scroll request can change before SwiftUI reports the updated viewport.
-            let anchor = current ?? cues.firstIndex { visibleCues.contains($0.id) }
-            let next = (anchor ?? (direction > 0 ? -1 : 0)) + (direction > 0 ? 1 : -1)
-            target = (next + cues.count) % cues.count
-        } else if direction > 0 {
-            // Within a long consecutive run, advance to the first cue below the viewport.
-            let last = cues.lastIndex { visibleCues.contains($0.id) } ?? current ?? -1
-            target = cues.indices.first { $0 > last && tag.matches(cues[$0]) } ?? cues.firstIndex(where: tag.matches)
+        if direction > 0 {
+            let start = (current ?? -1) + 1
+            target = (start..<cues.count).first(where: matches) ?? (0..<start).first(where: matches)
         } else {
-            let first = cues.firstIndex { visibleCues.contains($0.id) } ?? current ?? -1
-            var previous = cues.indices.last { $0 < first && tag.matches(cues[$0]) } ?? cues.lastIndex(where: tag.matches)
-            while let index = previous, index > 0, tag.matches(cues[index - 1]) { previous = index - 1 }
-            target = previous
+            let end = current ?? cues.count
+            target = (0..<end).last(where: matches) ?? (end..<cues.count).last(where: matches)
         }
-        guard let target else { return }
+        guard let target else { return false }
         let cue = cues[target]
-        let otherCues = isReference ? left : right
+        let otherCues = timingCues(on: isReference ? .target : .reference).cues
         let following = otherCues.firstIndex(where: { $0.end >= cue.start }) ?? otherCues.indices.last
         let otherCue = following.map { otherCues[max(0, $0 - 1)].id }
         targetScrollCue = isReference ? otherCue : cue.id
         referenceScrollCue = isReference ? cue.id : otherCue
-        scrollRequest += 1
+        return true
     }
     nonisolated private static func parseShift(_ value: String) throws -> Int64 {
         let value = value.trimmingCharacters(in: .whitespaces)

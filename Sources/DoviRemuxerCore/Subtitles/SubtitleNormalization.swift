@@ -32,7 +32,7 @@ public struct SubtitleNormalization: Codable, Equatable, Sendable {
         }
         return Self.normalizeItalics(text, style: italics)
     }
-    private static let italicTags = try? NSRegularExpression(pattern: "</?i>", options: .caseInsensitive)
+    package static let italicTags = try? NSRegularExpression(pattern: "</?i>", options: .caseInsensitive)
 
     public static func isFullyItalic(_ text: String) -> Bool {
         guard let content = italicContent(text) else { return false }

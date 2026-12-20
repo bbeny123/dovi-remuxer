@@ -12,6 +12,7 @@ struct SubtitleCueEditor: NSViewRepresentable {
     var right = false
     var wraps = true
     var appearance = DiffAppearance()
+    var highlightedTags: Set<SubtitleModel.Tag> = []
     var onHorizontalCaret: ((CGFloat?) -> Void)?
 
     func makeNSView(context: Context) -> SubtitleTextView {
@@ -41,7 +42,8 @@ struct SubtitleCueEditor: NSViewRepresentable {
             view.replaceDisplayedText(text)
         }
         view.committedText = cue.text
-        view.style(appearance: appearance, changes: text == view.string ? changes : [], different: different, right: right, wraps: wraps)
+        view.style(appearance: appearance, changes: text == view.string ? changes : [], different: different, right: right,
+                   wraps: wraps, highlightedTags: highlightedTags)
     }
     private func bindCue(to view: SubtitleTextView) {
         view.isEditable = original == nil
@@ -83,7 +85,8 @@ struct SubtitleCueEditor: NSViewRepresentable {
         applyingStyle = false
         invalidateIntrinsicContentSize()
     }
-    func style(appearance: DiffAppearance, changes: [NSRange], different: Bool, right: Bool, wraps: Bool) {
+    func style(appearance: DiffAppearance, changes: [NSRange], different: Bool, right: Bool, wraps: Bool,
+               highlightedTags: Set<SubtitleModel.Tag>) {
         guard let storage = textStorage else { return }
         let font = NSFont.monospacedSystemFont(ofSize: CGFloat(appearance.fontSize), weight: .regular)
         var emphasis = NSFont.monospacedSystemFont(ofSize: CGFloat(appearance.fontSize), weight: appearance.bold ? .bold : .regular)
@@ -103,6 +106,11 @@ struct SubtitleCueEditor: NSViewRepresentable {
             let line = (storage.string as NSString).lineRange(for: range)
             if different { storage.addAttribute(.backgroundColor, value: color.withAlphaComponent(0.09), range: line) }
             if !full { storage.addAttributes(inline, range: range) }
+        }
+        for tag in highlightedTags {
+            for range in tag.ranges(in: storage.string) {
+                storage.addAttribute(.foregroundColor, value: NSColor.systemBlue, range: range)
+            }
         }
         storage.endEditing(); applyingStyle = false
     }

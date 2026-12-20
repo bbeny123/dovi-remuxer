@@ -19,17 +19,18 @@ struct SubtitleTimingView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            if let source = model.target { column(source, cues: model.left, side: .target) }
-            if let source = model.reference { column(source, cues: model.right, side: .reference) }
+            if let source = model.target { column(source, side: .target, highlights: $model.targetTagHighlights) }
+            if let source = model.reference { column(source, side: .reference, highlights: $model.referenceTagHighlights) }
         }.onDisappear {
             model.visibleTargetCues.removeAll()
             model.visibleReferenceCues.removeAll()
-            if model.target?.isImages == true { model.clearScrollCue(on: .target) }
-            if model.reference?.isImages == true { model.clearScrollCue(on: .reference) }
+            model.clearScrollCue(on: .target)
+            model.clearScrollCue(on: .reference)
         }
     }
-    private func column(_ source: SubtitleSource, cues: [SRTCue], side: SubtitleModel.Side) -> some View {
-        VStack(spacing: 6) {
+    private func column(_ source: SubtitleSource, side: SubtitleModel.Side, highlights: Binding<Set<SubtitleModel.Tag>>) -> some View {
+        let column = model.timingCues(on: side)
+        return VStack(spacing: 6) {
             HStack(spacing: 8) {
                 if side == .target || model.target == nil {
                     ActivityIndicator(active: model.busy || model.anyLoading)
@@ -37,42 +38,78 @@ struct SubtitleTimingView: View {
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
                     if source.isImages {
-                        tagControls(.image, cues: cues, side: side)
+                        tagControls(.image, count: column.cues.count, side: side, highlights: highlights)
                     } else {
-                        tagControls(.italics, cues: cues, side: side)
+                        tagControls(.italics, count: column.italicsCount, side: side, highlights: highlights)
                         Text("·").foregroundStyle(.tertiary)
-                        tagControls(.top, cues: cues, side: side)
+                        tagControls(.top, count: column.topCount, side: side, highlights: highlights)
                     }
                 }
                 .padding(.horizontal, 8).frame(height: 28)
                 .background(Color(nsColor: .textBackgroundColor).opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
                 .fixedSize()
             }.frame(height: 28)
-            panel(source, cues: cues, side: side)
+            panel(source, timing: column, side: side, highlights: highlights.wrappedValue)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func tagControls(_ tag: SubtitleModel.Tag, cues: [SRTCue], side: SubtitleModel.Side) -> some View {
+    private func tagControls(_ tag: SubtitleModel.Tag, count: Int, side: SubtitleModel.Side,
+                             highlights: Binding<Set<SubtitleModel.Tag>>) -> some View {
         HStack(spacing: 4) {
-            Text(tag.title).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
-            tagButton(forward: false, tag: tag, side: side)
-            tagButton(forward: true, tag: tag, side: side)
-        }.disabled(!cues.contains(where: tag.matches))
+            if tag == .image {
+                Text(tag.title).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+            } else {
+                let active = highlights.wrappedValue.contains(tag)
+                let title = localized("Highlight \(tag.title) in \(side.title)")
+                Button {
+                    if active { highlights.wrappedValue.remove(tag) }
+                    else { highlights.wrappedValue.insert(tag) }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(tag.title).foregroundStyle(active ? Color.blue : .secondary)
+                        Text(count, format: .number.grouping(.never))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4).padding(.vertical, 1)
+                            .background(Color.secondary.opacity(0.13), in: Capsule())
+                    }
+                    .font(.system(.caption, design: .monospaced))
+                    .frame(height: 20).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(title)
+                .accessibilityValue(Text(count, format: .number.grouping(.never)))
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .help(title)
+            }
+            tagButton(forward: false, tag: tag, side: side).disabled(count == 0)
+            tagButton(forward: true, tag: tag, side: side).disabled(count == 0)
+        }
     }
 
     private func tagButton(forward: Bool, tag: SubtitleModel.Tag, side: SubtitleModel.Side) -> some View {
         let title = forward ? localized("Next \(tag.title) in \(side.title)") : localized("Previous \(tag.title) in \(side.title)")
         return Button {
-            model.navigate(forward ? 1 : -1, tag: tag, from: side)
+            guard model.navigate(forward ? 1 : -1, tag: tag, from: side) else { return }
+            if let id = model.targetScrollCue {
+                targetAnchor.beginNavigation(to: id, visible: model.visibleTargetCues)
+                targetPosition.scrollTo(id: id, anchor: .top)
+            }
+            if let id = model.referenceScrollCue {
+                referenceAnchor.beginNavigation(to: id, visible: model.visibleReferenceCues)
+                referencePosition.scrollTo(id: id, anchor: .top)
+            }
         } label: {
             Label(title, systemImage: forward ? "arrow.down" : "arrow.up")
                 .labelStyle(.iconOnly).frame(width: 18, height: 20).contentShape(Rectangle())
         }.buttonStyle(.plain).iconHover().help(title)
     }
 
-    private func panel(_ source: SubtitleSource, cues: [SRTCue], side: SubtitleModel.Side) -> some View {
+    private func panel(_ source: SubtitleSource, timing: SubtitleModel.TimingCues, side: SubtitleModel.Side,
+                       highlights: Set<SubtitleModel.Tag>) -> some View {
+        let cues = timing.cues
         let reference = side == .reference
         let position = reference ? $referencePosition : $targetPosition
+        let anchor = reference ? referenceAnchor : targetAnchor
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text(source.url.lastPathComponent).font(.caption.weight(.semibold)).lineLimit(1).truncationMode(.middle)
@@ -107,7 +144,8 @@ struct SubtitleTimingView: View {
                             }.padding(.leading, 8).padding(.trailing, 6).padding(.top, 8)
                             if source.isImages { SubtitleImagePreview(url: source.url.appendingPathComponent(cue.text)).padding(8) }
                             else {
-                                SubtitleCueEditor(source: source, cueID: cue.id, normalization: model.normalization, appearance: appearance)
+                                SubtitleCueEditor(source: source, cueID: cue.id, normalization: model.normalization,
+                                                  appearance: appearance, highlightedTags: highlights)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -121,17 +159,25 @@ struct SubtitleTimingView: View {
             }
             .scrollPosition(position)
             .onScrollPhaseChange { _, phase in
-                if source.isImages && phase == .interacting { model.clearScrollCue(on: side) }
+                if phase == .interacting { model.clearScrollCue(on: side) }
             }
-            .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.01) { visible in
-                if let first = visible.first { (reference ? referenceAnchor : targetAnchor).id = first }
-                if reference { model.visibleReferenceCues = Set(visible) }
-                else { model.visibleTargetCues = Set(visible) }
+            .onChange(of: position.wrappedValue.isPositionedByUser) { _, byUser in
+                if byUser { model.clearScrollCue(on: side) }
             }
-            .onChange(of: model.scrollRequest) { _, _ in
-                if let id = reference ? model.referenceScrollCue : model.targetScrollCue {
-                    position.wrappedValue.scrollTo(id: id, anchor: .top)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.visibleRect.maxY >= geometry.contentSize.height - 1
+            } action: { _, atBottom in
+                anchor.isAtBottom = atBottom
+            }
+            .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.01) { ids in
+                let visible = Set(ids)
+                let first = timing.firstVisibleIndex(in: visible).map { cues[$0].id }
+                let requested = reference ? model.referenceScrollCue : model.targetScrollCue
+                if anchor.updateVisible(visible, first: first, requested: requested) {
+                    model.clearScrollCue(on: side)
                 }
+                if reference { model.visibleReferenceCues = visible }
+                else { model.visibleTargetCues = visible }
             }
         }.id(source.id).frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(nsColor: .textBackgroundColor).opacity(0.65)).clipShape(RoundedRectangle(cornerRadius: 8))
