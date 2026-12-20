@@ -31,7 +31,7 @@ extension DoviRemuxerAppChecks {
         hybrid.extractRPU(context: context, queue: queue)
         do { try await waitUntil { !queue.hasWork && !hybrid.analyzing && hybrid.prepared != nil } }
         catch { throw DoviRemuxerError("Automatic Hybrid: " + (hybrid.error ?? hybrid.status) + "\n" + context.logs.suffix(10).map { $0.stage + ": " + $0.message }.joined(separator: "\n")) }
-        try expect(hybrid.prepared?.summary.profile == 7 && hybrid.prepared?.summary.frames == 5, "Hybrid preparation reports exact sample metadata: \(hybrid.error ?? hybrid.status)")
+        try expect(hybrid.prepared?.summary.profile == 7 && hybrid.prepared?.frames == 5, "Hybrid preparation reports exact sample metadata: \(hybrid.error ?? hybrid.status)")
         try await Task.sleep(for: .milliseconds(200))
         let lastLog = context.logs.last?.id
         for _ in 0..<5 {

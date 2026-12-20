@@ -16,6 +16,7 @@ func checkHybridGenerate(_ root: URL) throws {
     }
     let fixture = try RPUFixtures.file("profile8.bin")
     let repeated = try service.sync(fixture, baseFrames: 12, shift: 0, runner: runner)
+    try checkRPUPadding(repeated, service: service, runner: runner)
     try checkHybridMetadataBatching(root, rpu: repeated, service: service, runner: runner)
     let cleared = try service.edit(repeated, json: Data(#"{"scene_cuts":{"0-11":false}}"#.utf8), runner: runner)
     let edges = try service.edit(cleared, json: Data(#"{"scene_cuts":{"0-2":true,"9-11":true}}"#.utf8), runner: runner)
@@ -74,8 +75,8 @@ func checkHybridGenerate(_ root: URL) throws {
         options.fix.l6Mode = mode
         options.remux.outputDirectory = root.appendingPathComponent("Standalone Donor L6")
         let prepared = try HybridPlan(base: input, donor: donor, options: options)
-            .prepare(service: service, allowExtraction: false, runner: runner)
-        try expect(prepared.fixed.l6 == donorL6 && prepared.automaticShift == nil,
+            .preview(service: service, runner: runner)
+        try expect(prepared.l6?.value == donorL6 && prepared.automaticShift == nil,
                    "A standalone Donor supplies L6 for Base processing without cuts or extraction")
     }
     let withoutBase = try service.fixed(base, base: nil, donor: donor, options: fixes, runner: runner)
@@ -199,6 +200,24 @@ private func checkDonorChapterRequirements(_ root: URL, raw: URL, rpu: URL, tool
             try expect(prepared.baseFrames == 12 && prepared.automaticShift == nil,
                        "Absent Donor chapters do not require Donor RPU or alignment")
         } else {
+            let container = root.appendingPathComponent("Chapter base.mkv")
+            _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", container.path, "--default-duration", "0:24fps", "=" + source.path],
+                                           allowedExitCodes: [0, 1]), job: "Donor chapters", stage: "Fixture")
+            let containerAsset = try inspector.inspect(container, runner: runner)
+            let original = try service.extract(container, runner: runner)
+            options.sync = .manual; options.fps = "25"
+            options.fix.firstCut = false; options.fix.edgeCuts = false; options.fix.lastCut = false
+            options.fix.l5Mode = .base
+            for changed in [false, true] {
+                let first = try service.cuts(original, runner: runner).frames.contains(0)
+                options.fix.clearCuts = changed && first ? "0" : ""
+                options.fix.firstCut = changed && !first
+                let timed = try HybridPlan(base: container, donor: donor, asset: containerAsset, options: options, donorAsset: donorAsset)
+                let preview = try timed.preview(service: service, runner: runner)
+                let run = try timed.prepare(service: service, runner: runner)
+                try expect(preview.usesOriginalTiming == !changed && run.unchangedBaseRPU == !changed,
+                           "An explicit FPS override applies only when fixes replace the original Base video")
+            }
             do { _ = try plan.prepare(service: service, runner: runner); throw DoviRemuxerError("Unaligned Donor chapters accepted") }
             catch is DonorShiftRequired { }
         }
@@ -272,7 +291,7 @@ private func checkGeneratedRPURoles(_ root: URL, tools: Tools, runner: ToolRunne
     var options = GenerateOptions(input: source, configuration: config)
     options.encoder = .software; options.profile = 0; options.reconstructFEL = false; options.fix.l5Mode = .manual; options.fix.fixL6 = false
     options.mastering = .p3_1000
-    try checkShiftCancellation(directory, source: source, baseRPU: original, tools: tools, options: options)
+    try checkShiftPreviewAndCancellation(directory, source: source, baseRPU: original, tools: tools, options: options)
     for transfer in [true, false] {
         options.transferLevels = transfer
         options.output = transfer ? .hevc : .rpu
@@ -288,7 +307,7 @@ private func checkGeneratedRPURoles(_ root: URL, tools: Tools, runner: ToolRunne
     try Data("invalid unused Donor RPU".utf8).write(to: unusedOriginal)
     let unusedStamp = try FileStamp(unusedOriginal)
     let unused = try GeneratePlan(source: source, options: options, donor: raw)
-    let ready = try unused.prepare(service: service, allowExtraction: false, runner: runner)
+    let ready = try unused.preview(service: service, runner: runner)
     try expect(try ready.donorShift == nil && ready.donorRPU == nil && FileStamp(unusedOriginal) == unusedStamp,
                "An unused Donor creates no timing, RPU validation or extraction dependency")
     try FileManager.default.removeItem(at: unusedOriginal)
@@ -298,18 +317,29 @@ private func checkGeneratedRPURoles(_ root: URL, tools: Tools, runner: ToolRunne
     let baseAsset = try Inspector(tools: tools, temp: config.tempURL).inspect(source, runner: runner)
     let tracks = donorAsset.tracks.filter { $0.kind == .audio }.map { track in var selected = track; selected.selected = true; return selected }
     do {
-        _ = try GeneratePlan(source: source, asset: baseAsset, tracks: tracks, options: options, donor: donor, donorAsset: donorAsset).prepare(service: service, allowExtraction: false, runner: runner)
+        _ = try GeneratePlan(source: source, asset: baseAsset, tracks: tracks, options: options, donor: donor, donorAsset: donorAsset).preview(service: service, runner: runner)
         throw NSError(domain: "Missing Donor timing accepted", code: 1)
     } catch is DonorShiftRequired { }
     options.donorSync = .manual; options.donorShift = 0
-    let manual = try GeneratePlan(source: source, asset: baseAsset, tracks: tracks, options: options, donor: donor, donorAsset: donorAsset).prepare(service: service, allowExtraction: false, runner: runner)
+    let manual = try GeneratePlan(source: source, asset: baseAsset, tracks: tracks, options: options, donor: donor, donorAsset: donorAsset).preview(service: service, runner: runner)
     try expect(manual.donorShift == 0 && manual.donorRPU == nil, "Explicit zero permits Donor audio without extracting its RPU")
     try checkHybridProfile8Copy(directory, raw: raw, tools: tools)
 }
 
-private func checkShiftCancellation(_ root: URL, source: URL, baseRPU: URL, tools: Tools, options: GenerateOptions) throws {
+private func checkShiftPreviewAndCancellation(_ root: URL, source: URL, baseRPU: URL, tools: Tools, options: GenerateOptions) throws {
     let setup = ToolRunner(), service = RPUService(tools: tools, temp: root.appendingPathComponent("shift-fixture"))
     let donor = try service.edit(baseRPU, json: Data(#"{"active_area":{"presets":[{"id":0,"top":0,"bottom":0,"left":0,"right":0},{"id":1,"top":2,"bottom":2,"left":0,"right":0}],"edits":{"all":0,"3-5":1}}}"#.utf8), runner: setup)
+    var previewOptions = options
+    previewOptions.fix.l5Mode = .donor; previewOptions.donorShift = 1
+    previewOptions.separateAnalysisL5 = true; previewOptions.analysisL5.l5Mode = .manual
+    let previewPlan = try GeneratePlan(source: source, options: previewOptions, donor: donor)
+    _ = try previewPlan.extractRPU(service: service, runner: setup)
+    let edited = Mutex(false)
+    let preview = try previewPlan.preview(service: service, runner: setup) { event in
+        if event.level == .command, event.message.contains(" editor ") { edited.withLock { $0 = true } }
+    }
+    try expect(try !edited.withLock { $0 } && preview.outputL5.segments(frames: 6).map(\.frames) == [0...1, 2...5],
+               "Generate previews shifted Donor L5 with edge padding without editing an RPU")
     for generating in [false, true] {
         let runner = ToolRunner(), sawCuts = Mutex(false)
         let service = RPUService(tools: tools, temp: root.appendingPathComponent(generating ? "cancel-generate-shift" : "cancel-hybrid-shift"))

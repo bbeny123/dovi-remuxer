@@ -46,8 +46,11 @@ extension GeneratePlan {
         if value.analysisL5.l5Mode != .file { value.analysisL5.l5File = nil }
         if value.newProResID != nil { value.prores = nil }
         value.profile = value.profile ?? value.encoder.defaultProfile
-        value.donorSync = .manual
-        if value.cuts != .donor, ![L5Mode.auto, .donor].contains(value.fix.l5Mode), donorL6TimingVersion.isEmpty { value.donorShift = nil }
+        // A shorter ProRes can have a different automatic shift from the full pair.
+        let scopedShift = !value.validateRPUFrames && donor != nil && value.donorSync == .auto
+        if !scopedShift { value.donorSync = .manual }
+        if value.cuts != .donor, ![L5Mode.auto, .donor].contains(value.fix.l5Mode), donorL6TimingVersion.isEmpty,
+           !(scopedShift && donorTimingForMux) { value.donorShift = nil }
 
         struct Recipe: Encodable { let sources: [FileStamp]; let options: GenerateOptions }
         var dependencies = [source, donor, value.cuts.url, value.fix.l5File, value.fix.editorFile, value.analysisL5.l5File].compactMap { $0 }

@@ -130,6 +130,8 @@ public struct RPUFixOptions: Sendable, Codable, Equatable {
             return first...last
         }
     }
+    var needsCuts: Bool { firstCut || edgeCuts || lastCut || !clearCuts.isEmpty || !addCuts.isEmpty }
+
     public func cutEdits(_ cuts: SceneCuts, frames: Int, includeConsecutiveEndCuts: Bool = true) throws -> [String: Bool] {
         let original = Set(cuts.frames)
         var updated = original
@@ -171,8 +173,40 @@ public struct RPUFixed: Sendable {
 }
 
 extension RPUService {
+    struct FixEdits {
+        var l5: [L5Configuration.Segment]?
+        var l6: L6Metadata?
+        var cuts: [String: Bool] = [:]
+        var isEmpty: Bool { l5 == nil && l6 == nil && cuts.isEmpty }
+
+        func data() throws -> Data {
+            var json: [String: Any] = [:]
+            if let l5 { json["active_area"] = try JSONSerialization.jsonObject(with: L5Configuration.editorData(for: l5)) }
+            if let l6 { json["level6"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(l6)) }
+            if !cuts.isEmpty { json["scene_cuts"] = cuts }
+            return try JSONSerialization.data(withJSONObject: json)
+        }
+    }
+
+    func fixEdits(_ output: URL, frames count: Int, options: RPUFixOptions, includeConsecutiveEndCuts: Bool,
+                  l5Segments: [L5Configuration.Segment]?, l6: L6Metadata?, runner: ToolRunner, log: @escaping LogSink) throws -> FixEdits {
+        var edits = FixEdits()
+        if let l5Segments {
+            let existing = try activeAreaIfPresent(output, alongside: options.needsCuts ? [.cuts] : [], runner: runner, log: log)
+            if try existing?.segments(frames: count) != l5Segments { edits.l5 = l5Segments }
+        }
+        if let l6 {
+            let existing = try level6(output, runner: runner, log: log)
+            if existing.isEmpty || existing.variable || existing.value != l6 { edits.l6 = l6 }
+        }
+        if options.needsCuts {
+            edits.cuts = try options.cutEdits(cuts(output, runner: runner, log: log), frames: count, includeConsecutiveEndCuts: includeConsecutiveEndCuts)
+        }
+        return edits
+    }
+
     public func fixed(_ prepared: URL, base: URL?, donor: URL?, baseVideo: URL? = nil, donorVideo: URL? = nil, outputDirectory: URL? = nil, options: RPUFixOptions,
-                      allowExtraction: Bool = true, skipUnchanged: Bool = false, includeConsecutiveEndCuts: Bool = true,
+                      allowExtraction: Bool = true, includeConsecutiveEndCuts: Bool = true,
                       donorL5: L5Configuration? = nil, donorL6Shift: Int? = nil, resolvedL5: L5Resolution? = nil,
                       runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> RPUFixed {
         try options.validate()
@@ -190,16 +224,13 @@ extension RPUService {
         if let file = options.editorFile { try apply(Data(contentsOf: file)) }
         let count = try summary(output, runner: runner, log: log).frames
         try options.validate(frames: count)
-        let clear = try RPUFixOptions.ranges(options.clearCuts)
-        let added = try RPUFixOptions.additions(options.addCuts)
-        let needsCuts = options.firstCut || options.edgeCuts || skipUnchanged && (options.lastCut || !clear.isEmpty || !added.isEmpty)
         // Share one RPU parse for the metadata needed from each actual source.
         var exports: [URL: Set<RPUExport>] = [:]
         let needsBaseL5 = resolvedL5 == nil && [.auto, .base].contains(options.l5Mode)
         if needsBaseL5, let base { exports[base, default: []].insert(.l5) }
         if resolvedL5 == nil, options.l5Mode == .donor, donorL5 == nil, let donor { exports[donor, default: []].insert(.l5) }
-        if skipUnchanged, options.l5Mode != .keep { exports[output, default: []].insert(.l5) }
-        if needsCuts { exports[output, default: []].insert(.cuts) }
+        if options.l5Mode != .keep { exports[output, default: []].insert(.l5) }
+        if options.needsCuts { exports[output, default: []].insert(.cuts) }
         for source in exports.keys.sorted(by: { $0.path < $1.path }) {
             var types = exports[source]!
             if types.contains(.l5), try !summary(source, runner: runner, log: log).hasL5 { types.remove(.l5) }
@@ -225,30 +256,9 @@ extension RPUService {
                                         donorShift: donorL6Shift, frames: count, runner: runner, log: log)
         } else { l6Resolution = nil }
 
-        var json: [String: Any] = [:]
-        if let l5Segments {
-            let existing = skipUnchanged ? try activeAreaIfPresent(output, runner: runner, log: log) : nil
-            if try existing?.segments(frames: count) != l5Segments {
-                json["active_area"] = try JSONSerialization.jsonObject(with: L5Configuration.editorData(for: l5Segments))
-            }
-        }
-        if let l6 = l6Resolution?.value {
-            let existing = skipUnchanged ? try level6(output, runner: runner, log: log) : nil
-            if existing?.isEmpty != false || existing?.variable != false || existing?.value != l6 {
-                json["level6"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(l6))
-            }
-        }
-        var flags: [String: Bool]
-        if needsCuts {
-            flags = try options.cutEdits(cuts(output, runner: runner, log: log), frames: count, includeConsecutiveEndCuts: includeConsecutiveEndCuts)
-        } else {
-            // Explicit additions cannot overlap cleared ranges or the last-frame fix (validated above).
-            flags = Dictionary(clear.map { ("\($0.lowerBound)-\($0.upperBound)", false) }, uniquingKeysWith: { _, last in last })
-            if options.lastCut { flags["\(count - 1)-\(count - 1)"] = false }
-            for frame in added { flags["\(frame)-\(frame)"] = true }
-        }
-        if !flags.isEmpty { json["scene_cuts"] = flags }
-        if !json.isEmpty { try apply(JSONSerialization.data(withJSONObject: json)) }
+        let edits = try fixEdits(output, frames: count, options: options, includeConsecutiveEndCuts: includeConsecutiveEndCuts,
+                                l5Segments: l5Segments, l6: l6Resolution?.value, runner: runner, log: log)
+        if !edits.isEmpty { try apply(edits.data()) }
         try checkOutput()
         return RPUFixed(file: produced, l5: l5Resolution.configuration, l5Source: l5Resolution.source, l5Warning: l5Resolution.warning != nil,
                         l6: l6Resolution?.value, l6Source: l6Resolution?.source ?? localized("Keep"),

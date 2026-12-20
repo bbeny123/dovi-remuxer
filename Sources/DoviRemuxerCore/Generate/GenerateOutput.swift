@@ -16,6 +16,8 @@ extension GenerateJob {
         return Array(Set(layers.flatMap { $0.files.map { URL(fileURLWithPath: $0.path) } })).filter { workspace.owns($0) }
     }
     func donorShiftForMux(cached: Int?) throws -> Int? {
+        // With flexible frame counts the prepared shift can be specific to the ProRes.
+        if !plan.options.validateRPUFrames, plan.options.donorSync == .auto, let cached { return cached }
         if let shift = plan.options.donorShift { return shift }
         guard plan.donorTimingForMux, let donor = plan.donor else { return nil }
         if let cached { return cached }

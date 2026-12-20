@@ -23,11 +23,12 @@ extension L6Metadata {
     }
 }
 
-struct L6Resolution {
-    let value: L6Metadata
-    let source: String
+package struct L6Resolution: Sendable {
+    package let value: L6Metadata
+    package let source: String
     let variable: Bool
-    var review = false
+    package var review = false
+    package var approximate = false
 }
 
 extension RPUService {
@@ -43,23 +44,28 @@ extension RPUService {
                 do { source = try extract(donorVideo, outputDirectory: outputDirectory, allowExtraction: allowExtraction, runner: runner, log: log) }
                 catch is NoRPUMetadata { return nil }
             }
-            if let donorShift, try level6(source, runner: runner, log: log).variable {
+            if allowExtraction, let donorShift, try level6(source, runner: runner, log: log).variable {
                 return try sync(source, baseFrames: frames, shift: donorShift, runner: runner, log: log)
             }
             return source
         }
-        if options.l6Mode == .base || options.l6Mode == .donor {
-            guard let source = options.l6Mode == .base ? base : try donorRPU() else { throw DoviRemuxerError(localized("The selected L6 source has no prepared RPU.")) }
-            let result = try level6(source, runner: runner, log: log)
-            guard !result.isEmpty else { throw DoviRemuxerError(localized("The selected source has no L6.")) }
-            let value = result.value.fillingFromL1(cll: 0, fall: 0)
-            return L6Resolution(value: value, source: options.l6Mode.title, variable: result.variable, review: !result.value.complete)
-        }
-        func rpu(_ url: URL?, title: String) throws -> L6Resolution? {
+        func rpu(_ url: URL?, title: String, shift: Int = 0) throws -> L6Resolution? {
             guard let url else { return nil }
-            let result = try level6(url, runner: runner, log: log)
+            let info = try summary(url, runner: runner, log: log)
+            let result = try RPUL6(summary: info)
             guard !result.isEmpty else { return nil }
-            return L6Resolution(value: result.value, source: title, variable: result.variable)
+            // Summaries omit frame positions. Only Run sees the aligned values.
+            let approximate = !allowExtraction && result.variable && (shift != 0 || info.frames > frames)
+            return L6Resolution(value: result.value, source: title, variable: result.variable, approximate: approximate)
+        }
+        if options.l6Mode == .base || options.l6Mode == .donor {
+            let fromBase = options.l6Mode == .base
+            guard let source = fromBase ? base : try donorRPU() else { throw DoviRemuxerError(localized("The selected L6 source has no prepared RPU.")) }
+            guard let result = try rpu(source, title: options.l6Mode.title, shift: fromBase ? 0 : donorShift ?? 0) else {
+                throw DoviRemuxerError(localized("The selected source has no L6."))
+            }
+            return L6Resolution(value: result.value.fillingFromL1(cll: 0, fall: 0), source: result.source,
+                                variable: result.variable, review: !result.value.complete, approximate: result.approximate)
         }
         func hdr(_ url: URL?, title: String) throws -> L6Resolution? {
             guard let url, !["bin", "rpu"].contains(url.pathExtension.lowercased()) else { return nil }
@@ -87,7 +93,7 @@ extension RPUService {
         // Lazy loaders avoid reading later sources once a complete higher-priority L6 is found.
         let sources: [() throws -> L6Resolution?] = [
             { try rpu(base, title: localized("Base RPU L6")) },
-            { try rpu(donorRPU(), title: localized("Donor RPU L6")) },
+            { try rpu(donorRPU(), title: localized("Donor RPU L6"), shift: donorShift ?? 0) },
             { try hdr(baseVideo, title: localized("Base HDR metadata")) },
             { try hdr(donorVideo, title: localized("Donor HDR metadata")) }
         ]
@@ -113,6 +119,7 @@ extension RPUService {
         let review = !hadMastering || !value.complete
         let source = [partial.first?.source, localized("L1 fallback"), review ? localized("Estimated mastering / unknown values — review") : nil].compactMap { $0 }.joined(separator: " · ")
         if review { log(LogEvent(job: output.lastPathComponent, stage: "L6", source: output, level: .warning, message: source)) }
-        return L6Resolution(value: value, source: source, variable: partial.contains(where: \.variable), review: review)
+        return L6Resolution(value: value, source: source, variable: partial.contains(where: \.variable), review: review,
+                            approximate: partial.contains(where: \.approximate))
     }
 }

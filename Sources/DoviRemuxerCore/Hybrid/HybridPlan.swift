@@ -21,7 +21,7 @@ public enum RPUSync: String, CaseIterable, Sendable, Codable {
         }
     }
 }
-public struct HybridOptions: Sendable, Codable {
+public struct HybridOptions: Sendable, Codable, Equatable {
     public static let standardLevels = [3, 8, 9, 10, 11, 254]
     public static let generatedLevels = [1, 2, 3, 8, 9, 10, 11, 254]
     public var output = HybridOutput.auto
@@ -149,6 +149,18 @@ public struct HybridPlan: Sendable {
     }
 }
 
+public struct HybridPreview: Sendable {
+    public let summary: RPUSummary
+    public let frames: Int
+    public let baseProfile: Int?
+    public let automaticShift: Int?
+    public let usesVariableDonorMetadata: Bool
+    public let l5: L5Resolution
+    package let l6: L6Resolution?
+    package let usesOriginalTiming: Bool
+    public var losesEL: Bool { baseProfile == 7 && summary.profile != 7 }
+}
+
 public struct HybridPrepared: Sendable {
     public let fixed: RPUFixed
     public let summary: RPUSummary
@@ -160,7 +172,7 @@ public struct HybridPrepared: Sendable {
     public let baseFrames: Int
     public let baseProfile: Int?
     public let unchangedBaseRPU: Bool
-    public let usesVariableDonorL5: Bool
+    public let usesVariableDonorMetadata: Bool
     public var losesEL: Bool { baseProfile == 7 && summary.profile != 7 }
 }
 
@@ -190,7 +202,8 @@ extension HybridPlan {
         guard seconds.isFinite, seconds > 0, seconds < 10_000_000_000 else { throw DoviRemuxerError(localized("Invalid sample length.")) }
         let needsAlignment = options.sync == .auto && options.automaticShift == nil
         let fullBase = needsAlignment && hasDonor && (options.useDonorRPU || donorTimingForMux
-            || options.fix.l5Mode == .donor || options.fix.l5Mode == .auto)
+            || options.fix.l5Mode == .donor || options.fix.l5Mode == .auto
+            || options.fix.fixL6 && [.auto, .donor].contains(options.fix.l6Mode))
         let count = max(Int(ceil(seconds * fps)), minimumPrefixFrames ?? 0)
         let donorSample: RPUSample?
         if hasDonor, options.useDonorRPU, !needsAlignment {
@@ -208,10 +221,35 @@ extension HybridPlan {
         return try service.resolveL5(base: nil, donor: nil, video: l5Video, options: options.fix, runner: runner, log: log)
     }
 
-    public func prepare(service: RPUService, allowExtraction: Bool = true, decodedBaseFrames: Int? = nil, validateRPUFrames: Bool = true,
+    private struct Synchronization {
+        var shift: Int
+        var automaticShift: Int?
+        var matches: Int?
+        var padded = 0, trimmed = 0
+
+        mutating func apply(_ alignment: SceneCuts.Alignment) {
+            shift = alignment.shift
+            automaticShift = alignment.shift
+            matches = alignment.matches
+        }
+    }
+
+    private struct Inputs {
+        let originalBase: URL?, baseRPU: URL?, donorRPU: URL?
+        let baseSummary: RPUSummary?
+        let sampledBase: Bool, syncDonor: Bool
+        let sampleLimit: Int?, frameCount: Int
+        let sync: Synchronization
+        let l5: L5Resolution?, constantDonorL5: L5Configuration?
+        let usesVariableDonorMetadata: Bool
+
+        var outputFrames: Int { min(frameCount, sampleLimit ?? frameCount) }
+        var trim: RPUSample? { outputFrames < frameCount ? .firstFrames(outputFrames) : nil }
+    }
+
+    private func inputs(service: RPUService, allowExtraction: Bool, decodedBaseFrames: Int? = nil, validateRPUFrames: Bool = true,
                         videoSampleFrames: Int? = nil, baseHasNoEmbeddedRPU: Bool = false, extractedDonor: FileStamp? = nil,
-                        detectedL5: L5Resolution? = nil,
-                        runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> HybridPrepared {
+                        detectedL5: L5Resolution? = nil, runner: ToolRunner, log: @escaping LogSink) throws -> Inputs {
         try DualTrackDV7.requireSingleTrack(base, asset: asset, service: service, runner: runner, log: log)
         if let donor { try DualTrackDV7.requireSingleTrack(donor, asset: donorAsset, service: service, runner: runner, log: log) }
         if let decodedBaseFrames, decodedBaseFrames <= 0 { throw DoviRemuxerError(localized("Invalid decoded base frame count.")) }
@@ -231,7 +269,13 @@ extension HybridPlan {
         // A Donor L5 fallback may require full cuts. During Run, start with the prefix
         // unless alignment is mandatory or the full Base RPU is already available.
         let useFullBase = sampling.fullBase && (full || !allowExtraction || service.cachedExtraction(base, outputDirectory: outputDirectory) != nil)
-        let baseSample = useFullBase ? nil : sampling.basePrefix
+        func prefix(_ source: URL, _ sample: RPUSample?) -> RPUSample? {
+            // A preview can read a prefix in memory from a full RPU.
+            if !allowExtraction, sample != nil, automaticShift != nil, options.fix.l5Mode == .auto,
+               service.cachedExtraction(source, outputDirectory: outputDirectory) != nil { return nil }
+            return sample
+        }
+        let baseSample = useFullBase ? nil : prefix(base, sampling.basePrefix)
         var baseRPU: URL?
         do {
             if baseHasNoEmbeddedRPU {
@@ -254,7 +298,7 @@ extension HybridPlan {
             log(LogEvent(job: base.lastPathComponent, stage: localized("RPU length"), source: base, level: .warning,
                          message: difference > 0 ? localized("Appended \(difference) copies of the last RPU; video is unchanged.") : localized("Removed \(-difference) trailing RPU frames; video is unchanged.")))
         }
-        if !full, let sampleLimit, let value = baseRPU, let originalBaseSummary, originalBaseSummary.frames > sampleLimit {
+        if allowExtraction, !full, let sampleLimit, let value = baseRPU, let originalBaseSummary, originalBaseSummary.frames > sampleLimit {
             baseRPU = try service.extract(value, sample: .firstFrames(sampleLimit), runner: runner, log: log)
         }
         let frameCount: Int
@@ -269,106 +313,172 @@ extension HybridPlan {
            [.auto, .base].contains(options.fix.l5Mode), let baseRPU {
             _ = try service.activeAreaIfPresent(baseRPU, alongside: [.cuts], runner: runner, log: log)
         }
-        var aligned: URL?, shift = options.sync == .manual ? options.shift : automaticShift ?? 0, matches: Int?, padded = 0, trimmed = 0
+        var donorRPU: URL?, syncDonor = false
+        var sync = Synchronization(shift: options.sync == .manual ? options.shift : automaticShift ?? 0, automaticShift: automaticShift)
         if let donor = metadataDonor {
             let source = try extractedDonor.map { URL(fileURLWithPath: $0.path) }
-                ?? service.extract(donor, sample: sampling.donor, outputDirectory: outputDirectory,
+                ?? service.extract(donor, sample: prefix(donor, sampling.donor), outputDirectory: outputDirectory,
                                    allowExtraction: allowExtraction, runner: runner, log: log)
             let donorCount = try service.summary(source, runner: runner, log: log).frames
-            if generatedRPU != nil { shift = 0 }
+            if generatedRPU != nil { sync.shift = 0 }
             else if needsAlignment {
                 guard let baseRPU else { throw DoviRemuxerError(localized("Auto sync requires base cuts. Enter the shift manually.")) }
                 let result = try service.cuts(baseRPU, runner: runner, log: log).alignment(donor: service.cuts(source, runner: runner, log: log))
-                shift = result.shift; matches = result.matches
+                sync.apply(result)
             }
-            let common = try SceneCuts.commonRange(baseFrames: frameCount, donorFrames: donorCount, shift: shift, trim: 0)
+            let common = try SceneCuts.commonRange(baseFrames: frameCount, donorFrames: donorCount, shift: sync.shift, trim: 0)
             let overlap = common.count
-            padded = frameCount - overlap; trimmed = donorCount - overlap
-            aligned = try service.sync(source, baseFrames: frameCount, shift: shift, runner: runner, log: log)
+            sync.padded = frameCount - overlap; sync.trimmed = donorCount - overlap
+            donorRPU = source; syncDonor = true
         }
-        guard var prepared = (options.wholeRPU ? aligned : nil) ?? baseRPU else { throw DoviRemuxerError(localized("No RPU to prepare.")) }
-        var fixDonor = aligned
+        let mode = options.fix.l5Mode
+        let resolveEarly = !allowExtraction || mode == .auto && (metadataDonor != nil || options.fix.editorFile != nil)
+        let readBase = mode == .base && resolveEarly || mode == .auto && (resolveEarly || donor != nil)
+        let baseArea = try readBase ? service.alignedArea(baseRPU, frames: min(frameCount, sampleLimit ?? frameCount), runner: runner, log: log) : nil
+        let needsDonorL5 = mode == .donor || mode == .auto && baseArea?.hasNonzeroArea != true
         var constantDonorL5: L5Configuration?
-        var usesVariableDonorL5 = false
+        var usesVariableDonorMetadata = false
         if generatedRPU == nil, !options.useDonorRPU, let donor {
-            let baseArea = try options.fix.l5Mode == .auto
-                ? baseRPU.flatMap { try service.activeAreaIfPresent($0, runner: runner, log: log) } : nil
-            let donorL5 = options.fix.l5Mode == .donor || options.fix.l5Mode == .auto && baseArea?.hasNonzeroArea != true
             var donorL6 = options.fix.fixL6 && [.auto, .donor].contains(options.fix.l6Mode)
             if donorL6, options.fix.l6Mode == .auto, let baseRPU {
                 donorL6 = try !service.level6(baseRPU, runner: runner, log: log).value.complete
             }
-            if donorL5 || donorTimingForMux && (needsAlignment || donorL6) {
+            if needsDonorL5 || donorL6 || donorTimingForMux && needsAlignment {
                 var actual: URL?
                 do { actual = try service.extract(donor, outputDirectory: outputDirectory, allowExtraction: allowExtraction, runner: runner, log: log) }
                 catch is NoRPUMetadata { if needsAlignment && donorTimingForMux { throw DonorShiftRequired() } }
-                let area = try donorL5 ? actual.flatMap { try service.activeAreaIfPresent($0, runner: runner, log: log) } : nil
-                usesVariableDonorL5 = area?.isVariable == true
-                if let actual, let area, !usesVariableDonorL5 {
+                let area = try needsDonorL5 ? actual.flatMap { try service.activeAreaIfPresent($0, runner: runner, log: log) } : nil
+                let variableL6 = try donorL6 && actual.map { try service.level6($0, runner: runner, log: log).variable } == true
+                usesVariableDonorMetadata = area?.isVariable == true || variableL6
+                if let actual, let area, !area.isVariable {
                     let count = try service.summary(actual, runner: runner, log: log).frames
                     if let segments = try? area.segments(frames: count), segments.count == 1 {
                         // The exported range ends at the Donor length. A constant applies to the whole Base.
                         constantDonorL5 = L5Configuration(area: segments[0].area)
                     }
                 }
-                if needsAlignment, donorTimingForMux || area?.isVariable == true {
-                    guard let actual else { throw DonorShiftRequired(usesDonorL5: usesVariableDonorL5) }
+                if needsAlignment, donorTimingForMux || usesVariableDonorMetadata {
+                    guard let actual else { throw DonorShiftRequired(usesDonorMetadata: usesVariableDonorMetadata) }
                     let fullBase = try service.extract(base, outputDirectory: outputDirectory, allowExtraction: allowExtraction, runner: runner, log: log)
                     do {
                         let result = try service.cuts(fullBase, runner: runner, log: log).alignment(donor: service.cuts(actual, runner: runner, log: log))
-                        shift = result.shift; matches = result.matches
+                        sync.apply(result)
                     }
                     catch is CancellationError { throw CancellationError() }
-                    catch { throw DonorShiftRequired(reason: error.localizedDescription, usesDonorL5: usesVariableDonorL5) }
+                    catch { throw DonorShiftRequired(reason: error.localizedDescription, usesDonorMetadata: usesVariableDonorMetadata) }
                 }
-                let alignL5 = donorL5 && constantDonorL5 == nil
+                let alignL5 = needsDonorL5 && constantDonorL5 == nil
                 if let actual, alignL5 || donorL6 {
-                    let needsSync = try alignL5 || service.level6(actual, runner: runner, log: log).variable
-                    fixDonor = needsSync ? try service.sync(actual, baseFrames: frameCount, shift: shift, runner: runner, log: log) : actual
+                    syncDonor = alignL5 || variableL6
+                    donorRPU = actual
                 }
             }
         }
-        let trim = full ? sampleLimit.map(RPUSample.firstFrames) : nil
+        if resolveEarly, l5 == nil {
+            let donorArea = try needsDonorL5 ? constantDonorL5 ?? donorAreaForL5(donorRPU, frames: frameCount, shift: sync.shift,
+                sampled: sampling.donor != nil && baseRPU != nil, service: service, allowExtraction: allowExtraction,
+                outputDirectory: outputDirectory, runner: runner, log: log) : nil
+            l5 = try service.resolveL5(base: baseArea, donor: donorArea, video: l5Video, options: options.fix, runner: runner, log: log)
+        }
+        return Inputs(originalBase: originalBase, baseRPU: baseRPU, donorRPU: donorRPU, baseSummary: originalBaseSummary,
+                      sampledBase: baseSample != nil, syncDonor: syncDonor, sampleLimit: sampleLimit, frameCount: frameCount,
+                      sync: sync, l5: l5, constantDonorL5: constantDonorL5, usesVariableDonorMetadata: usesVariableDonorMetadata)
+    }
+
+    private func donorAreaForL5(_ source: URL?, frames: Int, shift: Int, sampled: Bool, service: RPUService,
+                                allowExtraction: Bool, outputDirectory: URL?, runner: ToolRunner, log: @escaping LogSink) throws -> L5Configuration? {
+        let area = try service.alignedArea(source, frames: frames, shift: shift, runner: runner, log: log)
+        // Auto Sync selects L5 over the overlap of the full sources. A nonzero
+        // prefix already proves that Donor wins, even with a remembered shift.
+        guard sampled, options.sync == .auto, options.fix.l5Mode == .auto, area?.hasNonzeroArea != true, let donor else { return area }
+        let fullDonor = try service.extract(donor, outputDirectory: outputDirectory, allowExtraction: allowExtraction, runner: runner, log: log)
+        guard try service.activeAreaIfPresent(fullDonor, runner: runner, log: log)?.hasNonzeroArea == true else { return area }
+        let fullBase = try service.extract(base, outputDirectory: outputDirectory, allowExtraction: allowExtraction, runner: runner, log: log)
+        let count = try service.summary(fullBase, runner: runner, log: log).frames
+        return try service.alignedArea(fullDonor, frames: count, shift: shift, runner: runner, log: log)
+    }
+
+    private func fixes(sample: Bool) -> RPUFixOptions {
+        var fixes = options.fix
+        if sample { fixes.lastCut = false }
+        return fixes
+    }
+
+    package func preview(service: RPUService, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> HybridPreview {
+        let input = try inputs(service: service, allowExtraction: false, runner: runner, log: log)
+        let frames = input.outputFrames
+        guard let source = (options.wholeRPU ? input.donorRPU : nil) ?? input.baseRPU else {
+            throw DoviRemuxerError(localized("No RPU to prepare."))
+        }
+        let summary = try service.summary(source, runner: runner, log: log)
+        let fix = fixes(sample: input.sampleLimit != nil)
+        if fix.editorFile == nil { try fix.validate(frames: frames) }
+        guard let l5 = input.l5 else { throw DoviRemuxerError(localized("No RPU to prepare.")) }
+        let l6 = try options.fix.fixL6 ? service.resolveL6(source, base: input.baseRPU, donor: input.donorRPU,
+            baseVideo: l5Video, donorVideo: donor, outputDirectory: outputURL().deletingLastPathComponent(),
+            options: options.fix, allowExtraction: false, donorShift: input.sync.shift, frames: frames, runner: runner, log: log) : nil
+        // A direct remux keeps Base timestamps even with an explicit FPS override.
+        let checkTiming = donorTimingForMux && !options.fps.isEmpty && !options.useDonorRPU && fix.editorFile == nil
+            && input.sampleLimit == nil && base.pathExtension.lowercased() != "hevc"
+        let usesOriginalTiming = try checkTiming && service.isFullExtraction(FileStamp(source), from: base)
+            && service.fixEdits(source, frames: frames, options: fix, includeConsecutiveEndCuts: true,
+                                l5Segments: l5.configuration?.segments(frames: frames), l6: l6?.value, runner: runner, log: log).isEmpty
+        return HybridPreview(summary: summary, frames: frames, baseProfile: input.baseSummary?.profile,
+                             automaticShift: input.sync.automaticShift, usesVariableDonorMetadata: input.usesVariableDonorMetadata, l5: l5, l6: l6, usesOriginalTiming: usesOriginalTiming)
+    }
+
+    public func prepare(service: RPUService, decodedBaseFrames: Int? = nil, validateRPUFrames: Bool = true,
+                        videoSampleFrames: Int? = nil, baseHasNoEmbeddedRPU: Bool = false, extractedDonor: FileStamp? = nil,
+                        detectedL5: L5Resolution? = nil,
+                        runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> HybridPrepared {
+        let input = try inputs(service: service, allowExtraction: true, decodedBaseFrames: decodedBaseFrames, validateRPUFrames: validateRPUFrames,
+                               videoSampleFrames: videoSampleFrames, baseHasNoEmbeddedRPU: baseHasNoEmbeddedRPU, extractedDonor: extractedDonor,
+                               detectedL5: detectedL5, runner: runner, log: log)
+        let baseRPU = input.baseRPU, originalBaseSummary = input.baseSummary, frameCount = input.frameCount
+        let shift = input.sync.shift, sampleLimit = input.sampleLimit, constantDonorL5 = input.constantDonorL5
+        let outputDirectory = try outputURL().deletingLastPathComponent()
+        let fixDonor = try input.donorRPU.map { source in
+            input.syncDonor ? try service.sync(source, baseFrames: frameCount, shift: shift, runner: runner, log: log) : source
+        }
+        let aligned = metadataDonor == nil ? nil : fixDonor
+        guard var prepared = (options.wholeRPU ? aligned : nil) ?? baseRPU else { throw DoviRemuxerError(localized("No RPU to prepare.")) }
+        let trim = input.trim
         let fixBase = try trim.flatMap { sample in
             try baseRPU.map { try service.extract($0, sample: sample, runner: runner, log: log) }
         } ?? baseRPU
         let cachedDonor = try generatedRPU != nil && [.auto, .donor].contains(options.fix.l5Mode)
             ? donor.flatMap { try service.existingOriginal($0, outputDirectory: outputDirectory, runner: runner, log: log) } : nil
-        let donorForFix = generatedRPU == nil ? fixDonor : cachedDonor
-        if options.fix.l5Mode == .auto, aligned != nil || options.fix.editorFile != nil {
-            let baseArea = try fixBase.flatMap { try service.activeAreaIfPresent($0, runner: runner, log: log) }
-            let donorArea = try baseArea?.hasNonzeroArea == true ? nil : constantDonorL5 ?? donorForFix.flatMap {
-                try service.activeAreaIfPresent($0, runner: runner, log: log)
-            }
-            l5 = try service.resolveL5(base: baseArea, donor: donorArea, video: l5Video, options: options.fix, runner: runner, log: log)
-        }
         if let aligned, !options.wholeRPU {
             prepared = try service.edit(prepared, json: JSONSerialization.data(withJSONObject: ["source_rpu": aligned.path, "rpu_levels": options.levels, "allow_cmv4_transfer": true]), runner: runner, log: log)
         }
         // GUI edits use the numbering of the synchronized sample.
         if let trim { prepared = try service.extract(prepared, sample: trim, runner: runner, log: log) }
-        var fixes = options.fix
-        if sampleLimit != nil { fixes.lastCut = false }
+        // Whole RPU already contains the synchronized sample. Level transfer
+        // retains the full aligned Donor, so trim its variable L6 lazily.
+        let donorForFix = generatedRPU == nil ? (options.wholeRPU ? prepared : fixDonor) : cachedDonor
+        let l6Shift: Int?
+        if generatedRPU != nil { l6Shift = donorTimingForMux ? options.shift : nil }
+        else { l6Shift = trim != nil && !options.wholeRPU ? 0 : nil }
         let fixed = try service.fixed(prepared, base: fixBase, donor: donorForFix,
                                       baseVideo: l5Video, donorVideo: donor, outputDirectory: outputDirectory,
-                                      options: fixes, allowExtraction: allowExtraction, skipUnchanged: !options.useDonorRPU,
+                                      options: fixes(sample: sampleLimit != nil),
                                       includeConsecutiveEndCuts: sampleLimit == nil,
                                       donorL5: constantDonorL5,
-                                      donorL6Shift: generatedRPU != nil && donorTimingForMux ? options.shift : nil,
-                                      resolvedL5: l5,
+                                      donorL6Shift: l6Shift,
+                                      resolvedL5: input.l5,
                                       runner: runner, log: log)
         let summary = try service.summary(fixed.rpu, runner: runner, log: log)
         // Sampling creates copy URLs. Profile 5 still permits remuxing when no edits were applied.
         let unchangedProfile5Sample = originalBaseSummary?.profile == 5 && sampleLimit != nil
             && !options.useDonorRPU && generatedRPU == nil && decodedBaseFrames == nil && fixed.rpu == prepared
-        let unchangedBaseRPU = !options.useDonorRPU && !baseHasNoEmbeddedRPU && (originalBase.map { source in
+        let unchangedBaseRPU = !options.useDonorRPU && !baseHasNoEmbeddedRPU && (input.originalBase.map { source in
             guard source == fixed.rpu || unchangedProfile5Sample else { return false }
-            if baseSample != nil { return true }
+            if input.sampledBase { return true }
             guard let stamp = source == fixed.rpu ? fixed.file : try? FileStamp(source) else { return false }
             return service.isFullExtraction(stamp, from: base)
         } ?? false)
         if resolvedOutput != .rpu {
-            let expected = min(frameCount, sampleLimit ?? frameCount)
+            let expected = input.outputFrames
             guard summary.frames == expected else { throw DoviRemuxerError(localized("Edited RPU has \(summary.frames) frames, but video output requires \(expected). Change the JSON or choose RPU output.")) }
             let remuxBase = unchangedBaseRPU && [.mkv, .mp4].contains(resolvedOutput) && base.pathExtension.lowercased() != "hevc"
             guard summary.profile != 5 || remuxBase else {
@@ -379,11 +489,10 @@ extension HybridPlan {
             }
             if resolvedOutput == .mp4, summary.profile == 7 { throw DoviRemuxerError(localized("DV Profile 7 requires MKV.")) }
         }
-        let detected = options.sync == .auto ? automaticShift ?? (matches == nil ? nil : shift) : nil
-        let result = HybridPrepared(fixed: fixed, summary: summary, shift: generatedRPU == nil ? shift : options.shift, matches: matches, automaticShift: detected,
-                                    padded: padded, trimmed: trimmed, baseFrames: frameCount, baseProfile: originalBaseSummary?.profile,
-                                    unchangedBaseRPU: unchangedBaseRPU, usesVariableDonorL5: usesVariableDonorL5)
-        log(LogEvent(job: base.lastPathComponent, stage: "Hybrid RPU", source: base, level: .success, message: localized("\(summary.profileName) · shift \(shift) · RPU trimmed \(trimmed) · RPU added \(padded)")))
+        let result = HybridPrepared(fixed: fixed, summary: summary, shift: generatedRPU == nil ? shift : options.shift, matches: input.sync.matches, automaticShift: input.sync.automaticShift,
+                                    padded: input.sync.padded, trimmed: input.sync.trimmed, baseFrames: frameCount, baseProfile: originalBaseSummary?.profile,
+                                    unchangedBaseRPU: unchangedBaseRPU, usesVariableDonorMetadata: input.usesVariableDonorMetadata)
+        log(LogEvent(job: base.lastPathComponent, stage: "Hybrid RPU", source: base, level: .success, message: localized("\(summary.profileName) · shift \(shift) · RPU trimmed \(input.sync.trimmed) · RPU added \(input.sync.padded)")))
         log(LogEvent(job: base.lastPathComponent, stage: "L5", source: base, level: fixed.l5Warning ? .warning : .success, message: fixed.l5Source))
         if let l6 = fixed.l6 { log(LogEvent(job: base.lastPathComponent, stage: "L6", source: base, level: .success, message: l6.text + " · " + fixed.l6Source)) }
         guard try FileStamp(fixed.rpu) == fixed.file else { throw DoviRemuxerError(localized("Working file changed before reuse.")) }

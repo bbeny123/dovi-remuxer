@@ -1156,7 +1156,6 @@
 "Position {\\an8}" = "Position {\\an8}";
 "Preparation" = "Preparation";
 "Prepare RPU sample → %@" = "Prepare RPU sample → %@";
-"Prepared %@ · %@" = "Prepared %@ · %@";
 "Prepared HEVC did not preserve DV configuration %lld." = "Prepared HEVC did not preserve DV configuration %lld.";
 "Prepared MKV track count differs from the selection." = "Prepared MKV track count differs from the selection.";
 "Preparing HEVC in MKV with timestamps and DV configuration." = "Preparing HEVC in MKV with timestamps and DV configuration.";
@@ -1656,6 +1655,7 @@
 "Valid mux stage output is missing; the checkpoint requires the preserved file." = "Valid mux stage output is missing; the checkpoint requires the preserved file.";
 "Validating file…" = "Validating file…";
 "Validation" = "Validation";
+"Variable L6. Preview shows source values. Run uses the synchronized frames." = "Variable L6. Preview shows source values. Run uses the synchronized frames.";
 "Variable" = "Variable";
 "Variable L5 presets and edits (JSON)" = "Variable L5 presets and edits (JSON)";
 "Variable L5 ranges overlap." = "Variable L5 ranges overlap.";

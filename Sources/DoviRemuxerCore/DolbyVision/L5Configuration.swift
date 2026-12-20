@@ -107,7 +107,25 @@ public struct L5Configuration: Codable, Sendable {
         return result
     }
     static func editorData(for segments: [Segment]) throws -> Data {
-        if segments.count == 1 { return try Self(area: segments[0].area).data() }
+        try Self(segments: segments).data()
+    }
+
+    // Mirror RPU synchronization for the preview without writing a temporary RPU.
+    func aligned(sourceFrames: Int, frames: Int, shift: Int) throws -> Self {
+        guard sourceFrames != frames || shift != 0 else { return self }
+        let common = try SceneCuts.commonRange(baseFrames: frames, donorFrames: sourceFrames, shift: shift, trim: 0)
+        let mapped = try segments(frames: sourceFrames).compactMap { segment -> Segment? in
+            let start = segment.frames.lowerBound - shift, end = segment.frames.upperBound - shift
+            guard start <= common.upperBound, end >= common.lowerBound else { return nil }
+            let lower = start <= common.lowerBound ? 0 : start
+            let upper = end >= common.upperBound ? frames - 1 : end
+            return Segment(frames: lower...upper, area: segment.area)
+        }
+        return Self(segments: mapped)
+    }
+
+    private init(segments: [Segment]) {
+        if segments.count == 1 { self.init(area: segments[0].area); return }
         var ids: [ActiveArea: Int] = [:], presets: [Preset] = [], edits: [String: Int] = [:]
         for segment in segments {
             let id = ids[segment.area] ?? presets.count
@@ -117,7 +135,7 @@ public struct L5Configuration: Codable, Sendable {
             }
             edits["\(segment.frames.lowerBound)-\(segment.frames.upperBound)"] = id
         }
-        return try Self(presets: presets, edits: edits).data()
+        self.init(presets: presets, edits: edits)
     }
     public static var example: Self {
         try! Self(data: Data(#"{"presets":[{"id":0,"top":276,"bottom":276,"left":0,"right":0},{"id":1,"top":0,"bottom":0,"left":0,"right":0}],"edits":{"all":0,"1000-1999":1}}"#.utf8))
@@ -125,6 +143,12 @@ public struct L5Configuration: Codable, Sendable {
 }
 
 extension RPUService {
+    func alignedArea(_ url: URL?, frames: Int, shift: Int = 0, runner: ToolRunner, log: @escaping LogSink) throws -> L5Configuration? {
+        guard let url, let value = try activeAreaIfPresent(url, runner: runner, log: log) else { return nil }
+        let count = try summary(url, runner: runner, log: log).frames
+        return try value.aligned(sourceFrames: count, frames: frames, shift: shift)
+    }
+
     public func activeArea(_ rpu: URL, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> L5Configuration {
         try activeArea(rpu, alongside: [], runner: runner, log: log)
     }

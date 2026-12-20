@@ -51,11 +51,12 @@ func checkHybridMetadataBatching(_ root: URL, rpu: URL, service: RPUService, run
         let expectedSources: [URL]
         switch mode {
         case .auto: expectedSources = zeroBase ? [selectedBase, donor] : [selectedBase]
-        case .donor: expectedSources = [donor]
-        default: expectedSources = []
+        case .donor: expectedSources = [selectedBase, donor]
+        case .keep: expectedSources = []
+        default: expectedSources = [selectedBase]
         }
         try expect(exports.compactMap(\.source) == expectedSources,
-                   "\(mode.rawValue) reads only the L5 source actually used; Constant/Variable/Detection/Keep need no source export")
+                   "\(mode.rawValue) reads L5 only for the selected source and unchanged-output check")
         if mode == .auto, !zeroBase {
             try expect(!commands.withLock { $0.contains { $0.source == donor } },
                        "Non-zero Base L5 avoids all Donor metadata commands")
@@ -81,21 +82,48 @@ func checkHybridMetadataBatching(_ root: URL, rpu: URL, service: RPUService, run
     }
     try expect(baseExports.withLock { $0.count == 1 && $0[0].contains("scenes=") && $0[0].contains("level5=") },
                "Auto Shift and automatic Base L5 share the Base RPU export")
+    try expect(synchronized.fixed.rpu == automaticDonor, "Matching Donor L5 and scene cuts reuse the synchronized RPU without editing")
     try expect(try synchronized.automaticShift == 0 && synchronized.matches == cuts.count
                && synchronized.fixed.l5?.segments(frames: frameCount).map(\.area) == [fixes.area]
                && service.cuts(synchronized.fixed.rpu, runner: runner).frames == cuts,
                "The combined export preserves alignment, scene cuts and the selected L5")
 
+    let zero = try service.edit(marked, json: Data(#"{"active_area":{"presets":[{"id":0,"top":0,"bottom":0,"left":0,"right":0}],"edits":{"all":0}}}"#.utf8), runner: runner)
+    let variableDonor = try service.edit(zero, json: Data(#"{"active_area":{"presets":[{"id":0,"top":0,"bottom":0,"left":0,"right":0},{"id":1,"top":2,"bottom":2,"left":0,"right":0}],"edits":{"all":0,"6-11":1}}}"#.utf8), runner: runner)
+    var sample = automatic
+    sample.fps = "24"; sample.remux.sampleSeconds = 0.2
+    let samplePlan = try HybridPlan(base: zero, donor: variableDonor, options: sample)
+    let samplePreview = try samplePlan.preview(service: service, runner: runner)
+    sample.automaticShift = samplePreview.automaticShift
+    let sampleOutput = try HybridPlan(base: zero, donor: variableDonor, options: sample).prepare(service: service, runner: runner)
+    try expect(try samplePreview.frames == 5 && samplePreview.l5.usesDonor
+               && samplePreview.l5.configuration?.segments(frames: 5) == sampleOutput.fixed.l5?.segments(frames: 5),
+               "Auto L5 recognizes a variable Donor even when its first nonzero area follows the sample")
+
+    var transfer = automatic
+    transfer.wholeRPU = false; transfer.sync = .manual; transfer.shift = -2
+    transfer.fix.addCuts = "6"; transfer.fix.l5Mode = .donor
+    transfer.remux.outputDirectory = root.appendingPathComponent("preview-output")
+    transfer.remux.tempDirectory = root
+    let plan = try HybridPlan(base: marked, donor: automaticDonor, options: transfer)
+    let edited = Mutex(false)
+    let capture: LogSink = { event in
+        if event.level == .command, event.message.contains(" editor ") { edited.withLock { $0 = true } }
+    }
+    let preview = try plan.preview(service: service, runner: runner, log: capture)
+    let task = try plan.task(tools: service.tools, service: service)
+    try expect(try preview.frames == frameCount && preview.l5.configuration?.segments(frames: frameCount).first?.area == fixes.area
+               && !edited.withLock { $0 } && !FileManager.default.fileExists(atPath: plan.outputURL().path),
+               "Hybrid preview and task creation read metadata without editing RPU or publishing output")
+    _ = try task.run(runner, capture)
+    try expect(try edited.withLock { $0 } && service.cuts(plan.outputURL(), runner: runner).frames.contains(6),
+               "Running the task synchronizes and edits the RPU with the requested cut")
+
     let last = frameCount - 1
     let flagged = try service.edit(original, json: JSONSerialization.data(withJSONObject: ["scene_cuts": ["\(last)-\(last)": true]]), runner: runner)
     var lastOnly = fixes
     lastOnly.l5Mode = .keep; lastOnly.firstCut = false
-    let commands = Mutex<[String]>([])
-    let cleared = try service.fixed(flagged, base: flagged, donor: nil, options: lastOnly, runner: runner) { event in
-        if event.level == .command { commands.withLock { $0.append(event.message) } }
-    }
-    try expect(!commands.withLock { $0.contains { $0.contains("export -i") } },
-               "Unconditional last-cut removal needs no scene-position or L5 export")
+    let cleared = try service.fixed(flagged, base: flagged, donor: nil, options: lastOnly, runner: runner)
     try expect(try !service.cuts(cleared.rpu, runner: runner).frames.contains(last),
                "Last-cut removal still clears a real last-frame flag")
     print("✓ Hybrid batches required metadata, skips unused L5 sources and preserves RPU bytes.")

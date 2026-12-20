@@ -78,6 +78,7 @@ public struct GeneratePrepared: Sendable {
     public var analysisL5Source = ""
     public let outputL5Warning: String?
     public let analysisL5Warning: String?
+    package var trimsBase: Bool { summary?.frames ?? 0 > frames }
     public var fel: Bool { summary?.enhancementLayer == "FEL" }
     public var frameCountWarning: String? {
         guard let summary, frames > 0, summary.frames != frames else { return nil }
@@ -283,7 +284,17 @@ public struct GeneratePlan: Sendable {
                                              directInput: directInput, runner: runner, log: log)
         return try checkedProfile(URL(fileURLWithPath: full.path))
     }
-    public func prepare(service: RPUService, allowExtraction: Bool = true, movie: ProResMovie? = nil, decodedFrames: Int? = nil, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> GeneratePrepared {
+    package func preview(service: RPUService, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> GeneratePrepared {
+        try analyze(service: service, allowExtraction: false, movie: nil, decodedFrames: nil, runner: runner, log: log)
+    }
+
+    public func prepare(service: RPUService, movie: ProResMovie? = nil, decodedFrames: Int? = nil,
+                        runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> GeneratePrepared {
+        try analyze(service: service, allowExtraction: true, movie: movie, decodedFrames: decodedFrames, runner: runner, log: log)
+    }
+
+    private func analyze(service: RPUService, allowExtraction: Bool, movie: ProResMovie?, decodedFrames: Int?,
+                         runner: ToolRunner, log: @escaping LogSink) throws -> GeneratePrepared {
         try DualTrackDV7.requireSingleTrack(source, asset: asset, service: service, runner: runner, log: log)
         if let donor { try DualTrackDV7.requireSingleTrack(donor, asset: donorAsset, service: service, runner: runner, log: log) }
         if let decodedFrames, decodedFrames <= 0 { throw DoviRemuxerError(localized("Invalid ProRes frame count.")) }
@@ -315,23 +326,32 @@ public struct GeneratePlan: Sendable {
         } else { frames = 0 }
         if frames > 0 { try options.fix.validate(frames: frames) }
         if let editor = options.fix.editorFile { try EditorJSON.validate(editor) }
-        if !options.validateRPUFrames, let original = rpu, let summary, frames > 0, frames != summary.frames {
-            rpu = try service.sync(original, baseFrames: frames, shift: 0, runner: runner, log: log)
+        // A shorter ProRes discards trailing cuts. Padding never adds cuts.
+        func baseCuts(_ rpu: URL) throws -> SceneCuts {
+            let cuts = try service.cuts(rpu, runner: runner, log: log)
+            guard !options.validateRPUFrames, frames > 0, let last = cuts.frames.last, last >= frames else { return cuts }
+            return try SceneCuts(cuts.frames.filter { $0 < frames })
         }
+        // The session shift belongs to the complete pair, not a shorter ProRes.
+        let trimsBase = !options.validateRPUFrames && frames < (summary?.frames ?? 0)
+        var shift = options.donorSync == .auto && trimsBase ? nil : options.donorShift
         let needsBaseL5 = [.auto, .base].contains(options.fix.l5Mode)
-        let baseL5 = try needsBaseL5 ? rpu.flatMap {
+        var baseL5 = try needsBaseL5 ? rpu.flatMap {
             try service.activeAreaIfPresent($0, alongside: options.cuts == .base ? [.cuts] : [], runner: runner, log: log)
         } : nil
+        if !options.validateRPUFrames, let summary, frames > 0 {
+            baseL5 = try baseL5?.aligned(sourceFrames: summary.frames, frames: frames, shift: 0)
+        }
         let needsDonorL5 = options.fix.l5Mode == .donor || options.fix.l5Mode == .auto && baseL5?.hasNonzeroArea != true
         var donorRPU: URL?
-        if let donor, options.cuts == .donor || needsDonorL5 || options.donorShift == nil && donorTimingRequired() {
+        if let donor, options.cuts == .donor || needsDonorL5 || shift == nil && donorTimingRequired() {
             donorRPU = try service.existingOriginal(donor, outputDirectory: outputURL().deletingLastPathComponent(), runner: runner, log: log)
-            if donorRPU == nil, options.cuts == .donor || needsDonorL5 {
+            if donorRPU == nil, options.cuts == .donor || needsDonorL5 || trimsBase && shift == nil {
                 do { donorRPU = try service.extract(donor, outputDirectory: outputURL().deletingLastPathComponent(), allowExtraction: allowExtraction, runner: runner, log: log) }
                 catch is NoRPUMetadata { }
             }
         }
-        let donorCutsNeeded = options.cuts == .donor && (options.donorShift != nil || options.donorSync == .auto && rpu != nil)
+        let donorCutsNeeded = options.cuts == .donor && (shift != nil || options.donorSync == .auto && rpu != nil)
         let donorL5 = try needsDonorL5 ? donorRPU.flatMap {
             try service.activeAreaIfPresent($0, alongside: donorCutsNeeded ? [.cuts] : [], runner: runner, log: log)
         } : nil
@@ -340,13 +360,12 @@ public struct GeneratePlan: Sendable {
         let analysisResolution = try options.separateAnalysisL5 ? service.resolveL5(base: nil, donor: nil, video: source,
             options: options.analysisL5, analysis: true, runner: runner, log: log) : nil
         let needsShift = donorTimingRequired(usesDonorL5: outputResolution.usesDonor && outputL5.isVariable)
-        var shift = options.donorShift
         if needsShift, shift == nil {
-            guard options.donorSync == .auto else { throw DonorShiftRequired(usesDonorL5: outputResolution.usesDonor && outputL5.isVariable) }
-            guard let rpu, let donorRPU else { throw DonorShiftRequired(usesDonorL5: outputResolution.usesDonor && outputL5.isVariable) }
-            do { shift = try service.cuts(rpu, runner: runner, log: log).alignment(donor: service.cuts(donorRPU, runner: runner, log: log)).shift }
+            guard options.donorSync == .auto else { throw DonorShiftRequired(usesDonorMetadata: outputResolution.usesDonor && outputL5.isVariable) }
+            guard let rpu, let donorRPU else { throw DonorShiftRequired(usesDonorMetadata: outputResolution.usesDonor && outputL5.isVariable) }
+            do { shift = try baseCuts(rpu).alignment(donor: service.cuts(donorRPU, runner: runner, log: log)).shift }
             catch is CancellationError { throw CancellationError() }
-            catch { throw DonorShiftRequired(reason: error.localizedDescription, usesDonorL5: outputResolution.usesDonor && outputL5.isVariable) }
+            catch { throw DonorShiftRequired(reason: error.localizedDescription, usesDonorMetadata: outputResolution.usesDonor && outputL5.isVariable) }
         }
         let rawCuts: SceneCuts
         switch options.cuts {
@@ -358,13 +377,13 @@ public struct GeneratePlan: Sendable {
             rawCuts = try SceneCuts.read(file, fps: String(fps))
         case .base:
             guard let rpu else { throw DoviRemuxerError(localized("No automatic cuts. Load TXT/EDL; Generate does not detect scenes from video.")) }
-            rawCuts = try service.cuts(rpu, runner: runner, log: log)
+            rawCuts = try baseCuts(rpu)
         }
         guard !rawCuts.frames.isEmpty else { throw DoviRemuxerError(localized("Cuts are empty.")) }
         let cuts = try SceneCuts(Set(rawCuts.frames + [0]).sorted())
         if outputResolution.usesDonor, outputL5.isVariable, let donorRPU, let shift, frames > 0 {
-            let aligned = try service.sync(donorRPU, baseFrames: frames, shift: shift, runner: runner, log: log)
-            if let value = try service.activeAreaIfPresent(aligned, runner: runner, log: log) { outputL5 = value }
+            let count = try service.summary(donorRPU, runner: runner, log: log).frames
+            outputL5 = try outputL5.aligned(sourceFrames: count, frames: frames, shift: shift)
         }
         let analysisL5 = analysisResolution?.configuration ?? outputL5
         for config in [outputL5, analysisL5] { try config.validate(width: video.width, height: video.height) }
@@ -382,8 +401,8 @@ public struct GeneratePlan: Sendable {
 
 public struct DonorShiftRequired: Error, LocalizedError {
     public var reason: String?
-    public var usesDonorL5: Bool
-    public init(reason: String? = nil, usesDonorL5: Bool = false) { self.reason = reason; self.usesDonorL5 = usesDonorL5 }
+    public var usesDonorMetadata: Bool
+    public init(reason: String? = nil, usesDonorMetadata: Bool = false) { self.reason = reason; self.usesDonorMetadata = usesDonorMetadata }
     public var errorDescription: String? {
         let message = localized("Set Donor shift or use Detect. Enter 0 explicitly when aligned.")
         return reason.map { $0 + " " + message } ?? message

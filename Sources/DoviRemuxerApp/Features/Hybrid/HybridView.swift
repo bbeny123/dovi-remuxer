@@ -118,6 +118,10 @@ struct HybridView: View {
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
             hybrid.refresh(context: context, queue: queue)
         }
+        .onChange(of: hybrid.options.remux.filename) {
+            // Retry if an invalid destination prevented the initial preview.
+            if hybrid.lastAutomaticKey == nil { hybrid.refresh(context: context, queue: queue) }
+        }
         .task(id: context.exportedFELLayersRevision) {
             if hybrid.workingKinds.contains(.felLayers) { hybrid.refreshWorkingFiles(context: context) }
         }
@@ -211,7 +215,7 @@ struct HybridView: View {
         }
     }
     private func donorTiming(forTracks: Bool) -> some View {
-        let shift = hybrid.detectedShift ?? hybrid.prepared?.automaticShift
+        let shift = hybrid.generationPrepared?.donorShift ?? hybrid.detectedShift ?? hybrid.prepared?.automaticShift
         let placeholder = shift.map { localized("Auto: \($0)") } ?? localized("Auto")
         let purpose = forTracks
             ? localized("Aligns Donor audio, subtitles and chapters with Base.")
@@ -264,7 +268,7 @@ struct HybridView: View {
                             .font(.headline).foregroundStyle(.orange).lineLimit(1)
                             .fastHelp(localized("Replacing with Profile 8 removes EL (FEL/MEL). Profile 7 can preserve EL, but its reconstruction metadata must match Base. Transfer levels keeps Base reconstruction metadata."))
                     } else if let prepared = hybrid.prepared {
-                        Text(prepared.summary.profileName + " · " + hybrid.outputFrameCount(prepared.summary.frames))
+                        Text(prepared.summary.profileName + " · " + hybrid.outputFrameCount(prepared.frames))
                             .font(.headline).foregroundStyle(.purple)
                     } else {
                         Text(localized("Output RPU metadata is not available yet.")).font(.caption).foregroundStyle(.secondary)

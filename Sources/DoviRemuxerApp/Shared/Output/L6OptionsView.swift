@@ -3,7 +3,7 @@ import DoviRemuxerCore
 
 struct L6OptionsView: View {
     @Binding var options: RPUFixOptions
-    var prepared: RPUFixed? = nil
+    var prepared: L6Resolution? = nil
     var showPreview = true
     var settingsForm = false
     var baseRPUAvailable = true
@@ -48,11 +48,13 @@ struct L6OptionsView: View {
                     }
                 }
             } else if options.fixL6, showPreview {
-                if let l6 = prepared?.l6 {
+                if let l6 = prepared?.value {
                     let full = localized("MDL min \(l6.min_display_mastering_luminance) · MDL max \(l6.max_display_mastering_luminance) · MaxCLL \(l6.max_content_light_level) · MaxFALL \(l6.max_frame_average_light_level)")
-                    RPUMetadataPreview(source: prepared?.l6Source, full: full,
+                    RPUMetadataPreview(source: prepared?.source, full: full,
                                        compact: localized("MDL \(l6.min_display_mastering_luminance)/\(l6.max_display_mastering_luminance) · CLL \(l6.max_content_light_level) · FALL \(l6.max_frame_average_light_level)"),
-                                       warning: prepared?.l6Warning == true ? localized("Some L6 values are estimated or incomplete. Review before running.") : nil)
+                                       warning: prepared?.approximate == true
+                                        ? localized("Variable L6. Preview shows source values. Run uses the synchronized frames.")
+                                        : prepared?.review == true ? localized("Some L6 values are estimated or incomplete. Review before running.") : nil)
                 } else {
                     Text(sourceCount > 1 ? localized("Extract RPUs to preview L6 values.") : localized("Extract RPU to preview L6 values.")).font(.caption).foregroundStyle(.secondary)
                 }

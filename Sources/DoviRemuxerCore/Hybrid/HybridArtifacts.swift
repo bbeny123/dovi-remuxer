@@ -21,8 +21,8 @@ extension HybridPlan {
 
     func workingRecipe(originalRPUs: [FileStamp]) throws -> String {
         var value = options
-        let timedDonorL6 = !options.useDonorRPU && options.fix.fixL6
-            && [.auto, .donor].contains(options.fix.l6Mode) && donorTimingForMux
+        let mayUseDonorL6 = donor != nil && value.fix.fixL6 && [.auto, .donor].contains(value.fix.l6Mode)
+        let timedDonorL6 = !value.useDonorRPU && mayUseDonorL6
         let sample = value.remux.sampleSeconds
         value.remux = RemuxOptions(input: base, configuration: Configuration())
         value.remux.title = ""; value.remux.filename = ""; value.remux.outputDirectory = URL(fileURLWithPath: "/")
@@ -43,10 +43,12 @@ extension HybridPlan {
         var version = ""
         if sample != nil {
             version = resolvedOutput == .rpu ? "hybrid-rpu-sample-interval-v2|" : "hybrid-video-sample-frame-order|"
+            if value.useDonorRPU, value.sync == .auto, value.fix.l5Mode == .auto, donor != nil {
+                version += "auto-l5-full-overlap|"
+            }
         }
-        if !value.useDonorRPU, value.fix.fixL6, value.fix.l6Mode == .auto, let donor,
-           ["bin", "rpu"].contains(donor.pathExtension.lowercased()) {
-            version += "hybrid-standalone-donor-l6|"
+        if mayUseDonorL6 && (!value.useDonorRPU || sample != nil) {
+            version += "hybrid-aligned-l6|"
         }
         let recipe = try encoder.encode(Recipe(sources: dependencies.map(FileStamp.init) + originalRPUs, options: value, timedDonorL6: timedDonorL6))
         return FileStamp.hash(version + String(decoding: recipe, as: UTF8.self))

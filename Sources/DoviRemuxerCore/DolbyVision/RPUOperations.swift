@@ -59,16 +59,17 @@ extension RPUService {
         // dovi_tool removes frames first, then duplicates against the remaining range.
         let length = common.count
         let suffix = baseFrames - common.upperBound - 1
+        let donorCuts = try length < baseFrames ? cuts(donor, runner: runner, log: log).frames : []
         var duplicate: [[String: Int]] = []
         var cuts: [String: Bool] = [:]
         if common.lowerBound > 0 {
             duplicate.append(["source": 0, "offset": 0, "length": common.lowerBound])
             // Keep the original first-frame flag at zero, without repeating it after padding.
-            cuts["1-\(common.lowerBound)"] = false
+            if donorCuts.contains(first) { cuts["1-\(common.lowerBound)"] = false }
         }
         if suffix > 0 {
             duplicate.append(["source": length - 1, "offset": length, "length": suffix])
-            cuts["\(common.upperBound + 1)-\(baseFrames - 1)"] = false
+            if donorCuts.contains(last) { cuts["\(common.upperBound + 1)-\(baseFrames - 1)"] = false }
         }
         var resizing: [String: Any] = [:]
         if !remove.isEmpty { resizing["remove"] = remove }

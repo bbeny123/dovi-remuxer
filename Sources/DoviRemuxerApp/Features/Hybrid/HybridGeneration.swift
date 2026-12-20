@@ -66,7 +66,7 @@ extension HybridModel {
         if operation == .transfer || operation == .donor { return true }
         if operation.generates && generationOptions.cuts == .donor { return true }
         if generationPrepared?.usesDonorL5 == true && generationPrepared?.outputL5.isVariable == true { return true }
-        if donorL5ShiftRequired || options.fix.l5Mode == .donor && generationPrepared == nil { return true }
+        if donorMetadataShiftRequired || options.fix.l5Mode == .donor && generationPrepared == nil { return true }
         return false
     }
     var donorMuxTimingNeeded: Bool {
@@ -78,7 +78,7 @@ extension HybridModel {
     var donorFPSWarning: String? {
         guard donorMuxTimingNeeded else { return nil }
         let detected = asset?.tracks.first(where: { $0.kind == .video })?.frameRate
-        let baseFPS = options.fps.isEmpty || prepared?.unchangedBaseRPU == true ? detected : options.fps
+        let baseFPS = options.fps.isEmpty || prepared?.usesOriginalTiming == true ? detected : options.fps
         return HybridPlan.donorFPSWarning(base: baseFPS, donor: donorAsset?.tracks.first(where: { $0.kind == .video })?.frameRate)
     }
     func updateCapabilities(_ context: RemuxModel) {
@@ -246,7 +246,7 @@ extension HybridModel {
     func prepareGenerate(context: RemuxModel) {
         guard sourceIssues.isEmpty, let tools = context.tools, !busy, !analyzing else { return }
         generationPrepared = nil; l5PreparationError = nil
-        guard let plan = try? generatePlan.get() else { return }
+        guard let plan = try? generatePlan.get() else { lastAutomaticKey = nil; return }
         let token = generation, key = automaticKey, revision = context.rpuRevision, cleanup = context.tempCleanupGeneration
         let shiftInputs = shiftSources
         let service = context.rpuServiceFor(tools, temp: plan.options.remux.tempDirectory)
@@ -266,7 +266,7 @@ extension HybridModel {
                 try GenerateDependencies.requireAnalysis(tools: tools)
                 let log: LogSink = { event in Task { @MainActor in context.append(event) } }
                 let movies = try discovery.availableProRes(service: service, runner: runner, log: log)
-                return (movies, discovery.options.prores, Result { try discovery.prepare(service: service, allowExtraction: false, runner: runner, log: log) })
+                return (movies, discovery.options.prores, Result { try discovery.preview(service: service, runner: runner, log: log) })
             } }.value
             guard token == generation, key == automaticKey, revision == context.rpuRevision, cleanup == context.tempCleanupGeneration else { return }
             do { try runner.checkCancellation() }
@@ -293,13 +293,13 @@ extension HybridModel {
                 switch prepared {
                 case .success(let value):
                     generationPrepared = value; generationShiftRequired = false
-                    if plan.options.donorSync == .auto, let shift = value.donorShift {
+                    if plan.options.donorSync == .auto, !value.trimsBase, let shift = value.donorShift {
                         rememberDetectedShift(shift, sources: shiftInputs, session: context.session)
                     }
                     status = value.mastering == nil ? localized("Choose an MDL preset before Generate.") : localized("Ready for Generate")
                 case .failure(let failure):
                     generationShiftRequired = failure is DonorShiftRequired
-                    donorL5ShiftRequired = (failure as? DonorShiftRequired)?.usesDonorL5 == true
+                    donorMetadataShiftRequired = (failure as? DonorShiftRequired)?.usesDonorMetadata == true
                     if let failure = failure as? L5ResolutionError { l5PreparationError = failure }
                     else if failure is RPUExtractionRequired { status = failure.localizedDescription }
                     else if !(failure is CancellationError), !canResume { error = failure.localizedDescription }

@@ -3,6 +3,14 @@ import Observation
 import UniformTypeIdentifiers
 import DoviRemuxerCore
 
+private extension HybridOptions {
+    var previewOptions: Self {
+        var value = self
+        value.remux.filename = ""
+        return value
+    }
+}
+
 @MainActor @Observable final class HybridModel {
     static let inputTypes = HybridPlan.baseTypes.union(GeneratePlan.inputTypes)
     private(set) var baseChoice = SourceSelection()
@@ -13,7 +21,11 @@ import DoviRemuxerCore
     var tracks: [Track] = [] { didSet { invalidate() } }
     var defaultTracks: [Track] = []
     private var manualSubtitles: [Track] = []
-    var options: HybridOptions { didSet { invalidate() } }
+    var options: HybridOptions {
+        didSet {
+            if oldValue.previewOptions != options.previewOptions { invalidate() }
+        }
+    }
     var generationOptions: GenerateOptions {
         didSet {
             if oldValue.cuts != generationOptions.cuts { automaticCutsFile = false }
@@ -45,7 +57,7 @@ import DoviRemuxerCore
         set { detectedTiming = newValue.flatMap { shift in shiftSources.map { ($0, shift) } } }
     }
     var generationShiftRequired = false
-    var donorL5ShiftRequired = false
+    var donorMetadataShiftRequired = false
     var tracksExpanded = true
     var showDonor: Bool {
         didSet {
@@ -104,7 +116,7 @@ import DoviRemuxerCore
     }
     var workingCandidates: [WorkingFileKind: WorkingFileCandidate] = [:]
     @ObservationIgnored var lastWorkingKey: String?
-    func invalidate() { prepared = nil; generationPrepared = nil; l5PreparationError = nil; donorL5ShiftRequired = false; workingCandidates = [:]; lastWorkingKey = nil; lastAutomaticKey = nil }
+    func invalidate() { prepared = nil; generationPrepared = nil; l5PreparationError = nil; donorMetadataShiftRequired = false; workingCandidates = [:]; lastWorkingKey = nil; lastAutomaticKey = nil }
     var levelsText = HybridOptions.standardLevels.map(String.init).joined(separator: ", ") { didSet { prepared = nil } }
     var directories: WorkspaceDirectories
     var outputPath: String { get { directories.outputPath } set { directories.outputPath = newValue; invalidate() } }
@@ -131,7 +143,7 @@ import DoviRemuxerCore
     var error: String?
     var sourceIssues: [URL: String] = [:]
     var status = localized("Choose Base and optional Donor")
-    var prepared: HybridPrepared?
+    var prepared: HybridPreview?
     @ObservationIgnored var runner: ToolRunner?
     @ObservationIgnored private var appliedShift: Int?
     @ObservationIgnored private var deferredInheritance = false
@@ -616,7 +628,7 @@ import DoviRemuxerCore
     }
     var automaticKey: String {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        let settings = (try? encoder.encode(options)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let settings = (try? encoder.encode(options.previewOptions)).map { String(decoding: $0, as: UTF8.self) } ?? ""
         let generationSettings = (try? encoder.encode(generationOptions)).map { String(decoding: $0, as: UTF8.self) } ?? ""
         let selections = (try? encoder.encode(outputTracks)).map { String(decoding: $0, as: UTF8.self) } ?? ""
         // Resetting stored, hidden Donor choices also invalidates the preview.
@@ -684,9 +696,8 @@ import DoviRemuxerCore
         do {
             guard let tools = context.tools, !busy, !analyzing else { return }
             prepared = nil; l5PreparationError = nil
-            guard let plan = try? plan.get() else { return }
-            let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-            let snapshot = try encoder.encode(plan.options), token = generation
+            guard let plan = try? plan.get() else { lastAutomaticKey = nil; return }
+            let snapshot = automaticKey, token = generation
             let revision = context.rpuRevision, cleanup = context.tempCleanupGeneration
             let service = context.rpuServiceFor(tools, temp: plan.options.remux.tempDirectory)
             let inputs = try plan.inputFiles(), shiftInputs = shiftSources
@@ -695,11 +706,11 @@ import DoviRemuxerCore
             analyzing = true; error = nil; self.runner = runner
             context.lightRunners[id] = runner; context.lightInputs[id] = inputs
             Task {
-                let result = await Task.detached { Result { try plan.prepare(service: service, allowExtraction: false, runner: runner) { event in Task { @MainActor in context.append(event) } } } }.value
+                let result = await Task.detached { Result { try plan.preview(service: service, runner: runner) { event in Task { @MainActor in context.append(event) } } } }.value
                 if self.runner === runner { analyzing = false; self.runner = nil }
                 context.lightRunners.removeValue(forKey: id); context.lightInputs.removeValue(forKey: id)
                 guard generation == token, revision == context.rpuRevision, cleanup == context.tempCleanupGeneration,
-                      (try? encoder.encode(self.plan.get().options)) == snapshot else { return }
+                      automaticKey == snapshot else { return }
                 do { try runner.checkCancellation() }
                 catch { if !(error is CancellationError) { self.error = error.localizedDescription }; return }
                 guard (try? plan.inputFiles().map(FileStamp.init)) == stamps else {
@@ -709,8 +720,8 @@ import DoviRemuxerCore
                 switch result {
                 case .success(let value):
                     prepared = value
-                    status = localized("Prepared \(value.summary.profileName) · \(outputFrameCount(value.summary.frames))")
-                    donorL5ShiftRequired = value.usesVariableDonorL5
+                    status = localized("Preview") + " · " + value.summary.profileName + " · " + outputFrameCount(value.frames)
+                    donorMetadataShiftRequired = value.usesVariableDonorMetadata
                     if let shift = value.automaticShift {
                         rememberDetectedShift(shift, sources: shiftInputs, session: context.session)
                     }
@@ -719,7 +730,7 @@ import DoviRemuxerCore
                 case .failure(is CancellationError): break
                 case .failure(let failure as L5ResolutionError): l5PreparationError = failure
                 case .failure(let failure):
-                    donorL5ShiftRequired = (failure as? DonorShiftRequired)?.usesDonorL5 == true
+                    donorMetadataShiftRequired = (failure as? DonorShiftRequired)?.usesDonorMetadata == true
                     if !canResume { error = failure.localizedDescription }
                 }
             }

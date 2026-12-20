@@ -25,7 +25,7 @@ func checkL6SourcePrefetch(_ root: URL, base: URL, donor: URL, baseL6: L6Metadat
     options.l5Mode = .keep; options.l6Mode = .constant; options.l6 = baseL6
     options.firstCut = false; options.edgeCuts = false; options.lastCut = false
     let events = Mutex<[LogEvent]>([])
-    let fixed = try service.fixed(unchanged, base: unchanged, donor: nil, options: options, skipUnchanged: true, runner: runner,
+    let fixed = try service.fixed(unchanged, base: unchanged, donor: nil, options: options, runner: runner,
         log: { event in events.withLock { $0.append(event) } })
     try expect(try FileStamp(fixed.rpu) == original, "Matching Constant L6 preserves the original RPU without editing")
     try expect(!events.withLock { $0.contains { $0.level == .command && $0.tool == "dovi_tool" && $0.message.contains("export") } },
@@ -46,16 +46,47 @@ func checkHybridDonorL6Alignment(_ root: URL, base: URL, matchingDonor: URL, alt
     unshifted.shift = 0
     let reference = try HybridPlan(base: base, donor: matchingDonor, options: unshifted).prepare(service: service, runner: runner)
     let referenceBytes = try Data(contentsOf: reference.fixed.rpu)
+    let longer = root.appendingPathComponent("Longer Donor L6.bin")
+    try (tail + Data(contentsOf: alternateDonor)).write(to: longer)
+    unshifted.fix.l5Mode = .keep
+    let zero = try HybridPlan(base: base, donor: longer, options: unshifted)
+    try expect(try zero.preview(service: service, runner: runner).l6?.approximate == true,
+               "A longer variable Donor is trimmed even at zero shift")
+    try expect(try zero.prepare(service: service, runner: runner).fixed.l6 == expected,
+               "Donor peaks beyond the Base do not affect L6 with Keep L5")
+
+    let cuts = Data(#"{"scene_cuts":{"0-0":true,"3-3":true,"8-8":true}}"#.utf8)
+    let fullBase = root.appendingPathComponent("Sample Base L6.bin")
+    try (tail + tail).write(to: fullBase)
+    let sampleBase = try service.edit(fullBase, json: cuts, runner: runner)
+    let sampleDonor = try service.edit(longer, json: cuts, runner: runner)
+    var sample = unshifted
+    sample.useDonorRPU = true; sample.sync = .auto; sample.fps = "24"; sample.remux.sampleSeconds = 0.2
+    for (known, whole) in [(nil, false), (0, false), (nil, true)] as [(Int?, Bool)] {
+        sample.automaticShift = known; sample.wholeRPU = whole
+        let plan = try HybridPlan(base: sampleBase, donor: sampleDonor, options: sample)
+        let result = try plan.prepare(service: service, runner: runner)
+        try expect(result.summary.frames == 5 && result.shift == 0 && result.fixed.l6 == expected,
+                   "Sample L6 excludes later peaks with both detected and remembered Auto Sync")
+    }
+    var auto = options
+    auto.useDonorRPU = true; auto.fix.l6Mode = .auto
+    let baseFirst = try HybridPlan(base: longer, donor: sampleBase, options: auto)
+    let preview = try baseFirst.preview(service: service, runner: runner)
+    try expect(preview.l6?.source == localized("Base RPU L6") && preview.l6?.approximate == false,
+               "Auto uses the complete variable Base without a warning when only Donor is shifted")
     for (name, head, variable) in [("constant", matchingDonor, false), ("variable", alternateDonor, true)] {
         let input = root.appendingPathComponent("Hybrid L6 \(name).bin")
         try (Data(contentsOf: head) + tail).write(to: input)
         let synchronized = Mutex(false)
-        let result = try HybridPlan(base: base, donor: input, options: options)
-            .prepare(service: service, runner: runner) { event in
-                if event.source == input && event.stage == LogStage.rpuEditing && event.level == .command {
-                    synchronized.withLock { $0 = true }
-                }
+        let plan = try HybridPlan(base: base, donor: input, options: options)
+        let preview = try plan.preview(service: service, runner: runner)
+        try expect(preview.l6?.approximate == variable, "Shifted variable Donor L6 is marked for review until Run")
+        let result = try plan.prepare(service: service, runner: runner) { event in
+            if event.source == input && event.stage == LogStage.rpuEditing && event.level == .command {
+                synchronized.withLock { $0 = true }
             }
+        }
         try expect(try result.fixed.l6 == expected && Data(contentsOf: result.fixed.rpu) == referenceBytes,
                    "Hybrid uses the L6 from the matching Donor frames and keeps the same output")
         try expect(synchronized.withLock { $0 } == variable, "Only variable Donor L6 requires a synchronized RPU")
@@ -75,7 +106,7 @@ func checkL6ExtractionPolicy(_ root: URL, base: URL, partial: URL, donorRPU: URL
         let plan = try HybridPlan(base: input, donor: donor, options: options)
         if needsDonor {
             do {
-                _ = try plan.prepare(service: service, allowExtraction: false, runner: runner)
+                _ = try plan.preview(service: service, runner: runner)
                 throw DoviRemuxerError("L6 preparation bypassed the extraction policy")
             } catch let required as RPUExtractionRequired {
                 try expect(required.source == donor, "L6 preparation identifies the uncached Donor requiring extraction")
@@ -84,8 +115,8 @@ func checkL6ExtractionPolicy(_ root: URL, base: URL, partial: URL, donorRPU: URL
                        "Extraction-disabled L6 preparation leaves no full Donor RPU")
             _ = try service.extract(donor, outputDirectory: options.remux.outputDirectory, runner: runner)
         }
-        let prepared = try plan.prepare(service: service, allowExtraction: false, runner: runner)
-        try expect(prepared.fixed.l6 == (needsDonor ? donorL6 : baseL6),
+        let prepared = try plan.preview(service: service, runner: runner)
+        try expect(prepared.l6?.value == (needsDonor ? donorL6 : baseL6),
                    "L6 preparation reuses explicit Donor extraction while complete Base Auto remains first")
         if !needsDonor {
             try expect(service.cachedExtraction(donor, outputDirectory: options.remux.outputDirectory) == nil,

@@ -3,7 +3,7 @@ import DoviRemuxerCore
 
 struct RPUFixView: View {
     @Binding var options: RPUFixOptions
-    let prepared: HybridPrepared?
+    let prepared: HybridPreview?
     let baseRPUAvailable: Bool
     let donorRPUAvailable: Bool
     let chooseJSON: (Bool) -> Void
@@ -39,7 +39,7 @@ struct RPUFixView: View {
             if enabled { l5Controls }
             if !analysisOnly {
                 Divider()
-                L6OptionsView(options: $options, prepared: prepared?.fixed, baseRPUAvailable: baseRPUAvailable,
+                L6OptionsView(options: $options, prepared: prepared?.l6, baseRPUAvailable: baseRPUAvailable,
                               donorRPUAvailable: donorRPUAvailable, sourceCount: sourceCount)
                 Divider()
                 DisclosureSection(localized("Scene cuts and editor JSON"),
@@ -149,7 +149,7 @@ struct RPUFixView: View {
     }
     private var previewL5Source: String? {
         switch options.l5Mode {
-        case .auto, .base, .donor: prepared?.fixed.l5Source ?? resolvedL5Source
+        case .auto, .base, .donor: prepared?.l5.source ?? resolvedL5Source
         case .detection: localized("Detected")
         case .file: localized("Variable")
         case .keep, .manual: nil
@@ -164,7 +164,7 @@ struct RPUFixView: View {
     }
     private var previewL5Warning: String? {
         if let resolvedL5Warning { return resolvedL5Warning }
-        return prepared?.fixed.l5Warning == true || options.l5Mode == .detection && options.detectionWarning
+        return prepared?.l5.warning != nil || options.l5Mode == .detection && options.detectionWarning
             ? localized("Majority result — review in Inspect L5.") : nil
     }
     private var variableIdentity: String {
@@ -177,8 +177,8 @@ struct RPUFixView: View {
             if variableL5?.identity == variableIdentity, case .success(let value) = variableL5?.result { return value }
             return nil
         case .detection:
-            return options.detectionArea.map { L5Configuration(area: $0) } ?? prepared?.fixed.l5 ?? resolvedL5
-        case .auto, .base, .donor: return prepared?.fixed.l5 ?? resolvedL5
+            return options.detectionArea.map { L5Configuration(area: $0) } ?? prepared?.l5.configuration ?? resolvedL5
+        case .auto, .base, .donor: return prepared?.l5.configuration ?? resolvedL5
         case .keep, .manual: return nil
         }
     }

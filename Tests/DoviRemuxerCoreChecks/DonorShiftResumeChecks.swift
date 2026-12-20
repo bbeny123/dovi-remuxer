@@ -161,7 +161,8 @@ private func checkTimedDonorL6(_ root: URL, base: URL, raw: URL, rpu: URL, asset
     }
     let first = try plan(0, tracks: true, name: "Peak")
     for (request, cll) in [(first, 3000), (try plan(1, tracks: true, name: "Trimmed peak"), 1000),
-                           (try plan(1, tracks: false, name: "Untimed L6"), 3000)] {
+                           (try plan(0, tracks: false, name: "Unshifted L6"), 3000),
+                           (try plan(1, tracks: false, name: "Shifted L6 without tracks"), 1000)] {
         let output = try request.task(tools: tools, service: service).run(runner, { _ in })[0]
         let result = try service.level6(service.extract(output, runner: runner), runner: runner)
         try expect(result.value.max_content_light_level == cll,

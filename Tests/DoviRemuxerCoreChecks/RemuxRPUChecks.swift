@@ -459,13 +459,13 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
     var variableData = try Data(contentsOf: withL6(1200, 400)); variableData.append(try Data(contentsOf: withL6(1000, 500)))
     let variableRPU = root.appendingPathComponent("Variable L6.bin"); try variableData.write(to: variableRPU)
     var fixes = RPUFixOptions(); fixes.l5Mode = .keep; fixes.firstCut = false; fixes.edgeCuts = false
-    let constantL6 = try service.fixed(variableRPU, base: variableRPU, donor: nil, options: fixes, skipUnchanged: true, runner: runner)
+    let constantL6 = try service.fixed(variableRPU, base: variableRPU, donor: nil, options: fixes, runner: runner)
     let constantValues = try service.level6(constantL6.rpu, runner: runner)
     try expect(!constantValues.variable && constantValues.value.max_content_light_level == 1200 && constantValues.value.max_frame_average_light_level == 500, "Variable L6 becomes constant independent maxima even with semantic no-op checks")
     let json = root.appendingPathComponent("Variable L5.json")
     try Data(#"{"active_area":{"presets":[{"id":0,"top":0,"bottom":0,"left":0,"right":0},{"id":1,"top":4,"bottom":4,"left":0,"right":0}],"edits":{"all":0,"24-47":1}}}"#.utf8).write(to: json)
     fixes.l5Mode = .file; fixes.l5File = json; fixes.fixL6 = false
-    let variableL5 = try service.fixed(repeated, base: repeated, donor: nil, options: fixes, skipUnchanged: true, runner: runner)
+    let variableL5 = try service.fixed(repeated, base: repeated, donor: nil, options: fixes, runner: runner)
     let segments = try service.activeArea(variableL5.rpu, runner: runner).segments(frames: 48)
     try expect(segments.count == 2 && segments[0].area == ActiveArea() && segments[1].area.top == 4, "Per-source JSON retains variable L5 instead of flattening it")
     let naked = try Inspector(tools: tools, temp: root).inspect(dv, runner: runner)

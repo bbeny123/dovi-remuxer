@@ -200,7 +200,7 @@ struct RemuxRPUJob {
         case .file: fix.l5Mode = .file; fix.l5File = options.l5File
         }
         let fixed = try service.fixed(rpu, base: rpu, donor: nil, baseVideo: video.source, options: fix,
-                                      skipUnchanged: true, includeConsecutiveEndCuts: request.options.sampleSeconds == nil,
+                                      includeConsecutiveEndCuts: request.options.sampleSeconds == nil,
                                       runner: runner, log: log)
         try workspace.requireInputs([fixed.file])
         return (rpu, fixed)

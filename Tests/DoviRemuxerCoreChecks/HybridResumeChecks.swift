@@ -334,12 +334,32 @@ private func checkHybridDonorSample(_ root: URL, base: URL, asset: MediaAsset, r
         options.shift = mode == .manual ? 1 : 0
         options.automaticShift = mode == .auto ? 1 : nil
         let plan = try HybridPlan(base: base, donor: donor, asset: asset, options: options)
-        let prepared = try plan.prepare(service: service, allowExtraction: mode == .manual, runner: runner)
+        if mode == .auto {
+            let preview = try plan.preview(service: service, runner: runner)
+            try expect(preview.frames == 4 && preview.automaticShift == 1, "Auto preview reuses the extracted sample with the known shift")
+        }
+        let prepared = try plan.prepare(service: service, runner: runner)
         try expect(prepared.summary.frames == 4 && prepared.padded == 0 && prepared.shift == 1,
                    "The Donor window covers the requested Base frames and the shift regardless of Donor FPS")
         try expect(try service.cuts(prepared.fixed.rpu, runner: runner).frames == [3],
                    "Hybrid Sample keeps the shifted Donor cut instead of padding from an early timestamp cut")
     }
+    let zero = try service.edit(rpu, json: Data(#"{"active_area":{"presets":[{"id":0,"top":0,"bottom":0,"left":0,"right":0}],"edits":{"all":0}}}"#.utf8), runner: runner)
+    let variable = try service.edit(zero, json: Data(#"{"active_area":{"presets":[{"id":0,"top":0,"bottom":0,"left":0,"right":0},{"id":1,"top":2,"bottom":2,"left":0,"right":0}],"edits":{"all":0,"4-5":1}}}"#.utf8), runner: runner)
+    let video = root.appendingPathComponent("Variable Donor.hevc")
+    try service.inject(variable, into: raw, output: video, source: raw, runner: runner)
+    options.automaticShift = 0
+    options.fix.l5Mode = .auto
+    options.fix.detectionArea = ActiveArea(top: 4, bottom: 4)
+    let plan = try HybridPlan(base: zero, donor: video, options: options)
+    let cold = try plan.prepare(service: service, runner: runner)
+    _ = try service.extract(video, runner: runner)
+    let preview = try plan.preview(service: service, runner: runner)
+    let warm = try plan.prepare(service: service, runner: runner)
+    try expect(try preview.l5.usesDonor && cold.fixed.l5Source == preview.l5.source && warm.fixed.l5Source == preview.l5.source
+               && Data(contentsOf: cold.fixed.rpu) == Data(contentsOf: warm.fixed.rpu),
+               "Auto L5 uses the same Donor range with or without a cached full extraction")
+
 }
 
 private func checkHybridReorderedSample(_ root: URL, rpu: URL, service: RPUService, runner: ToolRunner) throws {

@@ -95,10 +95,6 @@ extension DoviRemuxerAppChecks {
                     try await waitUntil { !queue.jobs.isEmpty && !queue.hasWork }
                     try expect(queue.jobs.last?.status == .done, "Generate uses the Base extraction result before preparing the reused ProRes")
                 }
-            } else {
-                // Warm only the read-only RPU metadata; the real editor remains gated after it reads L5.
-                let service = RPUService(tools: tools, temp: try hybrid.plan.get().options.remux.tempDirectory, configuration: context.configuration)
-                try await Task.detached { _ = try service.activeAreaIfPresent(source, runner: ToolRunner(timeout: 30)) }.value
             }
             hybrid.refresh(context: context, queue: queue)
             do { try await waitUntil { fm.fileExists(atPath: gate.entered.path) } }
@@ -130,7 +126,14 @@ extension DoviRemuxerAppChecks {
                        "\(scenario) refuses obsolete same-path preview dependencies: \(hybrid.error ?? hybrid.status)")
             // Mirrors HybridView's refresh when preparation becomes idle.
             hybrid.refresh(context: context, queue: queue)
+            hybrid.options.remux.filename = "During preview"
             try await waitUntil { !hybrid.analyzing }
+            let key = hybrid.refreshKey(context)
+            hybrid.options.remux.filename = ""
+            hybrid.options.remux.filename = "After preview"
+            hybrid.refresh(context: context, queue: queue)
+            try expect(!hybrid.analyzing && hybrid.refreshKey(context) == key,
+                       "Renaming the output keeps the completed preview and does not restart analysis")
             if changesMovie {
                 try expect(hybrid.generationPrepared?.prores?.stamp == (try? FileStamp(movie)) && hybrid.error == nil,
                            "Retry previews the replacement automatically discovered ProRes: \(hybrid.error ?? hybrid.status)")
@@ -138,8 +141,8 @@ extension DoviRemuxerAppChecks {
                 try expect(hybrid.generationPrepared?.cuts.frames == [0, 1, 5, 6],
                            "Retry previews the replacement cuts and terminal boundary: \(hybrid.error ?? hybrid.status)")
             } else {
-                let l5 = generating ? hybrid.generationPrepared?.outputL5 : hybrid.prepared?.fixed.l5
-                let frames = generating ? hybrid.generationPrepared?.frames : hybrid.prepared?.summary.frames
+                let l5 = generating ? hybrid.generationPrepared?.outputL5 : hybrid.prepared?.l5.configuration
+                let frames = generating ? hybrid.generationPrepared?.frames : hybrid.prepared?.frames
                 try expect(try l5?.segments(frames: frames ?? 0).first?.area.top == (changesPolicy ? 2 : 4) && hybrid.error == nil,
                            "Retry previews the replacement L5: \(hybrid.error ?? hybrid.status)")
             }

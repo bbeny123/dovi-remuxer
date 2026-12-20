@@ -608,7 +608,13 @@ func checkRPUPadding(_ rpu: URL, service: RPUService, runner: ToolRunner) throws
     try expect(try service.cuts(both, runner: runner).frames == [0] && service.summary(both, runner: runner).frames == 5,
                "a single-frame RPU pads both edges without introducing scene cuts")
     let unflagged = try service.edit(edged, json: Data(#"{"scene_cuts":{"all":false}}"#.utf8), runner: runner)
-    let quiet = try service.sync(unflagged, baseFrames: count + 2, shift: -1, runner: runner)
+    _ = try service.cuts(unflagged, runner: runner)
+    let commands = Mutex<[String]>([])
+    let quiet = try service.sync(unflagged, baseFrames: count + 2, shift: -1, runner: runner) { event in
+        if event.level == .command && event.tool == "dovi_tool" { commands.withLock { $0.append(event.message) } }
+    }
+    try expect(commands.withLock { $0.filter { $0.contains("editor -i") }.count == 1 && !$0.contains { $0.contains("export -i") } },
+               "Cached unflagged edges need only the resize pass, without another cut export")
     try expect(try service.cuts(quiet, runner: runner).frames.isEmpty && FileStamp(edged) == original,
                "padding does not invent a first cut or modify its original input")
 }

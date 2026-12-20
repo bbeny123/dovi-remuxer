@@ -74,6 +74,27 @@ func checkGenerateCutSources(_ root: URL, source: URL, rpu: URL, tools: Tools) t
                        "The combined export preserves the selected L5 for \(l5.rawValue)")
         }
     }
+    let shortened = directory.appendingPathComponent("Shortened.hevc")
+    let movie = directory.appendingPathComponent("Shortened.hevc.ProRes.mov")
+    let longerBase = try service.edit(cleared, json: Data(#"{"scene_cuts":{"0-3":true,"10-11":true}}"#.utf8), runner: runner)
+    let shifted = try service.edit(cleared, json: Data(#"{"scene_cuts":{"1-2":true,"4-4":true,"9-10":true}}"#.utf8), runner: runner)
+    try service.inject(longerBase, into: source, output: shortened, source: source, runner: runner)
+    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-frames:v", "10",
+        "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", movie.path]), job: "Generate", stage: "Fixture")
+    var options = GenerateOptions(input: shortened, configuration: Configuration())
+    options.remux.tempDirectory = directory; options.encoder = .software; options.profile = 3
+    options.mastering = .p3_1000; options.fix.l5Mode = .manual; options.cuts = .donor
+    options.validateRPUFrames = false; options.prores = try FileStamp(movie)
+    options.donorShift = -1 // Previously detected for the full 12-frame source.
+    let shortenedPlan = try GeneratePlan(source: shortened, options: options, donor: shifted)
+    _ = try shortenedPlan.extractRPU(service: service, runner: runner)
+    let preview = try shortenedPlan.preview(service: service, runner: runner)
+    let execution = try shortenedPlan.prepare(service: service, runner: runner)
+    try expect(preview.donorShift == 1 && execution.donorShift == 1 && preview.cuts.frames == [0, 1, 3, 8, 9, 10]
+               && execution.cuts.frames == preview.cuts.frames, "Auto Sync ignores cuts beyond the selected ProRes in preview and execution")
+    options.donorSync = .manual
+    let manual = try GeneratePlan(source: shortened, options: options, donor: shifted).preview(service: service, runner: runner)
+    try expect(manual.donorShift == -1 && manual.cuts.frames == [0, 2, 3, 5, 10], "Shorter ProRes preserves manual Donor shift")
     try expect(try FileChecksum.sha256(rpu) == originalHash && FileChecksum.sha256(donor) == donorHash,
                "Cut-source preparation leaves both original RPU streams byte-identical")
     print("✓ Generate cut-source preparation avoids unused Base exports and preserves Base/Donor/Auto results.")
