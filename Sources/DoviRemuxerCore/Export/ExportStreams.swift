@@ -2,13 +2,19 @@ import Foundation
 import Synchronization
 
 extension ExportJob {
-    func completedHEVC(_ layer: HEVCLayer, sampleSeconds: Double?, workspace: TaskWorkspace) throws -> FileStamp? {
+    func completedHEVC(_ layer: HEVCLayer, sampleSeconds: Double?, workspace: TaskWorkspace,
+                       allowOtherExports: Bool = false) throws -> FileStamp? {
         let (stage, settings, output) = plan.hevcCheckpoint(layer, sampleSeconds: sampleSeconds)
         if sampleSeconds == plan.options.sampleSeconds, plan.items.contains(where: { $0.layer == layer }) {
-            guard try workspace.completed(stage, inputs: [plan.input], settings: settings, outputs: [output]) else { return nil }
-            return try workspace.recordedFiles(stage, inputs: [plan.input], settings: settings, outputs: [output]).first
+            if try workspace.completed(stage, inputs: [plan.input], settings: settings, outputs: [output]) {
+                return try workspace.recordedFiles(stage, inputs: [plan.input], settings: settings, outputs: [output]).first
+            }
+        } else if let file = try workspace.publishedFile(stage, inputs: [plan.input], settings: settings, output: output) {
+            return file
         }
-        return try workspace.publishedFile(stage, inputs: [plan.input], settings: settings, output: output)
+        guard allowOtherExports, sampleSeconds == nil else { return nil }
+        let besideSource = plan.input.resolvingSymlinksInPath().deletingLastPathComponent()
+        return try workspace.publishedFile(stage, inputs: [plan.input], settings: settings, filename: output.lastPathComponent, movedTo: besideSource)
     }
     func completedRPUVideo(sampleSeconds: Double?, pendingLayers: [HEVCLayer: URL] = [:],
                            workspace: TaskWorkspace) throws -> (layer: HEVCLayer, file: FileStamp)? {
@@ -16,19 +22,17 @@ extension ExportJob {
         if joiningFull {
             // Skip the joint source read only if Full can be muxed entirely from published layers.
             guard plan.dualTrackDV7 != nil, pendingLayers.count == 1,
-                  try completedHEVC(.base, sampleSeconds: sampleSeconds, workspace: workspace) != nil else { return nil }
+                  try completedHEVC(.base, sampleSeconds: sampleSeconds, workspace: workspace, allowOtherExports: true) != nil else { return nil }
         }
-        if let el = try completedHEVC(.enhancement, sampleSeconds: sampleSeconds, workspace: workspace) { return (.enhancement, el) }
-        // When video outputs don't need the source, full RPU can use a verified EL from another export directory.
-        if pendingLayers.isEmpty, sampleSeconds == nil, plan.enhancementLayer == true {
-            let (stage, settings, output) = plan.hevcCheckpoint(.enhancement, sampleSeconds: nil)
-            if let el = try workspace.publishedFile(stage, inputs: [plan.input], settings: settings, filename: output.lastPathComponent) {
-                return (.enhancement, el)
-            }
+        // When no video output needs the source, either compatible stream can supply the full RPU.
+        if let el = try completedHEVC(.enhancement, sampleSeconds: sampleSeconds, workspace: workspace,
+                                      allowOtherExports: (pendingLayers.isEmpty || joiningFull) && plan.enhancementLayer == true) {
+            return (.enhancement, el)
         }
         // Keep the independent frame count for HEVC whose Dolby Vision status is unknown.
         guard !joiningFull, plan.hasDolbyVision,
-              let full = try completedHEVC(.combined, sampleSeconds: sampleSeconds, workspace: workspace) else { return nil }
+              let full = try completedHEVC(.combined, sampleSeconds: sampleSeconds, workspace: workspace,
+                                           allowOtherExports: pendingLayers.isEmpty) else { return nil }
         return (.combined, full)
     }
     func streams(originalRPUKey: String, excludingOriginals: Set<FileStamp>,
@@ -37,7 +41,10 @@ extension ExportJob {
         let inputStamp = try FileStamp(input)
         let scope = options.sampleScope
         let hevcItems = plan.items.filter { $0.kind == .hevc }, selectedRPU = plan.items.first { $0.kind == .rpu }
-        let reusedRPU = originalRPUKey.isEmpty ? selectedRPU.flatMap { plan.publishedOriginalRPU(for: $0) } : nil
+        let reusedRPU: FileStamp? = if scope == "full", let selectedRPU {
+            try workspace.publishedFile("Streams", inputs: [input], settings: scope + originalRPUKey, output: selectedRPU.output)
+                ?? (originalRPUKey.isEmpty ? plan.publishedOriginalRPU(for: selectedRPU) : nil)
+        } else { nil }
         let rpuItem = reusedRPU == nil ? selectedRPU : nil
         let includesFull = hevcItems.contains { $0.layer == .combined }
         let layerState = try ExportLayerState(plan)
@@ -130,7 +137,8 @@ extension ExportJob {
             let inspectLayers = layered == nil && (!layers.isEmpty || hevc[.combined] != nil && hevcItems.contains { $0.layer != .combined })
             let canDemuxFromFull = rpu == nil && tracks.isEmpty && !layers.isEmpty && hevc[.combined] == nil
             let full = canDemuxFromFull || inspectLayers && !layers.isEmpty && hevc[.combined] == nil
-                ? try completedHEVC(.combined, sampleSeconds: options.sampleSeconds, workspace: workspace) : nil
+                ? try completedHEVC(.combined, sampleSeconds: options.sampleSeconds, workspace: workspace,
+                                    allowOtherExports: canDemuxFromFull) : nil
             if let full { try workspace.requireInputs([full]) }
             let existingFull = full.map { URL(fileURLWithPath: $0.path) }
             if canDemuxFromFull, let existingFull, let layered {
@@ -168,7 +176,7 @@ extension ExportJob {
                     }
                     func layerFile(_ layer: HEVCLayer, scratch: URL) throws -> URL {
                         if let file = destinations[layer] { return file }
-                        if let stamp = try completedHEVC(layer, sampleSeconds: nil, workspace: workspace) {
+                        if let stamp = try completedHEVC(layer, sampleSeconds: nil, workspace: workspace, allowOtherExports: true) {
                             try workspace.requireInputs([stamp])
                             return URL(fileURLWithPath: stamp.path)
                         }

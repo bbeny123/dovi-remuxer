@@ -77,7 +77,7 @@ struct RemuxRulesView: View {
             HStack(spacing: 6) {
                 Toggle(localized("Fix RPU"), isOn: $remux.rpu.enabled).font(.headline)
                 apply(.rpu)
-                InfoTip(text: localized("Only active fixes inspect RPU. Unchanged metadata skips video extraction and injection."))
+                InfoTip(text: localized("Only active fixes inspect the original RPU from the video. Unchanged metadata skips video extraction and injection."))
                 Spacer()
             }
             if remux.rpu.enabled {

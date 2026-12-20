@@ -39,8 +39,7 @@ public struct JobTask: Sendable {
                 || value.request.chosen.first?.limitedRangeVideoIndex != nil)
             let needsPreparation = needsIDs || needsMP4Metadata || value.fixesRPU || value.restoresMKVDV || value.clipsMKVSubtitles
             let commands = try needsPreparation ? [] : RemuxExecution(plan: value, tools: tools).commands.map(\.shellDescription)
-            let originals = value.originalRPUInputs(configuration: service?.configuration ?? Configuration())
-            return (value, try value.inputFiles.map(FileStamp.init) + originals, commands)
+            return (value, try value.inputFiles.map(FileStamp.init), commands)
         } }
         switch resolved {
         case .success(let (value, inputs, preview)):

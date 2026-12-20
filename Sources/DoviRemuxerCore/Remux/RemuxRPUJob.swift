@@ -22,7 +22,6 @@ struct RemuxRPUJob {
         let plan = try request.plan()
         let service = service ?? RPUService(tools: tools, temp: request.options.tempDirectory)
         let (kind, settings) = try Self.operation(plan)
-        let checkpointInputs = plan.inputFiles + recovery.originalRPUs.map { URL(fileURLWithPath: $0.path) }
         let workspace = try TaskWorkspace(input: request.asset.url, kind: kind, root: request.options.tempDirectory, runner: runner, log: log,
                                           additionalInputs: recovery.inputs)
         var temporary: [URL] = []
@@ -30,7 +29,7 @@ struct RemuxRPUJob {
         let outputs = plan.outputFiles.filter { !inputs.contains($0.resolvingSymlinksInPath()) }
         let stage = if plan.joinsDV7 { "Remux dual-track Dolby Vision" }
                     else { plan.fixesRPU ? "Fix RPU remux" : "Restore MKV Dolby Vision" }
-        let files = try workspace.delegatedStage(stage, inputs: checkpointInputs, settings: settings, outputs: outputs, removing: { temporary }) { _ in
+        let files = try workspace.delegatedStage(stage, inputs: plan.inputFiles, settings: settings, outputs: outputs, removing: { temporary }) { _ in
             for stamp in Set((request.asset.tracks + request.chosen).compactMap(\.sourceStamp)) {
                 guard try FileStamp(URL(fileURLWithPath: stamp.path)) == stamp else { throw DoviRemuxerError(localized("Input files changed since the job was added. Reload them and add a new job.")) }
             }
@@ -40,32 +39,33 @@ struct RemuxRPUJob {
             }
             let rawRate = try plan.fixesRPU && video.source.pathExtension.lowercased() == "hevc" ? plan.rawFrameRate(video) : nil
             let correction = try plan.fixesRPU ? fixRPU(video, plan: plan, rawRate: rawRate, service: service, workspace: workspace) : nil
-            let needsInjection = correction.map { correction in
-                correction.original != correction.fixed.rpu || request.options.sampleSeconds == nil
-                    && !service.isFullExtraction(correction.fixed.file, from: video.source)
-            } ?? false
-            let inferMKVCompatibility = plan.format == .mkv && video.canRestoreMKVDVRecord && video.dolbyVisionHDR != nil
-            if let correction, video.dvProfile == nil, needsInjection || inferMKVCompatibility {
+            let needsInjection = correction.map { $0.original != $0.fixed.rpu } ?? false
+            if let correction, video.dvProfile == nil {
                 video.dvProfile = try service.summary(correction.original, runner: runner, log: log).profile
+                video.dvUncertain = false
             }
-            if video.dvProfile == 8, video.dvBLCompatibilityID == nil, plan.format == .mp4 || inferMKVCompatibility {
+            let repairsMKVDVRecord = plan.format == .mkv && video.dvProfile != nil && video.canRestoreMKVDVRecord
+            if video.dvProfile == 8, video.dvBLCompatibilityID == nil, plan.format == .mp4 || repairsMKVDVRecord {
                 video.dvBLCompatibilityID = video.dolbyVisionHDR?.rawValue
             }
             var child = request
             child.options.rpu.enabled = false
+            // Auto is already resolved. Confirming the profile must not change the output or timeline.
+            child.options.format = plan.format
             var childInputs: [FileStamp] = []
-            if needsInjection || plan.rebuildsMKVVideo || (inferMKVCompatibility && video.dvProfile == 8) {
+            if needsInjection || plan.joinsDV7 || repairsMKVDVRecord {
                 let timeline = try VideoTimeline.read(video: video, remainingTracks: request.chosen, output: plan.format,
                                                       sample: request.options.sampleSeconds != nil, tools: tools, runner: runner, log: log)
                 let metadata = try RemuxVideoMetadata.read(video, tools: tools, runner: runner, log: log)
                 let prepared: PreparedVideo
                 if let correction, needsInjection {
-                    if correction.original != correction.fixed.rpu {
-                        workspace.emit("Fix RPU", .stage, localized("RPU changed; preparing video with the same DV profile and enhancement layer."))
-                    }
+                    workspace.emit("Fix RPU", .stage, localized("RPU changed; preparing video with the same DV profile and enhancement layer."))
                     prepared = try prepareVideo(video, rpu: correction.original, fixed: correction.fixed.rpu, plan: plan, rawRate: rawRate,
                                                 timeline: timeline, metadata: metadata, service: service, workspace: workspace)
                 } else {
+                    if correction != nil {
+                        workspace.emit("Fix RPU", .stage, localized("RPU already matches the rules; preparing video to restore the Matroska Dolby Vision record."))
+                    }
                     let store = try WorkingFileStore(source: video.source, output: plan.output.deletingLastPathComponent(),
                                                      temp: request.options.tempDirectory, options: request.options.workingFiles)
                     let filter = try RemuxVideoMetadata.hdrFilter(for: video, tools: tools, runner: runner, log: log)
@@ -76,8 +76,6 @@ struct RemuxRPUJob {
                     prepared = PreparedVideo(video: files[0], timestamps: files[1], offset: 0, temporary: [raw, timing])
                 }
                 let replacementURL = URL(fileURLWithPath: prepared.video.path)
-                // Auto is already resolved. The recovered DV profile must not change the mux or its timeline.
-                child.options.format = plan.format
                 child.options.videoTimestamps = prepared.timestamps.map { URL(fileURLWithPath: $0.path) }
                 child.options.replacementVideoOffset = prepared.offset
                 if timeline.sourceOffset != 0 { child.options.replacementSourceOffset = timeline.sourceOffset }
@@ -102,14 +100,18 @@ struct RemuxRPUJob {
                 replacement.sourceStamp = prepared.video
                 child.tracks = request.tracks.map { $0.id == video.id ? replacement : $0 }
                 temporary = prepared.temporary
-            } else { workspace.emit("Fix RPU", .reused, localized("RPU already matches the rules; skipping video extraction and injection.")) }
+            } else {
+                child.tracks = request.tracks.map { $0.id == video.id ? video : $0 }
+                workspace.emit("Fix RPU", .reused, localized("RPU already matches the rules; skipping video extraction and injection."))
+            }
             let result = try RemuxJob(tools: tools, runner: runner, service: service).run(child, recovery: recovery.requiring(childInputs), log: log)
             try workspace.requireInputs(result.files)
             var files = result.files.filter { !inputs.contains(URL(fileURLWithPath: $0.path)) }
             if let output = plan.rpuOutput, let correction {
                 // Stream-copy sample boundaries depend on keyframes and B-frame order. Only the small
                 // sample is reread so its sidecar matches the actual result; full films reuse prepared RPU.
-                let savedRPU = try request.options.sampleSeconds == nil ? correction.fixed.file : service.extractedFile(plan.output, persistIntermediate: false, runner: runner, log: log)
+                let savedRPU = try request.options.sampleSeconds == nil ? correction.fixed.file
+                    : service.extractedFile(plan.output, persistIntermediate: false, embeddedOnly: true, runner: runner, log: log)
                 files += try workspace.withInputs([savedRPU]) {
                     try workspace.stage("Save fixed RPU", inputs: [URL(fileURLWithPath: savedRPU.path)], outputs: [output]) { files in
                         try FileManager.default.copyItem(at: URL(fileURLWithPath: savedRPU.path), to: files[0])
@@ -163,14 +165,15 @@ struct RemuxRPUJob {
             rpuFile = try readSample(seconds, videoRate: rawRate,
                                      missingRPU: localized("No RPU found within the sample. Increase the sample duration or turn off Fix RPU."))
         } else if video.dvUncertain,
-                  let existing = try service.existingOriginalFile(video.source, outputDirectory: output, expectedProfile: video.dvProfile, runner: runner, log: log) {
+                  let existing = try service.existingOriginalFile(video.source, embeddedOnly: true, runner: runner, log: log) {
             rpuFile = existing
         } else {
             if video.dvUncertain {
                 _ = try readSample(Double(Inspector.dvProfileSampleSeconds),
                                    missingRPU: localized("No RPU found in the initial sample. Extract full RPU first or turn off Fix RPU."))
             }
-            rpuFile = try service.extractedFile(video.source, outputDirectory: output, expectedProfile: video.dvProfile, runner: runner, log: log)
+            rpuFile = try service.extractedFile(video.source, outputDirectory: output, expectedProfile: video.dvProfile,
+                                                embeddedOnly: true, runner: runner, log: log)
         }
         let rpu = URL(fileURLWithPath: rpuFile.path)
         try workspace.requireInputs([rpuFile])

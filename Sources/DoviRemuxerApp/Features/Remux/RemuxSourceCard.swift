@@ -18,8 +18,6 @@ struct RemuxSourceCard: View {
     @State private var outputFilesExpanded = false
     @State private var headerHovered = false
     @Environment(\.isEnabled) private var isEnabled
-    private var request: RemuxRequest? { try? source.request(rules: rules) }
-    private var tracks: [Track] { request?.tracks ?? [] }
     private var previewError: Error? { if case .failure(let error) = preview { error } else { nil } }
     private func reviews(for request: RemuxRequest?) -> [(name: String, detail: String)] {
         guard let request, source.status == .ready else { return [] }
@@ -48,7 +46,7 @@ struct RemuxSourceCard: View {
     }
 
     var body: some View {
-        let request = self.request
+        let request = try? source.request(rules: rules)
         let reviews = self.reviews(for: request)
         let status = self.status(reviews: reviews)
         return VStack(alignment: .leading, spacing: 10) {
@@ -116,7 +114,7 @@ struct RemuxSourceCard: View {
             }
             if source.expanded {
                 Divider()
-                if source.status != .failed, source.asset != nil { editor.disabled(source.status == .reading) }
+                if let request { editor(request).disabled(source.status == .reading) }
                 else {
                     HStack {
                         Text(source.status == .reading ? localized("Analyzing…") : localized("Read metadata to edit tracks and output settings."))
@@ -132,35 +130,37 @@ struct RemuxSourceCard: View {
             .contentShape(Rectangle())
             .dropDestination(for: URL.self) { urls, _ in drop(urls) }
     }
-    private var editor: some View {
+    private func editor(_ request: RemuxRequest) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            trackGroup(.video, title: localized("Video"), icon: "video")
-            trackGroup(.audio, title: localized("Audio"), icon: "waveform")
-            trackGroup(.subtitles, title: localized("Subtitles"), icon: "captions.bubble")
+            trackGroup(.video, title: localized("Video"), icon: "video", request: request)
+            trackGroup(.audio, title: localized("Audio"), icon: "waveform", request: request)
+            trackGroup(.subtitles, title: localized("Subtitles"), icon: "captions.bubble", request: request)
             if let asset = source.asset, asset.chapterCount > 0 {
                 HStack(alignment: .center) {
-                    Toggle(localized("Keep chapters (\(asset.chapterCount))"), isOn: Binding(get: { request?.options.keepChapters ?? true }, set: {
+                    Toggle(localized("Keep chapters (\(asset.chapterCount))"), isOn: Binding(get: {
+                        source.customRules.contains(.chapters) ? source.keepChapters : rules.keepChapters
+                    }, set: {
                         source.keepChapters = $0; source.customRules.insert(.chapters)
                     }))
                     RemuxRuleResetButton(source: $source, rule: .chapters)
                     Spacer(minLength: 0)
                 }
             }
-            if let attachments = request?.asset.attachments, !attachments.isEmpty {
+            if !request.asset.attachments.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text(localized("Attachments")).font(.headline)
                         RemuxRuleResetButton(source: $source, rule: .attachments)
                         Spacer()
                     }
-                    ForEach(attachments) { attachment in
+                    ForEach(request.asset.attachments) { attachment in
                         Toggle(attachment.name, isOn: Binding(get: {
-                            request?.asset.attachments.first(where: { $0.id == attachment.id })?.selected ?? attachment.selected
+                            source.customRules.contains(.attachments) ? source.attachmentIDs.contains(attachment.id) : rules.keepAttachments
                         }, set: { source.selectAttachment(attachment.id, selected: $0, rules: rules) }))
                     }
                 }
             }
-            if let video = request?.chosen.first(where: { $0.kind == .video }),
+            if let video = request.chosen.first(where: { $0.kind == .video }),
                video.codec == "hevc", video.dualTrackDV7 == nil, video.dvProfile != nil || video.dvUncertain {
                 Divider()
                 RemuxSourceRPUView(source: $source, rules: rules, detect: detectL5, chooseJSON: chooseL5, saveExample: saveL5Example, inspect: inspectL5)
@@ -170,12 +170,15 @@ struct RemuxSourceCard: View {
                 Text(localized("Output")).font(.headline)
                 RemuxRuleResetButton(source: $source, rule: .container)
                 Spacer()
-                Picker(localized("Container"), selection: Binding(get: { request?.options.format ?? .auto }, set: {
+                Picker(localized("Container"), selection: Binding<OutputFormat>(get: {
+                    if source.asset?.dualTrackDV7 != nil { return .mkv }
+                    return source.customRules.contains(.container) ? source.format : rules.format
+                }, set: {
                     source.format = $0; source.customRules.insert(.container)
                 })) {
                     Text(localized("Auto")).tag(OutputFormat.auto)
                     Text(localized("MKV")).tag(OutputFormat.mkv)
-                    Text(localized("MP4")).tag(OutputFormat.mp4).disabled(!(request?.mp4Problems.isEmpty ?? true))
+                    Text(localized("MP4")).tag(OutputFormat.mp4).disabled(!request.mp4Problems.isEmpty)
                 }.pickerStyle(.segmented).labelsHidden().fixedSize()
                     .disabled(source.asset?.dualTrackDV7 != nil)
                 InfoTip(text: localized("Auto chooses MP4 for DV 5/8 without lossless audio, bitmap subtitles or attachments. Other cases use MKV."))
@@ -203,18 +206,18 @@ struct RemuxSourceCard: View {
         }
     }
 
-    private func trackGroup(_ kind: TrackKind, title: String, icon: String) -> some View {
-        let group = tracks.filter { $0.kind == kind }
+    private func trackGroup(_ kind: TrackKind, title: String, icon: String, request: RemuxRequest) -> some View {
+        let group = request.tracks.filter { $0.kind == kind }
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: icon).font(.headline)
                 Text(title).inlineFont(.headline, weight: .semibold)
                 if kind != .video { RemuxRuleResetButton(source: $source, rule: kind == .audio ? .audio : .subtitles) }
-                if kind == .video, request?.hasDVWarning == true {
+                if kind == .video, request.hasDVWarning {
                     SourceBadge(localized("DV unverified"), color: .orange)
                         .fastHelp(localized("Dolby Vision is signalled, but the profile is unknown. Existing RPU or a 2 s sample will be checked before MP4."))
                 }
-                if kind == .audio, request?.hasAudioOrderWarning == true {
+                if kind == .audio, request.hasAudioOrderWarning {
                     SourceBadge(localized("Audio order"), color: .orange).fastHelp(localized("Lossy audio precedes lossless audio."))
                 }
                 Spacer()
@@ -235,9 +238,14 @@ struct RemuxSourceCard: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
     private func trackRow(_ track: Track, group: [Track]) -> some View {
-        // SwiftUI can still read a disappearing row after the input has changed.
         let binding = Binding(
-            get: { tracks.first(where: { $0.id == track.id }) ?? track },
+            get: {
+                guard var current = source.tracks.first(where: { $0.index == track.index && $0.source == track.source }) else { return track }
+                if track.kind != .video, !source.customRules.contains(track.kind == .audio ? .audio : .subtitles) {
+                    current.selected = track.selected
+                }
+                return current
+            },
             set: { source.updateTrack($0, rules: rules) })
         return VStack(alignment: .leading, spacing: 8) {
             HStack {

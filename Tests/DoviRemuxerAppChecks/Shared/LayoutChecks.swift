@@ -143,7 +143,7 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !info.busy && !info.reports.isEmpty }
         try expect(placeholderAction(window.contentView!) == nil && queue.jobs.isEmpty, "Opening Info loads the report without queuing RPU extraction")
         window.contentView = NSHostingView(rootView: SharedLogPanel(model: local, queue: queue, selection: .constant(.inspection),
-            collapsed: .constant(false), followLogs: .constant(false))
+            collapsed: .constant(false), followMode: .constant(.off))
             .frame(width: 1200, height: 260).background(Color(nsColor: .windowBackgroundColor)))
         window.setContentSize(NSSize(width: 1200, height: 260))
         window.contentView?.appearance = NSAppearance(named: .darkAqua)

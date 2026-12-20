@@ -1078,7 +1078,7 @@
 "Offset" = "Offset";
 "On" = "On";
 "One sample — add more to compare" = "One sample — add more to compare";
-"Only active fixes inspect RPU. Unchanged metadata skips video extraction and injection." = "Only active fixes inspect RPU. Unchanged metadata skips video extraction and injection.";
+"Only active fixes inspect the original RPU from the video. Unchanged metadata skips video extraction and injection." = "Only active fixes inspect the original RPU from the video. Unchanged metadata skips video extraction and injection.";
 "Only if RPU changes: extract video, inject RPU, then remux; preserve DV profile, EL and timestamps" = "Only if RPU changes: extract video, inject RPU, then remux; preserve DV profile, EL and timestamps";
 "Only if RPU is unchanged" = "Only if RPU is unchanged";
 "Only straight video cuts without transitions are supported in EDL." = "Only straight video cuts without transitions are supported in EDL.";
@@ -1138,6 +1138,7 @@
 "PNG: no video duration. Enter timestamps manually." = "PNG: no video duration. Enter timestamps manually.";
 "PNG: no video." = "PNG: no video.";
 "Path to %@" = "Path to %@";
+"Pause Follow when scrolling up" = "Pause Follow when scrolling up";
 "Peak additional space on this volume: " = "Peak additional space on this volume: ";
 "Pending" = "Pending";
 "Percentage of the nominal signal range above black, before tone mapping for HDR source luminance, or RGB 0–255 otherwise. Not a percentage of nits. Lower levels and shorter runs protect fainter or smaller details. Defaults: 16 pixels, 5%." = "Percentage of the nominal signal range above black, before tone mapping for HDR source luminance, or RGB 0–255 otherwise. Not a percentage of nits. Lower levels and shorter runs protect fainter or smaller details. Defaults: 16 pixels, 5%.";
@@ -1211,6 +1212,7 @@
 "RPU Source" = "RPU Source";
 "RPU Source leaves L6 unchanged. Auto tries Base L6, Donor L6, Base HDR metadata, then Donor HDR metadata; missing values use L1 as a fallback. Variable L6 uses the highest MaxCLL and MaxFALL independently. Modified L6 is constant." = "RPU Source leaves L6 unchanged. Auto tries Base L6, Donor L6, Base HDR metadata, then Donor HDR metadata; missing values use L1 as a fallback. Variable L6 uses the highest MaxCLL and MaxFALL independently. Modified L6 is constant.";
 "RPU already matches the rules; skipping video extraction and injection." = "RPU already matches the rules; skipping video extraction and injection.";
+"RPU already matches the rules; preparing video to restore the Matroska Dolby Vision record." = "RPU already matches the rules; preparing video to restore the Matroska Dolby Vision record.";
 "RPU available" = "RPU available";
 "RPU changed during analysis." = "RPU changed during analysis.";
 "RPU changed during checks. Run Check again." = "RPU changed during checks. Run Check again.";
@@ -1339,6 +1341,8 @@
 "Restore this rule for every source, including unchecked sources. Other edits are preserved." = "Restore this rule for every source, including unchecked sources. Other edits are preserved.";
 "Results describe the sample from the start of the video. Mixed samples within the CM 4.0 threshold show CM 2.9. While watching, changed files retry failed or incomplete samples." = "Results describe the sample from the start of the video. Mixed samples within the CM 4.0 threshold show CM 2.9. While watching, changed files retry failed or incomplete samples.";
 "Resume" = "Resume";
+"Resume Follow at the bottom" = "Resume Follow at the bottom";
+"Resumes following after a scroll pause. Follow stays off when you turn it off with the button." = "Resumes following after a scroll pause. Follow stays off when you turn it off with the button.";
 "Resuming from the saved partial file." = "Resuming from the saved partial file.";
 "Retry" = "Retry";
 "Retry analysis for %@" = "Retry analysis for %@";

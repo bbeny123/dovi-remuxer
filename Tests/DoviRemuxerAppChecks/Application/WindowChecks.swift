@@ -1,7 +1,12 @@
 import AppKit
+import Observation
 import SwiftUI
 import DoviRemuxerCore
 @testable import DoviRemuxerApp
+
+@MainActor @Observable private final class LogFollowCheckState {
+    var mode = LogFollowMode.following
+}
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkComparisonColumn() async throws {
@@ -61,6 +66,156 @@ extension DoviRemuxerAppChecks {
         let restored = splitter()?.arrangedSubviews.last?.frame.height ?? 0
         try expect(abs(restored - height) < 2, "Settings preserves session log height: expected \(height), got \(restored)")
         print("PASS: native log height survives Settings navigation without foreground interaction")
+    }
+
+    @MainActor static func checkLogFollow() async throws {
+        let model = RemuxModel(), state = LogFollowCheckState()
+        let host = NSHostingView(rootView: SharedLogPanel(model: model, queue: JobQueue(), selection: .constant(.inspection),
+            collapsed: .constant(false), followMode: Binding(get: { state.mode }, set: { state.mode = $0 })))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 250), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host; window.orderBack(nil)
+        defer { window.close() }
+        func entry(_ index: Int) -> LogEvent {
+            LogEvent(job: "Test", stage: "Log Follow", level: .tool, message: "Line \(index)")
+        }
+        model.logs = (1...80).map(entry)
+        let scroll = try await logScrollView(in: host)
+        func atBottom() -> Bool {
+            guard let document = scroll.documentView else { return false }
+            return scroll.documentVisibleRect.maxY >= document.bounds.maxY - 2
+        }
+        func wheel(_ distance: Int32, unit: CGScrollEventUnit = .pixel) throws { try scrollLog(scroll, by: distance, unit: unit) }
+        func documentHeight() -> CGFloat { scroll.documentView?.bounds.height ?? 0 }
+        try await waitUntil { documentHeight() > scroll.contentSize.height && atBottom() }
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.documentVisibleRect.minY - 180))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await waitUntil { !atBottom() }
+        try await Task.sleep(for: .milliseconds(100))
+        try expect(state.mode == .following, "A programmatic position change does not pause Follow")
+        let initialHeight = documentHeight()
+        let progress = (1...12).map { "Progress \($0)" }.joined(separator: "\n")
+        model.append(LogEvent(job: "Test", stage: "Log Follow", level: .tool, message: progress))
+        try await waitUntil { documentHeight() > initialHeight + 50 && atBottom() && state.mode == .following }
+        try wheel(18, unit: .line)
+        try await waitUntil { !atBottom() && state.mode == .pausedByScroll }
+        let pausedOffset = scroll.documentVisibleRect.minY
+        model.append(entry(82))
+        try await Task.sleep(for: .milliseconds(100))
+        try expect(abs(scroll.documentVisibleRect.minY - pausedOffset) < 2, "New entries leave the paused viewport in place")
+        try wheel(-1000)
+        try await waitUntil { atBottom() && state.mode == .following }
+
+        state.mode = .off
+        try wheel(180)
+        try await waitUntil { !atBottom() }
+        try wheel(-1000)
+        try await waitUntil { atBottom() }
+        try expect(state.mode == .off, "Returning to the end preserves manual Follow off")
+        try wheel(180)
+        try await waitUntil { !atBottom() }
+        state.mode = .following
+        try await waitUntil { atBottom() }
+
+        model.configuration.resumeLogFollowAtBottom = false
+        try wheel(180)
+        try await waitUntil { !atBottom() && state.mode == .pausedByScroll }
+        try wheel(-1000)
+        try await waitUntil { atBottom() }
+        try expect(state.mode == .pausedByScroll, "Resume preference disables automatic reactivation")
+        try wheel(180)
+        try await waitUntil { !atBottom() }
+        model.configuration.pauseLogFollowOnScroll = false
+        state.mode = .following
+        try await waitUntil { atBottom() }
+        try wheel(180)
+        try await waitUntil { !atBottom() }
+        try expect(state.mode == .following, "Pause preference disables automatic pausing")
+
+        model.configuration.pauseLogFollowOnScroll = true
+        model.configuration.resumeLogFollowAtBottom = true
+        let limit = RemuxModel.logLimit
+        model.logs = (1...limit).map(entry)
+        try await waitUntil { documentHeight() > 10_000 && atBottom() }
+        try wheel(240)
+        try await waitUntil { !atBottom() && state.mode == .pausedByScroll }
+        let heightBeforeTrim = documentHeight()
+        let gapBeforeTrim = heightBeforeTrim - scroll.documentVisibleRect.maxY
+        model.append(entry(limit + 1))
+        try await waitUntil {
+            let gap = documentHeight() - scroll.documentVisibleRect.maxY
+            return documentHeight() < heightBeforeTrim - 10_000 && gap > 20
+                && gap <= gapBeforeTrim + scroll.contentSize.height && state.mode == .pausedByScroll
+        }
+        try wheel(-10_000)
+        try await waitUntil { atBottom() && state.mode == .following }
+        print("PASS: log Follow pauses and resumes on scroll, preserves manual off and keeps the reading position through trimming")
+    }
+
+    @MainActor static func checkFollowWhenJobFinishes(_ root: URL, hidesTail: Bool = false) async throws {
+        let folder = root.appendingPathComponent(hidesTail ? "log-finish-hidden-tail" : "log-finish")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let input = folder.appendingPathComponent("log-input.txt"), finish = folder.appendingPathComponent("finish-log-job")
+        try Data().write(to: input)
+        let queue = JobQueue(), model = RemuxModel(), state = LogFollowCheckState()
+        model.configuration.ffmpegLogOutput = .compact
+        state.mode = .off
+        let tools = try Tools(configuration: model.configuration)
+        let count = 3000
+        let task = try JobTask(kind: "Log Follow", input: input, sources: [], outputs: [],
+                               temp: folder.appendingPathComponent("log-working")) { runner, log in
+            for index in 1...count {
+                let diagnostic = hidesTail && index > count - 200
+                log(LogEvent(job: "Test", stage: "Log Follow", level: .tool,
+                             message: diagnostic ? "[debug] Line \(index)" : "Line \(index)", tool: diagnostic ? "ffmpeg" : nil))
+            }
+            while !FileManager.default.fileExists(atPath: finish.path) {
+                try runner.checkCancellation()
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+            return []
+        }
+        let job = try queue.enqueue([task], tools: tools)[0]
+        defer { queue.stopAll() }
+        let host = NSHostingView(rootView: SharedLogPanel(model: model, queue: queue, selection: .constant(.job(job.id)),
+            collapsed: .constant(false), followMode: Binding(get: { state.mode }, set: { state.mode = $0 })))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 250), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host; window.orderBack(nil)
+        defer { window.close() }
+        let scroll = try await logScrollView(in: host)
+        func documentHeight() -> CGFloat { scroll.documentView?.bounds.height ?? 0 }
+        func offset() -> CGFloat { scroll.documentVisibleRect.minY }
+        func position() -> CGFloat { offset() / documentHeight() }
+        try await waitUntil { job.events.count == count + 1 && documentHeight() > 25_000 }
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: documentHeight() / 2))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await waitUntil { offset() > 8_000 && documentHeight() - scroll.documentVisibleRect.maxY > 8_000 }
+        try await Task.sleep(for: .milliseconds(150))
+        let positionBeforeFinish = position()
+
+        try Data().write(to: finish)
+        try await waitUntil { job.status == .done && job.events.count == 200 }
+        try await Task.sleep(for: .milliseconds(250))
+        try await waitUntil { documentHeight() > 25_000 }
+        // LazyVStack can estimate different heights for the same entries after loading the archive.
+        try expect(abs(position() - positionBeforeFinish) < 0.2 && state.mode == .off,
+                   "Loading the archived log preserves the reading position: expected near \(positionBeforeFinish), got \(position())")
+        print("PASS: the archived log keeps the reading position when a job finishes\(hidesTail ? " with its tail hidden" : "")")
+    }
+
+    @MainActor private static func logScrollView(in host: NSView) async throws -> NSScrollView {
+        func find(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            return view.subviews.lazy.compactMap { find(in: $0) }.first
+        }
+        try await waitUntil { find(in: host)?.documentView != nil }
+        guard let scroll = find(in: host) else { throw DoviRemuxerError("Missing log scroll view") }
+        return scroll
+    }
+
+    @MainActor private static func scrollLog(_ scroll: NSScrollView, by distance: Int32, unit: CGScrollEventUnit) throws {
+        guard let event = CGEvent(scrollWheelEvent2Source: nil, units: unit, wheelCount: 1, wheel1: distance, wheel2: 0, wheel3: 0)
+                .flatMap(NSEvent.init(cgEvent:)) else { throw DoviRemuxerError("Cannot create scroll wheel event") }
+        scroll.scrollWheel(with: event)
     }
 
     @MainActor private static func checkSharedRulesColumn() async throws {

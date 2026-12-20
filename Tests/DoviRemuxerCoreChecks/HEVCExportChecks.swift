@@ -152,9 +152,11 @@ func checkHEVCExports(_ root: URL, source: URL, asset: MediaAsset, full: URL, re
     for layers: Set<HEVCLayer> in [[.combined, .base], [.base], []] {
         options.kinds = layers.isEmpty ? [.rpu] : [.hevc, .rpu]; options.layers = layers
         options.outputDirectory = base.appendingPathComponent("dv8-output-\(layers.count)")
+        options.tempDirectory = base.appendingPathComponent("dv8-work-\(layers.count)")
         let dv8Plan = try ExportPlan(input: dv8, asset: dv8Asset, options: options)
+        let caseService = RPUService(tools: tools, temp: options.tempDirectory, configuration: config)
         let events = Mutex<[LogEvent]>([])
-        let files = try dv8Plan.task(tools: tools, service: service).run(runner) { event in events.withLock { $0.append(event) } }
+        let files = try dv8Plan.task(tools: tools, service: caseService).run(runner) { event in events.withLock { $0.append(event) } }
         for item in dv8Plan.items {
             try expect(try FileChecksum.sha256(item.output) == FileChecksum.sha256(item.kind == .rpu ? dv8RPU : dv8), "single-layer DV export preserves video and RPU bytes")
         }
@@ -201,7 +203,6 @@ private func checkDV8MatroskaRPU(_ root: URL, video: URL, reference: URL, tools:
 
     var config = Configuration()
     config.tempDirectory = root.appendingPathComponent("dv8-matroska-temp").path
-    let service = RPUService(tools: tools, temp: config.tempURL, configuration: config)
     let inspector = Inspector(tools: tools, temp: config.tempURL)
     let cases: [(name: String, input: URL, hevc: Bool, sample: Double?, usesFFmpeg: Bool)] = [
         ("standalone", mkv, false, nil, !nativeSupported),
@@ -215,8 +216,10 @@ private func checkDV8MatroskaRPU(_ root: URL, video: URL, reference: URL, tools:
         var options = ExportOptions(configuration: config)
         options.kinds = hevc ? [.hevc, .rpu] : [.rpu]
         options.layers = [.combined]; options.sampleSeconds = sample
+        options.tempDirectory = config.tempURL.appendingPathComponent(name)
         options.outputDirectory = root.appendingPathComponent("dv8-matroska-" + name)
         let plan = try ExportPlan(input: input, asset: asset, options: options)
+        let service = RPUService(tools: tools, temp: options.tempDirectory, configuration: config)
         let events = Mutex<[String]>([])
         let files = try plan.task(tools: tools, service: service).run(runner) { event in
             if event.level == .command, event.source == input, event.message.contains("extract-rpu") {
@@ -237,6 +240,90 @@ private func checkDV8MatroskaRPU(_ root: URL, video: URL, reference: URL, tools:
             try expect(try Data(contentsOf: rpu) == Data(contentsOf: reference), "DV8 Matroska \(name) preserves the full RPU bytes")
         }
     }
+
+    var options = ExportOptions(configuration: config)
+    options.createSubfolder = false
+    options.tempDirectory = config.tempURL.appendingPathComponent("moved")
+    options.outputDirectory = root.appendingPathComponent("dv8-relocated-export")
+    options.kinds = [.hevc]; options.layers = [.combined]
+    let asset = try inspector.inspect(mkv, runner: runner)
+    let service = RPUService(tools: tools, temp: options.tempDirectory, configuration: config)
+    let full = try ExportPlan(input: mkv, asset: asset, options: options).task(tools: tools, service: service).run(runner) { _ in }[0]
+    let besideSource = mkv.deletingLastPathComponent()
+    let movedFull = besideSource.appendingPathComponent(full.lastPathComponent)
+    try FileManager.default.moveItem(at: full, to: movedFull)
+
+    options.kinds = [.rpu]
+    let reads = Mutex<[String]>([])
+    let original = try ExportPlan(input: mkv, asset: asset, options: options).task(tools: tools, service: service).run(runner) { event in
+        if event.level == .command, event.message.contains("extract-rpu") { reads.withLock { $0.append(event.message) } }
+    }[0]
+    try expect(try Data(contentsOf: original) == Data(contentsOf: reference)
+               && reads.withLock { $0.count == 1 && $0[0].contains(movedFull.path) },
+               "Export reads the Original RPU from the verified Full HEVC beside the source")
+    let movedRPU = besideSource.appendingPathComponent(original.lastPathComponent)
+    try FileManager.default.moveItem(at: original, to: movedRPU)
+    let stamps = try [movedFull, movedRPU].map(FileStamp.init)
+
+    let originalDirectory = options.outputDirectory
+    options.outputDirectory = root.appendingPathComponent("dv8-relocated-bl")
+    options.kinds = [.hevc]; options.layers = [.base]
+    let layerCommands = Mutex<[LogEvent]>([])
+    let bl = try ExportPlan(input: mkv, asset: asset, options: options).task(tools: tools, service: service).run(runner) { event in
+        if event.level == .command { layerCommands.withLock { $0.append(event) } }
+    }[0]
+    try expect(try FileChecksum.sha256(bl) == FileChecksum.sha256(movedFull)
+               && layerCommands.withLock { $0.isEmpty }, "BL in a different folder comes from the moved single-layer Full")
+
+    options.kinds = [.hevc, .rpu]
+    options.layers = [.combined]
+    options.outputDirectory = originalDirectory
+    let reexport = try ExportPlan(input: mkv, asset: asset, options: options).task(tools: tools, service: service).run(runner) { _ in }
+    try expect(Set(reexport) == Set([full, original]), "Both outputs can be re-exported to their original directory")
+
+    options.outputDirectory = besideSource
+    let beside = try ExportPlan(input: mkv, asset: asset, options: options)
+    try expect(beside.reusableOutputs(in: Set(beside.outputs), configuration: config) == Set(beside.outputs),
+               "Export preflight still accepts both verified moved outputs after re-exporting to the original directory")
+    let coldTools = try Tools(configuration: config)
+    let coldService = RPUService(tools: coldTools, temp: options.tempDirectory, configuration: config)
+    let commands = Mutex(0)
+    let outputs = try beside.task(tools: coldTools, service: coldService).run(runner) { event in
+        if event.level == .command { commands.withLock { $0 += 1 } }
+    }
+    try expect(try Set(outputs) == Set(beside.outputs) && [movedFull, movedRPU].map(FileStamp.init) == stamps && commands.withLock { $0 == 0 },
+               "Export reuses both moved outputs at their new location without opening the video")
+    try checkMovedExtraction(uppercase, in: root, tools: tools, runner: runner)
+}
+
+private func checkMovedExtraction(_ source: URL, in root: URL, tools: Tools, runner: ToolRunner) throws {
+    var config = Configuration()
+    config.createSubfolder = false
+    config.rpuLocation = .output
+    config.tempDirectory = root.appendingPathComponent("dv8-moved-extraction-temp").path
+    let service = RPUService(tools: tools, temp: config.tempURL, configuration: config)
+    let asset = try Inspector(tools: tools, temp: config.tempURL).inspect(source, runner: runner)
+    var options = ExportOptions(configuration: config)
+    let originalDirectory = root.appendingPathComponent("dv8-moved-extraction-output")
+    try FileManager.default.createDirectory(at: originalDirectory, withIntermediateDirectories: true)
+    let original = try service.extract(source, outputDirectory: originalDirectory, runner: runner)
+    let besideSource = source.deletingLastPathComponent()
+    let moved = besideSource.appendingPathComponent(original.lastPathComponent)
+    try FileManager.default.moveItem(at: original, to: moved)
+    let movedStamp = try FileStamp(moved)
+
+    options.kinds = [.rpu]; options.outputDirectory = originalDirectory
+    let republished = try ExportPlan(input: source, asset: asset, options: options).task(tools: tools, service: service).run(runner) { _ in }
+    try expect(try republished.map { try FileStamp($0).path } == [original.resolvingSymlinksInPath().path]
+               && FileStamp(original).identity != movedStamp.identity,
+               "Export creates a separate RPU under the path originally used by extraction")
+
+    options.outputDirectory = besideSource
+    let beside = try ExportPlan(input: source, asset: asset, options: options)
+    try expect(beside.reusableOutputs(in: [moved], configuration: config) == [moved],
+               "A new file at the previous path does not hide a verified moved extraction")
+    let reused = try beside.task(tools: tools, service: service).run(runner) { _ in }
+    try expect(try reused.map(FileStamp.init) == [movedStamp], "Export beside source preserves the moved extraction")
 }
 
 private func checkFFmpegRequirement(_ root: URL, tools: Tools) throws {
@@ -409,8 +496,8 @@ private func checkExportWithoutRPU(_ root: URL, source: URL, tools: Tools, runne
     let full = plan.items.first { $0.kind == .hevc }!.output
     let blCommands = events.withLock { $0.filter { $0.level == .command } }
     try expect(try baseLayers.count == 1 && FileChecksum.sha256(baseLayers[0]) == FileChecksum.sha256(full)
-               && blCommands.count == 1 && !blCommands[0].message.contains("filter_units=pass_types=63"),
-               "An EL-free HDR10 source exports identical BL bytes without another layer scan")
+               && blCommands.isEmpty,
+               "An EL-free HDR10 source exports identical BL bytes from the published Full without reopening the container")
 }
 
 private func checkDualTrackSamples(_ root: URL, bl: URL, el: URL, referenceRPU: URL, tools: Tools, runner: ToolRunner) throws {
@@ -553,7 +640,12 @@ private func checkDualTrackReusedLayers(_ root: URL, asset: MediaAsset, referenc
     options.outputDirectory = root.appendingPathComponent("dual-track-layer-output")
     options.kinds = [.hevc]; options.layers = [.base, .enhancement]
     let split = try ExportPlan(input: input, asset: asset, options: options)
-    _ = try split.task(tools: tools, service: layerService).run(runner) { _ in }
+    let layers = try split.task(tools: tools, service: layerService).run(runner) { _ in }
+    let el = layers.first { $0.lastPathComponent.hasSuffix(".EL.hevc") }!
+    let movedEL = input.deletingLastPathComponent().appendingPathComponent(el.lastPathComponent)
+    try FileManager.default.moveItem(at: el, to: movedEL)
+    defer { try? FileManager.default.removeItem(at: movedEL) }
+    options.outputDirectory = root.appendingPathComponent("dual-track-join-output")
     options.kinds = [.hevc, .rpu]; options.layers = [.combined]
     let join = try ExportPlan(input: input, asset: asset, options: options)
     let full = join.items.first { $0.layer == .combined }!.output
@@ -567,7 +659,7 @@ private func checkDualTrackReusedLayers(_ root: URL, asset: MediaAsset, referenc
     try expect(try Set(joined) == Set(join.outputs) && FileChecksum.sha256(joinedRPU) == FileChecksum.sha256(referenceRPU)
                && layerService.videoFrameCount(input, runner: runner) == layerService.summary(joinedRPU, runner: runner).frames
                && commands.withLock { !$0.contains { $0.tool == "ffmpeg" } },
-               "Full and RPU reuse verified BL and EL without reopening the transport stream")
+               "Full and RPU reuse verified BL in another directory and EL beside the source without reopening the transport stream")
 }
 
 private func dualTrackFullExport(_ root: URL, asset: MediaAsset, tools: Tools) throws -> JobTask {
@@ -610,7 +702,7 @@ private func checkFullP7LayersAndRPU(_ root: URL, full: URL, bl: URL, el: URL, r
     let input = root.appendingPathComponent("joint-p7-base.mkv")
     _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", input.path, full.path], allowedExitCodes: [0, 1]),
         job: "HEVC fixture", stage: "P7 container")
-    var config = Configuration(); config.tempDirectory = root.appendingPathComponent("joint-p7-base-temp").path
+    var config = Configuration(); config.tempDirectory = root.appendingPathComponent("joint-p7-resume-temp").path
     config.findRPUAtSource = false; config.findRPUInOutput = false
     let asset = try Inspector(tools: tools, temp: config.tempURL).inspect(input, runner: runner)
     let service = RPUService(tools: tools, temp: config.tempURL, configuration: config)
@@ -618,9 +710,6 @@ private func checkFullP7LayersAndRPU(_ root: URL, full: URL, bl: URL, el: URL, r
     options.kinds = [.hevc]; options.layers = [.combined]
     let resumeDirectory = root.appendingPathComponent("joint-p7-resume")
     options.outputDirectory = resumeDirectory
-    let fullPlan = try ExportPlan(input: input, asset: asset, options: options)
-    let retainedFull = try fullPlan.task(tools: tools, service: service).run(runner, { _ in })[0]
-    let retainedStamp = try FileStamp(retainedFull), expectedFull = try FileChecksum.sha256(retainedFull)
     let expectedRPU = try FileChecksum.sha256(referenceRPU), expectedBL = try decodedHEVCChecksum(bl, tools: tools, runner: runner)
     var standalone = options
     standalone.kinds = [.rpu]; standalone.outputDirectory = root.appendingPathComponent("full-p7-rpu")
@@ -630,6 +719,9 @@ private func checkFullP7LayersAndRPU(_ root: URL, full: URL, bl: URL, el: URL, r
                && rpuEvents.withLock { $0.contains { $0.level == .command && $0.message.contains("dovi_split=mode=el_rpu") } }
                && rpuPlan.commands(tools: tools).first?.contains("dovi_split=mode=el_rpu") == true,
                "Full DV7 RPU retains exact original bytes through the smaller EL/RPU pipe")
+    let fullPlan = try ExportPlan(input: input, asset: asset, options: options)
+    let retainedFull = try fullPlan.task(tools: tools, service: service).run(runner, { _ in })[0]
+    let retainedStamp = try FileStamp(retainedFull), expectedFull = try FileChecksum.sha256(retainedFull)
     let cases: [(name: String, layers: Set<HEVCLayer>, reuseFull: Bool)] = [
         ("base", [.base], false), ("full", [.combined, .base], false), ("el", [.enhancement], false),
         ("all", Set(HEVCLayer.allCases), false), ("resume", [.base], true)
@@ -638,18 +730,21 @@ private func checkFullP7LayersAndRPU(_ root: URL, full: URL, bl: URL, el: URL, r
     for (name, layers, reuseFull) in cases {
         options.layers = layers
         options.outputDirectory = reuseFull ? resumeDirectory : root.appendingPathComponent("joint-p7-\(name)-output")
+        options.tempDirectory = reuseFull ? config.tempURL : root.appendingPathComponent("joint-p7-\(name)-temp")
         let plan = try ExportPlan(input: input, asset: asset, options: options)
-        let task = try plan.task(tools: tools, service: service)
+        let caseService = RPUService(tools: tools, temp: options.tempDirectory, configuration: config)
+        let task = try plan.task(tools: tools, service: caseService)
         let events = Mutex<[LogEvent]>([])
         let results = try task.run(runner) { event in events.withLock { $0.append(event) } }
         let commands = events.withLock { $0.filter { $0.level == .command }.map(\.message) }
         let video = reuseFull ? retainedFull : input
         try expect(Set(results) == Set(plan.outputs) && commands.filter { $0.contains(video.path) }.count == 1
-                   && !commands.contains { $0.contains(" demux ") } && plan.commands(tools: tools).count == 1,
-                   "Full DV7 layers and RPU share one media read in execution and preview: \(name)")
+                   && (reuseFull || !commands.contains { $0.contains(" demux ") }) && plan.commands(tools: tools).count == 1,
+                   "Full DV7 layers and RPU share one media read in execution and preview: \(name), \(commands)")
         if reuseFull {
-            try expect(try FileStamp(retainedFull) == retainedStamp && !commands.contains { $0.contains(input.path) },
-                       "Adding BL and RPU reads the verified Full HEVC without touching the original container")
+            try expect(try FileStamp(retainedFull) == retainedStamp
+                       && !commands.contains { $0.contains(input.path) || $0.contains("extract-rpu") },
+                       "Adding BL and RPU reuses the Full stream and Original RPU without reopening the container")
         }
         if let output = plan.items.first(where: { $0.layer == .combined })?.output {
             try expect(try FileChecksum.sha256(output) == expectedFull, "Joint export preserves Full HEVC bytes")
@@ -675,16 +770,50 @@ private func checkFullP7LayersAndRPU(_ root: URL, full: URL, bl: URL, el: URL, r
                    "Joint layers and RPU resume without rereading the source: \(name)")
     }
 
+    options.tempDirectory = root.appendingPathComponent("moved-p7-layers-temp")
+    options.outputDirectory = root.appendingPathComponent("moved-p7-layers-out")
+    options.kinds = [.hevc]
+    options.layers = [.base, .enhancement]
+    let layerPlan = try ExportPlan(input: input, asset: asset, options: options)
+    let layerService = RPUService(tools: tools, temp: options.tempDirectory, configuration: config)
+    let layers = try layerPlan.task(tools: tools, service: layerService).run(runner) { _ in }
+    let moved = try layers.map { layer in
+        let destination = input.deletingLastPathComponent().appendingPathComponent(layer.lastPathComponent)
+        try FileManager.default.moveItem(at: layer, to: destination)
+        return destination
+    }
     standalone.outputDirectory = root.appendingPathComponent("rpu-from-existing-el")
+    standalone.tempDirectory = options.tempDirectory
     let elsewhere = try ExportPlan(input: input, asset: asset, options: standalone)
     let commands = Mutex<[String]>([])
-    let copiedRPU = try elsewhere.task(tools: tools, service: service).run(runner) { event in
+    let copiedRPU = try elsewhere.task(tools: tools, service: layerService).run(runner) { event in
         if event.level == .command { commands.withLock { $0.append(event.message) } }
     }[0]
+    let movedEL = moved.first { $0.lastPathComponent.hasSuffix(".EL.hevc") }!
     try expect(try FileChecksum.sha256(copiedRPU) == expectedRPU && commands.withLock { events in
-        events.contains { $0.contains("extract-rpu") && $0.contains(".EL.hevc") }
-            && !events.contains { $0.contains(input.path) }
-    }, "RPU export to a new directory uses the verified EL from an earlier export")
+        events.contains { $0.contains("extract-rpu") && $0.contains(movedEL.path) }
+            && !events.contains { $0.contains(tools["ffmpeg"].path) }
+    }, "RPU export to a new directory uses the verified EL moved beside the source: \(commands.withLock { $0 })")
+
+    var generation = GenerateOptions(input: input, configuration: config)
+    generation.remux.tempDirectory = options.tempDirectory
+    let plan = try GeneratePlan(source: input, asset: asset, options: generation)
+    try expect(Set(plan.exportedFELLayers()?.files.map(\.path) ?? []) == Set(moved.map(\.path)),
+               "Generate uses both verified layers after they move beside the unchanged source")
+    let stamp = try FileStamp(movedEL)
+    let replacement = movedEL.appendingPathExtension("copy")
+    try FileManager.default.copyItem(at: movedEL, to: replacement)
+    try FileManager.default.removeItem(at: movedEL)
+    try FileManager.default.moveItem(at: replacement, to: movedEL)
+    let copied = try FileStamp(movedEL)
+    try expect(copied.size == stamp.size && copied.modified == stamp.modified && copied.identity != stamp.identity,
+               "The copied EL has the same length and date and a different file identity")
+    try expect(plan.exportedFELLayers() == nil, "A substitute cannot replace a published EL")
+    options.outputDirectory = input.deletingLastPathComponent()
+    options.createSubfolder = false
+    let beside = try ExportPlan(input: input, asset: asset, options: options)
+    try expect(beside.reusableOutputs(in: Set(moved), configuration: config) == Set(moved).subtracting([movedEL]),
+               "Export preflight accepts the moved BL and rejects a replaced EL")
 }
 
 private func decodedHEVCChecksum(_ file: URL, tools: Tools, runner: ToolRunner) throws -> Data {

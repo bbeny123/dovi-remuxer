@@ -20,6 +20,7 @@ suite.add_argument("--all", action="store_true", help="Run the main journey and 
 suite.add_argument("--background-only", action="store_true", help="Run background-operation regressions without mouse/focus checks (requires --sample).")
 suite.add_argument("--models-only", action="store_true", help="Check models and programmatic views without mouse or focus checks.")
 suite.add_argument("--log-layout-only", action="store_true", help="Check native log sizing across navigation without foreground interaction.")
+suite.add_argument("--log-follow-only", action="store_true", help="Check native log scrolling and Follow settings.")
 suite.add_argument("--hover-help-only", action="store_true", help="Check that visible hover help preserves first-click actions and text-field focus.")
 suite.add_argument("--subtitles-only", action="store_true", help="Run the subtitle workshop journeys only.")
 suite.add_argument("--subtitle-viewport-only", action="store_true", help="Check native subtitle scrolling and view recreation without mouse/focus interaction.")
@@ -130,7 +131,7 @@ if len(sys.argv) == 2 and (root / "report.hold").exists():
 def run_suite(mode):
     with tempfile.TemporaryDirectory(prefix="smart-drop-check-", dir=args.temp_root) as temp:
         root = Path(temp)
-        if mode not in {"--log-layout-only", "--hover-help-only", "--subtitle-viewport-only", "--remux-rpu-only"}:
+        if mode not in {"--log-layout-only", "--log-follow-only", "--hover-help-only", "--subtitle-viewport-only", "--remux-rpu-only"}:
             prepare_media_fixtures(root)
         config = root / "config.json"
         config.write_text(json.dumps({
@@ -149,7 +150,7 @@ mode = next(("--" + name.replace("_", "-") for name, enabled in vars(args).items
 if args.all:
     failures = []
     # Other focused modes rerun checks from the main journey or these companions.
-    for mode in [None, "--background-only", "--hybrid-tracks-only", "--log-layout-only", "--export-review-only",
+    for mode in [None, "--background-only", "--hybrid-tracks-only", "--log-layout-only", "--log-follow-only", "--export-review-only",
                  "--queue-only", "--comparison-only", "--folders-only", "--settings-only", "--check-only", "--remux-rpu-only"]:
         group = mode or "main"
         print(f"Running GUI suite {group}", flush=True)

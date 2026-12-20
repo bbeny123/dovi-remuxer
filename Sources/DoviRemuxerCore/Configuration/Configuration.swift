@@ -62,6 +62,8 @@ public struct Configuration: Codable, Equatable, Sendable {
     public var subtitleInputFPS = "23.976"
     public var subtitleTargetFPS = "23.976"
     public var logCollapsed = true
+    public var pauseLogFollowOnScroll = true
+    public var resumeLogFollowAtBottom = true
     public var ffmpegLogOutput = FFmpegLogOutput.compact
     public var tools: [String: String] = [:]
     public var watcher = WatcherOptions()
@@ -98,6 +100,7 @@ public struct Configuration: Codable, Equatable, Sendable {
         case comparisonInjectPreset = "comparison_inject_preset", comparisonInjectL4 = "comparison_inject_l4"
         case comparisonInjectDefault = "comparison_inject_default", comparisonCustomInjectLevels = "comparison_custom_inject_levels"
         case wrapText = "wrap_text", onlyDifferences = "only_differences", logCollapsed = "log_collapsed"
+        case pauseLogFollowOnScroll = "pause_log_follow_on_scroll", resumeLogFollowAtBottom = "resume_log_follow_at_bottom"
         case ffmpegLogOutput = "ffmpeg_log_output"
         case diff
         case subtitleNormalization = "subtitle_normalization"
@@ -160,6 +163,8 @@ public struct Configuration: Codable, Equatable, Sendable {
             subtitleTargetFPS = fps
         }
         logCollapsed = try c.decodeIfPresent(Bool.self, forKey: .logCollapsed) ?? logCollapsed
+        pauseLogFollowOnScroll = try c.decodeIfPresent(Bool.self, forKey: .pauseLogFollowOnScroll) ?? pauseLogFollowOnScroll
+        resumeLogFollowAtBottom = try c.decodeIfPresent(Bool.self, forKey: .resumeLogFollowAtBottom) ?? resumeLogFollowAtBottom
         ffmpegLogOutput = try c.decodeIfPresent(FFmpegLogOutput.self, forKey: .ffmpegLogOutput) ?? ffmpegLogOutput
         tools = try c.decodeIfPresent([String: String].self, forKey: .tools) ?? tools
         watcher = try c.decodeIfPresent(WatcherOptions.self, forKey: .watcher) ?? watcher

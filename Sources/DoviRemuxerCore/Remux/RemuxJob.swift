@@ -11,7 +11,7 @@ public final class RemuxJob: Sendable {
 
     @discardableResult
     public func run(_ original: RemuxRequest, log: @escaping LogSink = { _ in }) throws -> RemuxPlan {
-        let recovery = try RemuxRecovery(original.plan(), configuration: service?.configuration ?? Configuration())
+        let recovery = try RemuxRecovery(original.plan())
         return try run(original, recovery: recovery, log: log).plan
     }
 

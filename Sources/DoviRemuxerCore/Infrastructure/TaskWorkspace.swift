@@ -49,33 +49,118 @@ public final class TaskWorkspace {
     deinit { flock(descriptor, LOCK_UN); close(descriptor) }
 
     /// Discover outputs from a different operation without locking or reading media payloads.
-    public static func cachedFiles(_ name: String, inputs: [URL], settings: String, folder: URL) -> [FileStamp] {
-        cachedRecords(in: folder).sorted { $0.key < $1.key }.flatMap { signature, record -> [FileStamp] in
+    public static func cachedFiles(_ name: String, inputs: [URL], settings: String, folder: URL, movedTo: URL? = nil) -> [FileStamp] {
+        let records = cachedRecords(in: folder)
+        guard !records.isEmpty, let stamps = try? inputs.map(FileStamp.init) else { return [] }
+        return records.sorted { $0.key < $1.key }.flatMap { signature, record -> [FileStamp] in
             guard record.published, !record.files.isEmpty,
-                  (try? key(name, inputs: inputs, settings: settings, outputs: record.destinations)) == signature,
-                  record.files.allSatisfy({ (try? FileStamp(URL(fileURLWithPath: $0.path))) == $0 }) else { return [] }
-            return record.files
+                  (try? key(name, stamps: stamps, settings: settings, outputs: record.destinations)) == signature else { return [] }
+            let files = record.files.compactMap { resolvedPublishedFile($0, movedTo: movedTo) }
+            return files.count == record.files.count ? files : []
         }
     }
     static func publishedFiles(in folder: URL, input: URL, matching outputs: [(name: String, settings: String, output: URL)],
-                               includingPendingPublication: Bool = false) -> [URL: FileStamp] {
+                               includingPendingPublication: Bool = false, movedTo: URL? = nil) -> [URL: FileStamp] {
         let records = cachedRecords(in: folder)
         guard !records.isEmpty, let source = try? FileStamp(input) else { return [:] }
         return Dictionary(uniqueKeysWithValues: outputs.compactMap { checkpoint in
-            guard let key = try? key(checkpoint.name, stamps: [source], settings: checkpoint.settings, outputs: [checkpoint.output]),
-                  let stamp = publishedFile(records[key], at: checkpoint.output, includingPendingPublication: includingPendingPublication) else { return nil }
+            guard let key = try? key(checkpoint.name, stamps: [source], settings: checkpoint.settings, outputs: [checkpoint.output]) else { return nil }
+            let exact = publishedFile(records[key], at: checkpoint.output, includingPendingPublication: includingPendingPublication)
+            let stamp = exact ?? movedTo.flatMap {
+                try? publishedFile(in: records, name: checkpoint.name, stamps: [source], settings: checkpoint.settings,
+                                   filename: checkpoint.output.lastPathComponent, movedTo: $0)
+            }
+            guard let stamp else { return nil }
             return (checkpoint.output, stamp)
         })
     }
+
+    typealias ExportCheckpoint = (name: String, settings: String, output: URL, embeddedRPU: Bool)
+
+    static func relocatedExports(in folder: URL, input: URL, matching outputs: [ExportCheckpoint]) -> [URL: FileStamp] {
+        guard !outputs.isEmpty, let source = try? FileStamp(input) else { return [:] }
+        return relocatedExports(in: cachedRecords(in: folder), source: source, matching: outputs)
+    }
+
+    func adoptRelocatedExports(_ outputs: [ExportCheckpoint]) throws {
+        try runner.checkCancellation()
+        guard !outputs.isEmpty else { return }
+        let matches = Self.relocatedExports(in: records, source: input, matching: outputs)
+        if !matches.isEmpty { try requireInputs(Array(matches.values)) }
+        let besideSource = URL(fileURLWithPath: input.path).deletingLastPathComponent()
+        var changed = false
+        for checkpoint in outputs {
+            let key = try Self.key(checkpoint.name, stamps: [input], settings: checkpoint.settings, outputs: [checkpoint.output])
+            let destination: URL, stamp: FileStamp
+            let destinationKey: String
+            if let match = matches[checkpoint.output] {
+                destination = checkpoint.output
+                stamp = match
+                destinationKey = key
+            } else {
+                // Preserve the moved copy before a new export replaces the receipt at its old path.
+                guard let record = records[key], record.published, let original = record.files.first,
+                      !checkpoint.embeddedRPU || (record.rpuExport?.source == input && record.rpuExport?.embedded == true),
+                      let moved = Self.resolvedPublishedFile(original, movedTo: besideSource), moved.path != original.path else { continue }
+                destination = besideSource.appendingPathComponent(checkpoint.output.lastPathComponent)
+                stamp = moved
+                destinationKey = try Self.key(checkpoint.name, stamps: [input], settings: checkpoint.settings, outputs: [destination])
+            }
+            if records[destinationKey]?.published == true, records[destinationKey]?.files == [stamp] { continue }
+            var record = Record(destinations: [destination], files: [stamp], published: true, retained: true)
+            if checkpoint.embeddedRPU { record.rpuExport = RPUExportOrigin(source: input, embedded: true) }
+            records[destinationKey] = record
+            changed = true
+        }
+        if changed { try save() }
+    }
+
+    private static func relocatedExports(in records: [String: Record], source: FileStamp,
+                                         matching outputs: [ExportCheckpoint]) -> [URL: FileStamp] {
+        guard !records.isEmpty, !outputs.isEmpty else { return [:] }
+        let besideSource = URL(fileURLWithPath: source.path).deletingLastPathComponent()
+        var matches: [URL: FileStamp] = [:]
+        for checkpoint in outputs {
+            guard checkpoint.output.deletingLastPathComponent().resolvingSymlinksInPath().path == besideSource.path,
+                  let current = try? FileStamp(checkpoint.output) else { continue }
+            for (signature, record) in records where record.published && record.destinations.count == 1 {
+                let destination = record.destinations[0]
+                guard destination.lastPathComponent == checkpoint.output.lastPathComponent,
+                      let stamp = record.files.first, stamp.path != current.path,
+                      !checkpoint.embeddedRPU || (record.rpuExport?.source == source && record.rpuExport?.embedded == true),
+                      (try? key(checkpoint.name, stamps: [source], settings: checkpoint.settings, outputs: [destination])) == signature,
+                      resolvedPublishedFile(stamp, movedTo: besideSource) == current else { continue }
+                matches[checkpoint.output] = current
+                break
+            }
+        }
+        return matches
+    }
+
     static func cachedRPUExports(from source: URL, in folder: URL) -> [FileStamp: Bool] {
         let records = cachedRecords(in: folder)
         guard !records.isEmpty, let source = try? FileStamp(source) else { return [:] }
+        let besideSource = URL(fileURLWithPath: source.path).deletingLastPathComponent()
         return records.values.reduce(into: [:]) { exports, record in
             guard let origin = record.rpuExport, origin.source == source,
-                  record.destinations.count == 1, let output = record.destinations.first,
-                  let stamp = publishedFile(record, at: output, includingPendingPublication: true) else { return }
+                  record.destinations.count == 1, let output = record.destinations.first else { return }
+            let stamp = record.published
+                ? record.files.first.flatMap { resolvedPublishedFile($0, movedTo: besideSource) }
+                : publishedFile(record, at: output, includingPendingPublication: true)
+            guard let stamp else { return }
             exports[stamp] = exports[stamp] == true || origin.embedded
         }
+    }
+
+    private static func resolvedPublishedFile(_ stamp: FileStamp, movedTo directory: URL?) -> FileStamp? {
+        let original = URL(fileURLWithPath: stamp.path)
+        let current = try? FileStamp(original)
+        if current == stamp { return current }
+        // A new file may occupy the old path. The original identity must have left it.
+        guard let directory, let identity = stamp.identity, !identity.hasPrefix("unknown:"), current?.identity != identity,
+              let moved = try? FileStamp(directory.appendingPathComponent(original.lastPathComponent)),
+              moved.matchesMovedFile(stamp) else { return nil }
+        return moved
     }
     static func cachedWorkingFiles(in folder: URL) -> [(receipt: WorkingFileReceipt, files: [FileStamp])] {
         cachedRecords(in: folder).values.compactMap { record in
@@ -195,14 +280,19 @@ public final class TaskWorkspace {
         let key = try Self.key(name, inputs: inputs, settings: settings, outputs: [output])
         return Self.publishedFile(records[key], at: output)
     }
-    func publishedFile(_ name: String, inputs: [URL], settings: String, filename: String) throws -> FileStamp? {
+    func publishedFile(_ name: String, inputs: [URL], settings: String, filename: String, movedTo: URL?) throws -> FileStamp? {
         try runner.checkCancellation()
-        let stamps = try inputs.map(FileStamp.init)
+        return try Self.publishedFile(in: records, name: name, stamps: inputs.map(FileStamp.init), settings: settings,
+                                      filename: filename, movedTo: movedTo)
+    }
+
+    private static func publishedFile(in records: [String: Record], name: String, stamps: [FileStamp], settings: String,
+                                      filename: String, movedTo: URL?) throws -> FileStamp? {
         for (key, record) in records where record.published && record.destinations.count == 1 {
             let output = record.destinations[0]
             guard output.lastPathComponent == filename,
                   try Self.key(name, stamps: stamps, settings: settings, outputs: [output]) == key else { continue }
-            if let file = Self.publishedFile(record, at: output) { return file }
+            if let stamp = record.files.first, let file = Self.resolvedPublishedFile(stamp, movedTo: movedTo) { return file }
         }
         return nil
     }

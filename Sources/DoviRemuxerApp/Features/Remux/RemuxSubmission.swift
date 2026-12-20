@@ -15,7 +15,7 @@ extension RemuxModel {
         let sources = remux.selectedPlanningSources
         let reservedPaths = (queue ?? remux.queue)?.reservedPaths ?? []
         let result = try await RemuxPlanningResult.read(sources, selected: Set(sources.map(\.url)), reservedPaths: reservedPaths,
-                                                        configuration: configuration, runner: runner)
+                                                        runner: runner)
         try runner?.checkCancellation()
         guard sources == remux.selectedPlanningSources else {
             throw DoviRemuxerError(localized("Inputs or settings changed. Run again."))
@@ -80,11 +80,10 @@ extension RemuxModel {
         let identified = try prepared.map { try $0.plan.get() }
         let drafts = try Dictionary(uniqueKeysWithValues: submissions.map { ($0.input, try $0.plan.get().request) })
         let service = queue.map { _ in rpuServiceFor(tools, temp: rules.tempDirectory) }
-        let currentConfiguration = configuration
         let jobs = try await runner.waitFor(Task.detached(priority: .userInitiated) { [prepared] () -> [JobQueue.PreparedJob] in
             for plan in identified {
                 try Task.checkCancellation()
-                try plan.checkExistingOutput(configuration: currentConfiguration)
+                try plan.checkExistingOutput()
             }
             guard let service else { return [] }
             return try prepared.map { entry in

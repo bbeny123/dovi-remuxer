@@ -73,8 +73,16 @@ func checkLogs() throws {
     var config = Configuration()
     try expect(config.ffmpegLogOutput == .compact, "FFmpeg log output defaults to Compact")
     config.ffmpegLogOutput = .detailed
+    config.resumeLogFollowAtBottom = false
     try config.save(to: configURL)
-    try expect(try Configuration.load(from: configURL).ffmpegLogOutput == .detailed, "The FFmpeg log mode persists in JSON")
+    let restoredConfig = try Configuration.load(from: configURL)
+    try expect(restoredConfig.ffmpegLogOutput == .detailed, "The FFmpeg log mode persists in JSON")
+    try expect(restoredConfig.pauseLogFollowOnScroll && !restoredConfig.resumeLogFollowAtBottom,
+               "The two scroll-follow preferences can be saved independently")
+    try #"{"ffmpeg_log_output":"compact"}"#.write(to: configURL, atomically: true, encoding: .utf8)
+    let oldConfig = try Configuration.load(from: configURL)
+    try expect(oldConfig.pauseLogFollowOnScroll && oldConfig.resumeLogFollowAtBottom,
+               "Existing configurations default to pausing and resuming Follow on scroll")
     try #"{"ffmpeg_log_output":"invalid"}"#.write(to: configURL, atomically: true, encoding: .utf8)
     do { _ = try Configuration.load(from: configURL); throw DoviRemuxerError("Invalid FFmpeg log mode accepted") }
     catch { try expect(error.localizedDescription != "Invalid FFmpeg log mode accepted", "Invalid FFmpeg log modes are rejected") }

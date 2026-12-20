@@ -139,18 +139,40 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
     withOriginal.options.filename = "External Original"
     withOriginal.options.outputDirectory = root.appendingPathComponent("Original sidecar output")
     let original = source.deletingLastPathComponent().appendingPathComponent(try TemporaryStorage.originalName(source))
-    try FileManager.default.copyItem(at: exported, to: original)
+    let extraCut = !cuts.contains(12)
+    let unrelated = try service.edit(exported, json: Data(#"{"scene_cuts":{"12-12":\#(extraCut)}}"#.utf8), runner: runner)
+    try FileManager.default.copyItem(at: unrelated, to: original)
+    let originalStamp = try FileStamp(original)
     let withSidecar = try job.run(withOriginal)
     let embedded = try service.extract(withSidecar.output, runner: runner)
-    try expect(try Data(contentsOf: embedded) == Data(contentsOf: original)
-               && Data(contentsOf: withSidecar.rpuOutput!) == Data(contentsOf: embedded),
-               "Fix RPU injects an external Original that already matches the rules")
+    try expect(try service.cuts(embedded, runner: runner).frames == cuts
+               && Data(contentsOf: withSidecar.rpuOutput!) == Data(contentsOf: embedded)
+               && FileStamp(original) == originalStamp,
+               "Fix RPU edits the embedded metadata and preserves the unrelated sidecar")
     try withOriginal.plan().checkExistingOutput()
     try FileManager.default.removeItem(at: original)
-    do {
-        try withOriginal.plan().checkExistingOutput()
-        throw DoviRemuxerError("Remux accepted a completed fix after removing its Original RPU")
-    } catch is RemuxConflict {}
+    try withOriginal.plan().checkExistingOutput()
+
+    var originals = ExportOptions(configuration: config)
+    originals.kinds = [.rpu]
+    originals.tempDirectory = root.appendingPathComponent("moved-original-working")
+    originals.outputDirectory = root.appendingPathComponent("published-original")
+    let exportService = RPUService(tools: tools, temp: originals.tempDirectory)
+    let exportPlan = try ExportPlan(input: fixed.output, asset: noOp.asset, options: originals)
+    let savedOriginal = try exportPlan.task(tools: tools, service: exportService).run(runner) { _ in }[0]
+    let movedOriginal = fixed.output.deletingLastPathComponent().appendingPathComponent(savedOriginal.lastPathComponent)
+    noOp.options.tempDirectory = originals.tempDirectory
+    for (name, move) in [("Other export directory", false), ("Moved Original", true)] {
+        if move { try FileManager.default.moveItem(at: savedOriginal, to: movedOriginal) }
+        noOp.options.outputDirectory = root.appendingPathComponent(name)
+        noOp.options.filename = name
+        logs.withLock { $0.removeAll() }
+        let reused = try RemuxJob(tools: tools, runner: runner, service: exportService).run(noOp, log: log)
+        try expect(try Data(contentsOf: reused.rpuOutput!) == Data(contentsOf: move ? movedOriginal : savedOriginal)
+                   && logs.withLock { !$0.contains {
+                       $0.message.contains("extract-rpu") || $0.message.contains("inject-rpu") || $0.stage == "HEVC"
+                   } }, "A matching Export Original bypasses video preparation: \(name)")
+    }
     request.options.format = .mp4; request.options.outputDirectory = root.appendingPathComponent("mp4")
     let mp4 = try job.run(request)
     try expect(try Inspector(tools: tools, temp: root).inspect(mp4.output, runner: runner).tracks.first?.language == "pol",
@@ -192,7 +214,9 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
     exportOptions.kinds = [.hevc]; exportOptions.layers = [.combined]
     let export = try ExportPlan(input: shifted, asset: request.asset, options: exportOptions)
     let reuseService = RPUService(tools: tools, temp: reuseConfiguration.tempURL)
-    let fullHEVC = try export.task(tools: tools, service: reuseService).run(runner, { _ in })[0]
+    let publishedHEVC = try export.task(tools: tools, service: reuseService).run(runner, { _ in })[0]
+    let fullHEVC = shifted.deletingLastPathComponent().appendingPathComponent(publishedHEVC.lastPathComponent)
+    try FileManager.default.moveItem(at: publishedHEVC, to: fullHEVC)
     let fullStamp = try FileStamp(fullHEVC)
     var reuse = request
     reuse.options.tempDirectory = reuseConfiguration.tempURL
@@ -203,7 +227,7 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
     let timing = commands.filter { $0.contains("-f framecrc") }
     try expect(timing.count == 1 && !timing[0].contains("-f hevc")
                && commands.contains { $0.contains("inject-rpu") && $0.contains(fullHEVC.path) },
-               "Fix RPU captures timestamps and injects into the existing Full HEVC")
+               "Fix RPU captures source timestamps and uses Full HEVC moved beside the source")
     try expect(try FileStamp(fullHEVC) == fullStamp
                && Data(contentsOf: reusedVFR.rpuOutput!) == Data(contentsOf: fixedVFR.rpuOutput!)
                && timestamps(reusedVFR.output) == timestamps(fixedVFR.output)
@@ -269,6 +293,29 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
         logs.withLock { $0.removeAll() }
         _ = try job.run(restore, log: log)
         try expect(try FileStamp(repaired.output) == stamp && logs.withLock { $0.isEmpty }, "MKV repair reuses the completed movie on retry")
+
+        if suffix == "mkv", let video = restore.tracks.firstIndex(where: { $0.kind == .video }) {
+            let inspected = restore.tracks[video]
+            var unverified = Track(source: inspected.source, index: inspected.index, kind: .video, codec: inspected.codec)
+            unverified.dvUncertain = true; unverified.selected = true
+            unverified.sourceStamp = inspected.sourceStamp; unverified.frameRate = inspected.frameRate
+            restore.tracks[video] = unverified
+            restore.options.filename = "Record repair after Fix RPU confirms the profile"
+            restore.options.rpu.enabled = true
+            restore.options.rpu.l5 = .constant; restore.options.rpu.area = ActiveArea()
+            restore.options.rpu.fixL6 = false; restore.options.rpu.firstCut = false
+            restore.options.rpu.edgeCuts = false; restore.options.rpu.lastCut = false
+            let repair = try job.run(restore, log: log)
+            let saved = try service.extract(repair.output, runner: runner)
+            try expect(try Data(contentsOf: saved) == Data(contentsOf: original)
+                       && timestamps(repair.output) == timestamps(referenceOutput)
+                       && logs.withLock { events in
+                           events.contains { $0.stage == "HEVC" && $0.level == .command }
+                               && !events.contains { $0.stage == "Restore MKV Dolby Vision"
+                                   || $0.stage == "Fix RPU" && $0.level == .reused
+                                   || $0.level == .command && $0.message.contains("inject-rpu") }
+                       }, "Fix RPU repairs the newly confirmed DV record directly and keeps RPU and timing unchanged")
+        }
     }
     let lateAudio = root.appendingPathComponent("Delayed audio.mkv")
     _ = try run("mkvmerge", ["-o", lateAudio.path, "--timestamps", "0:" + variableTimes.path,
@@ -462,7 +509,7 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
         try expect(logs.withLock { events in
             let extracts = events.filter { $0.stage == LogStage.rpuExtraction && $0.message.contains("extract-rpu") }
             return extracts.count == 1 && extracts[0].tool == tools["dovi_tool"].lastPathComponent
-                && extracts[0].message.contains(exportedEL.path)
+                && extracts[0].message.contains(exportedStamp.path)
         }, "Remux extracts the full Original RPU from verified Export EL without rereading the MKV for RPU")
         try expect(try FileStamp(exportedEL) == exportedStamp, "Remux preserves borrowed Export EL")
         let info = try service.summary(service.extract(felResult.output, runner: runner), runner: runner)
@@ -510,13 +557,13 @@ private func checkRemuxOriginalProfile(_ root: URL, request original: RemuxReque
     let wrong = try service.sync(profile5, baseFrames: 48, shift: 0, runner: runner)
     try FileManager.default.copyItem(at: wrong, to: sidecar)
     let wrongStamp = try FileStamp(sidecar)
-    let warned = Mutex(false)
+    let readSidecar = Mutex(false)
     let result = try RemuxJob(tools: tools, runner: runner, service: service).run(request) { event in
-        if event.level == .warning, event.message.contains(sidecar.path) { warned.withLock { $0 = true } }
+        if event.level == .command, event.message.contains(sidecar.path) { readSidecar.withLock { $0 = true } }
     }
     let video = try Inspector(tools: tools, temp: configuration.tempURL).inspect(result.output, runner: runner).tracks.first { $0.kind == .video }
-    try expect(video?.dvProfile == 8 && warned.withLock { $0 } && (try FileStamp(sidecar)) == wrongStamp,
-               "Fix RPU skips a same-length sidecar with the wrong profile, preserves the file and muxes the source profile")
+    try expect(video?.dvProfile == 8 && !readSidecar.withLock { $0 } && (try FileStamp(sidecar)) == wrongStamp,
+               "Fix RPU reads the embedded profile even when an unrelated sidecar occupies its output path")
 }
 
 private func checkRemuxReplacementFrameRate(_ root: URL, request original: RemuxRequest, rpu: URL,
@@ -575,14 +622,10 @@ private func checkRemuxReplacementFrameRate(_ root: URL, request original: Remux
     request.options.format = .mkv
     request.options.sampleSeconds = nil
     request.options.rpu.enabled = true
-    let plan = try request.plan()
-    guard case .failure(let error) = Result(catching: { try job.run(request) }) else {
-        throw DoviRemuxerError("Fix RPU must reject a stale same-profile sidecar with fewer frames")
-    }
-    try expect(error.localizedDescription == localized("Video and RPU frame counts differ."),
-               "A replacement HEVC with a stale RPU reports the frame-count mismatch, got \(error.localizedDescription)")
-    try expect(plan.outputFiles.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) },
-               "Fix RPU does not publish the remux or its sidecar after a frame-count mismatch")
+    let repaired = try job.run(request)
+    try expect(try service.summary(repaired.rpuOutput!, runner: runner).frames == 48
+               && service.summary(sidecar, runner: runner).frames == 24,
+               "Fix RPU reads the full embedded RPU from a replacement HEVC even when a short sidecar exists")
 
     let counted = root.appendingPathComponent("Video with stale RPU.mp4")
     _ = try run("ffmpeg", ["-v", "error", "-i", original.asset.url.path, "-map", "0:V:0", "-c:v", "copy",
@@ -590,22 +633,11 @@ private func checkRemuxReplacementFrameRate(_ root: URL, request original: Remux
     try FileManager.default.copyItem(at: short, to: root.appendingPathComponent(try TemporaryStorage.originalName(counted)))
     request.asset = try inspector.inspect(counted, runner: runner)
     request.tracks = TrackSelection.apply(to: request.asset.tracks, audioLanguages: [], srtLanguages: [])
+    request.options.filename = "Fixed original MP4"
     request.options.rpu.l5 = .constant; request.options.rpu.area = ActiveArea()
     request.options.rpu.fixL6 = false; request.options.rpu.firstCut = false
     request.options.rpu.edgeCuts = false; request.options.rpu.lastCut = false
-    let countedPlan = try request.plan()
-    let toolsUsed = Mutex<[String]>([])
-    let outcome = Result {
-        try job.run(request) { event in
-            if event.level == .command, let tool = event.tool { toolsUsed.withLock { $0.append(tool) } }
-        }
-    }
-    guard case .failure(let frameCountError) = outcome else {
-        throw DoviRemuxerError("Fix RPU accepted a short Original.bin on the no-change path")
-    }
-    try expect(frameCountError.localizedDescription == localized("Video and RPU frame counts differ.")
-               && countedPlan.outputFiles.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) },
-               "Fix RPU rejects the stale sidecar before checking whether its L5 already matches")
-    try expect(toolsUsed.withLock { $0.allSatisfy { $0 == "dovi_tool" } },
-               "The no-change guard uses the existing video header without opening the video again")
+    let countedPlan = try job.run(request)
+    try expect(try service.summary(countedPlan.rpuOutput!, runner: runner).frames == 48,
+               "Fix RPU compares rules against the complete MP4 RPU even when a short sidecar exists")
 }

@@ -70,7 +70,7 @@ struct RemuxPlanningResult: Sendable {
     let allocations: [DiskAllocation]
 
     static func read(_ sources: [RemuxPlanningInput.Source], selected: Set<URL>, reservedPaths: Set<URL>, estimating rules: BatchRules? = nil,
-                     configuration: Configuration, runner: ToolRunner? = nil) async throws -> Self {
+                     runner: ToolRunner? = nil) async throws -> Self {
         let worker = Task.detached(priority: .userInitiated) {
             var plans: [URL: RemuxPlan] = [:]
             var previews: [URL: Result<RemuxPlan, Error>] = [:]
@@ -81,7 +81,7 @@ struct RemuxPlanningResult: Sendable {
                 previews[source.url] = Result {
                     let plan = try source.plan()
                     plans[source.url] = plan
-                    try plan.checkExistingOutput(configuration: configuration)
+                    try plan.checkExistingOutput()
                     return plan
                 }
                 if let rules, selected.contains(source.url) {
@@ -153,12 +153,12 @@ extension RemuxWorkspace {
     }
     var diskAllocations: [DiskAllocation] { currentPlanning?.allocations ?? [] }
 
-    func refreshPreviews(configuration: Configuration = Configuration()) async {
+    func refreshPreviews() async {
         guard !Task.isCancelled, let input = planningInput else { return }
         let id = UUID()
         planningRead = id
         guard let result = try? await RemuxPlanningResult.read(input.sources, selected: input.selected, reservedPaths: queue?.reservedPaths ?? [],
-                                                                estimating: input.rules, configuration: configuration),
+                                                                estimating: input.rules),
               !Task.isCancelled, planningRead == id, input == planningInput else { return }
         planning = (input, result)
     }

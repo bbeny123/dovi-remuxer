@@ -48,7 +48,7 @@ struct AppView: View {
     @State private var logSelection = LogSelection.current
     @State private var logCollapsed: Bool
     @State private var logHeight = SplitPaneSize(250)
-    @State private var followLogs = true
+    @State private var logFollowMode = LogFollowMode.following
     @State private var hoveredSection: AppSection?
     @State private var auxiliaryNavigation = AuxiliaryNavigation()
     @State private var info: InfoModel
@@ -82,7 +82,7 @@ struct AppView: View {
                         // Keep the native split pane in place while switching workspaces.
                         VStack(spacing: 0) { content }
                             .frame(minHeight: section == .info || section == .subtitles ? 220 : 160).layoutPriority(1)
-                        SharedLogPanel(model: model, queue: queue, selection: $logSelection, collapsed: $logCollapsed, followLogs: $followLogs)
+                        SharedLogPanel(model: model, queue: queue, selection: $logSelection, collapsed: $logCollapsed, followMode: $logFollowMode)
                             .background(RememberSplitPaneSize(size: logHeight, isVertical: false, trailing: true, minimum: 72))
                             .frame(minHeight: logCollapsed ? 34 : 72, idealHeight: logCollapsed ? 34 : 250, maxHeight: logCollapsed ? 34 : nil)
                     }

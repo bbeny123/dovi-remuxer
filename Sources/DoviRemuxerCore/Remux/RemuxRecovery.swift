@@ -4,13 +4,11 @@ import Foundation
 /// Track IDs are discovered lazily, so they do not participate in this settings key.
 struct RemuxRecovery: Sendable {
     private(set) var inputs: [FileStamp]
-    let originalRPUs: [FileStamp]
     private let location: URL
 
-    init(_ plan: RemuxPlan, additionalInputs: [FileStamp] = [], configuration: Configuration = Configuration()) throws {
+    init(_ plan: RemuxPlan, additionalInputs: [FileStamp] = []) throws {
         let originals = try plan.inputFiles.map(FileStamp.init)
-        originalRPUs = plan.originalRPUInputs(configuration: configuration)
-        inputs = originals + Set(additionalInputs + originalRPUs).subtracting(originals).sorted { $0.path < $1.path }
+        inputs = originals + Set(additionalInputs).subtracting(originals).sorted { $0.path < $1.path }
         struct Settings: Encodable {
             let options: RemuxOptions
             let tracks: [Track]
@@ -98,15 +96,8 @@ extension RemuxRequest {
 }
 
 extension RemuxPlan {
-    func originalRPUInputs(configuration: Configuration) -> [FileStamp] {
-        guard fixesRPU, request.options.sampleSeconds == nil,
-              let video = request.chosen.first(where: { $0.kind == .video }) else { return [] }
-        return RPUService.originalRPUInputs([video.source], outputDirectory: output.deletingLastPathComponent(),
-                                            temp: request.options.tempDirectory, configuration: configuration)
-    }
-
-    public func checkExistingOutput(configuration: Configuration = Configuration()) throws {
-        let recovery = try? RemuxRecovery(self, configuration: configuration)
+    public func checkExistingOutput() throws {
+        let recovery = try? RemuxRecovery(self)
         for output in outputFiles where FileManager.default.fileExists(atPath: output.path) {
             if recovery?.owns(output) == true { continue }
             if let copy = subtitles.first(where: { $0.destination == output }) {

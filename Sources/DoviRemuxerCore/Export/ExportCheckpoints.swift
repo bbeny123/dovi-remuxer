@@ -14,7 +14,8 @@ extension ExportPlan {
     static func publishedFullHEVC(_ layer: HEVCLayer, from input: URL, temp: URL, colorFilter: String?) -> FileStamp? {
         guard let folder = try? TemporaryStorage.operationDirectory(input, kind: "export", root: temp) else { return nil }
         let settings = hevcSettings(layer, sampleSeconds: nil, colorFilter: colorFilter)
-        return TaskWorkspace.cachedFiles("Streams", inputs: [input], settings: settings, folder: folder).first
+        let besideSource = input.resolvingSymlinksInPath().deletingLastPathComponent()
+        return TaskWorkspace.cachedFiles("Streams", inputs: [input], settings: settings, folder: folder, movedTo: besideSource).first
     }
 
     func originalRPULookup(configuration: Configuration) -> (inputs: [FileStamp], excludedExports: Set<FileStamp>) {
@@ -64,7 +65,19 @@ extension ExportPlan {
         guard item.kind == .rpu, options.sampleSeconds == nil,
               FileManager.default.fileExists(atPath: item.output.path),
               let folder = try? TemporaryStorage.operationDirectory(input, kind: "rpu-full", root: options.tempDirectory) else { return nil }
-        return TaskWorkspace.publishedFiles(in: folder, input: input, matching: [("RPU", "full", item.output)])[item.output]
+        let output = item.output.resolvingSymlinksInPath().path
+        let besideSource = input.resolvingSymlinksInPath().deletingLastPathComponent()
+        return TaskWorkspace.cachedFiles("RPU", inputs: [input], settings: "full", folder: folder, movedTo: besideSource)
+            .first { $0.path == output }
+    }
+
+    func relocatableStreams(in outputs: Set<URL>, originalRPUKey: String) -> [TaskWorkspace.ExportCheckpoint] {
+        guard options.sampleSeconds == nil else { return [] }
+        return items.compactMap { item in
+            guard outputs.contains(item.output), item.kind == .hevc || item.kind == .rpu && originalRPUKey.isEmpty,
+                  let checkpoint = try? checkpoint(for: item, originalRPUKey: originalRPUKey) else { return nil }
+            return (checkpoint.name, checkpoint.settings, item.output, item.kind == .rpu)
+        }
     }
 
     package func reusableOutputs(in existing: Set<URL>, configuration: Configuration = Configuration()) -> Set<URL> {
@@ -76,6 +89,8 @@ extension ExportPlan {
             return (checkpoint.name, checkpoint.settings, item.output)
         }
         var reusable = Set(TaskWorkspace.publishedFiles(in: folder, input: input, matching: checkpoints, includingPendingPublication: true).keys)
+        let moved = relocatableStreams(in: existing.subtracting(reusable), originalRPUKey: rpuKey)
+        reusable.formUnion(TaskWorkspace.relocatedExports(in: folder, input: input, matching: moved).keys)
         if rpuKey.isEmpty, let item = items.first(where: { $0.kind == .rpu }), existing.contains(item.output), !reusable.contains(item.output),
            publishedOriginalRPU(for: item) != nil {
             reusable.insert(item.output)

@@ -75,6 +75,12 @@ import DoviRemuxerCore
             try await checkLogLayout()
             return
         }
+        if CommandLine.arguments.contains("--log-follow-only") {
+            try await checkFollowWhenJobFinishes(root)
+            try await checkFollowWhenJobFinishes(root, hidesTail: true)
+            try await checkLogFollow()
+            return
+        }
         if CommandLine.arguments.contains("--hover-help-only") {
             try await checkHoverHelp()
             return

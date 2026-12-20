@@ -137,6 +137,9 @@ struct SettingsView: View {
             }
             SettingsCard(localized("Job log")) {
                 SettingsToggle(localized("Start with log collapsed"), isOn: $model.configuration.logCollapsed)
+                SettingsToggle(localized("Pause Follow when scrolling up"), isOn: $model.configuration.pauseLogFollowOnScroll)
+                SettingsToggle(localized("Resume Follow at the bottom"), isOn: $model.configuration.resumeLogFollowAtBottom,
+                    help: localized("Resumes following after a scroll pause. Follow stays off when you turn it off with the button."))
                 SettingsRow(title: localized("FFmpeg output")) {
                     PopUpPicker(title: localized("FFmpeg output"), selection: $model.configuration.ffmpegLogOutput, labels: { $0.title }, values: FFmpegLogOutput.allCases)
                 }

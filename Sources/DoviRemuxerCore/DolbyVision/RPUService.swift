@@ -126,22 +126,17 @@ public final class RPUService: @unchecked Sendable {
         return result
     }
 
-    private func originalCandidates(_ source: URL, outputDirectory: URL?,
+    private func originalCandidates(_ source: URL, outputDirectory: URL?, embeddedOnly: Bool = false,
                                     sidecars: ((URL, String) -> [URL])? = nil) -> [FileStamp] {
-        guard let name = try? TemporaryStorage.originalName(source) else { return [] }
-        var result = Self.originalSidecars(source, outputDirectory: outputDirectory, configuration: configuration, sidecars: sidecars)
-        for kind in ["rpu-full", "export"] {
-            guard let folder = try? TemporaryStorage.operationDirectory(source, kind: kind, root: temp) else { continue }
-            if kind == "rpu-full" {
-                result += TaskWorkspace.cachedFiles("RPU", inputs: [source], settings: "full", folder: folder)
-                continue
-            }
-            let file = folder.appendingPathComponent(TemporaryStorage.internalName(name))
-            let path = file.resolvingSymlinksInPath().path
-            if let stamp = TaskWorkspace.cachedRPUExports(from: source, in: folder).keys.first(where: { $0.path == path }) {
-                result.append(stamp)
-            }
+        var result = embeddedOnly ? [] : Self.originalSidecars(source, outputDirectory: outputDirectory, configuration: configuration, sidecars: sidecars)
+        result += Self.fullExtractions(from: source, temp: temp)
+        guard let folder = try? TemporaryStorage.operationDirectory(source, kind: "export", root: temp) else { return result }
+        let internalExport = (try? TemporaryStorage.originalName(source)).map {
+            folder.appendingPathComponent($0).resolvingSymlinksInPath().path
         }
+        result += TaskWorkspace.cachedRPUExports(from: source, in: folder).compactMap { stamp, embedded in
+            embedded || !embeddedOnly && stamp.path == internalExport ? stamp : nil
+        }.sorted { $0.path < $1.path }
         return result
     }
 
@@ -280,7 +275,8 @@ public final class RPUService: @unchecked Sendable {
     }
     private static func fullExtractions(from source: URL, temp: URL) -> [FileStamp] {
         guard let folder = try? TemporaryStorage.operationDirectory(source, kind: "rpu-full", root: temp) else { return [] }
-        return TaskWorkspace.cachedFiles("RPU", inputs: [source], settings: "full", folder: folder)
+        let besideSource = source.resolvingSymlinksInPath().deletingLastPathComponent()
+        return TaskWorkspace.cachedFiles("RPU", inputs: [source], settings: "full", folder: folder, movedTo: besideSource)
     }
     static func publishedRPUExports(from source: URL, temp: URL) -> [FileStamp: Bool] {
         guard let folder = try? TemporaryStorage.operationDirectory(source, kind: "export", root: temp) else { return [:] }
@@ -369,6 +365,7 @@ public final class RPUService: @unchecked Sendable {
         if changed { availabilityChanged() }
     }
     func existingOriginalFile(_ source: URL, outputDirectory: URL? = nil, expectedProfile: Int? = nil, excluding: Set<FileStamp> = [],
+                              embeddedOnly: Bool = false,
                               runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> FileStamp? {
         try runner.checkCancellation()
         let input = try FileStamp(source)
@@ -379,7 +376,7 @@ public final class RPUService: @unchecked Sendable {
         }
         var videoProfile = expectedProfile
         var needsProfile = expectedProfile == nil && Batch.inputExtensions.contains(source.pathExtension.lowercased())
-        for stamp in originalCandidates(source, outputDirectory: outputDirectory) where !excluding.contains(stamp) {
+        for stamp in originalCandidates(source, outputDirectory: outputDirectory, embeddedOnly: embeddedOnly) where !excluding.contains(stamp) {
             let candidate = URL(fileURLWithPath: stamp.path)
             guard !isRejectedOriginal(stamp, for: input) else { continue }
             guard (try? FileStamp(candidate)) == stamp else { continue }
@@ -426,11 +423,11 @@ public final class RPUService: @unchecked Sendable {
     }
     func extractedFile(_ source: URL, sampleSeconds: Double? = nil, fps: Double = MediaTime.defaultFPS, sampleVideoRate: String? = nil,
                        outputDirectory: URL? = nil, persistIntermediate: Bool = true, allowExtraction: Bool = true,
-                       expectedProfile: Int? = nil, excludingOriginals: Set<FileStamp> = [], directInput: FileStamp? = nil,
+                       expectedProfile: Int? = nil, excludingOriginals: Set<FileStamp> = [], directInput: FileStamp? = nil, embeddedOnly: Bool = false,
                        runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> FileStamp {
         try extractedFile(source, sample: RPUSample(seconds: sampleSeconds, fps: fps, videoRate: sampleVideoRate), outputDirectory: outputDirectory,
                           persistIntermediate: persistIntermediate, allowExtraction: allowExtraction, expectedProfile: expectedProfile,
-                          excludingOriginals: excludingOriginals, directInput: directInput, runner: runner, log: log)
+                          excludingOriginals: excludingOriginals, directInput: directInput, embeddedOnly: embeddedOnly, runner: runner, log: log)
     }
     static func extractionCommand(input: String, output: URL, tools: Tools) -> ToolCommand {
         ToolCommand(tools["dovi_tool"], ["extract-rpu", "-o", output.path, input])
@@ -444,7 +441,7 @@ public final class RPUService: @unchecked Sendable {
 
     private func extractedFile(_ source: URL, sample: RPUSample?, outputDirectory: URL?, persistIntermediate: Bool, allowExtraction: Bool,
                                expectedProfile: Int? = nil, excludingOriginals: Set<FileStamp> = [], directInput: FileStamp? = nil, ffmpegCopy: [String]? = nil,
-                               runner: ToolRunner, log: @escaping LogSink) throws -> FileStamp {
+                               embeddedOnly: Bool = false, runner: ToolRunner, log: @escaping LogSink) throws -> FileStamp {
         try runner.checkCancellation()
         if let seconds = sample?.seconds, !seconds.isFinite || seconds <= 0 || seconds >= 10_000_000_000 { throw DoviRemuxerError(localized("Invalid sample length.")) }
         let reorderLookahead = Self.hevcReorderLookahead
@@ -457,7 +454,7 @@ public final class RPUService: @unchecked Sendable {
         let scope = Self.extractionScope(source, sample: sample)
         if sample == nil, !rawRPU {
             if let existing = try existingOriginalFile(source, outputDirectory: outputDirectory, expectedProfile: expectedProfile,
-                                                       excluding: excludingOriginals, runner: runner, log: log) { return existing }
+                                                       excluding: excludingOriginals, embeddedOnly: embeddedOnly, runner: runner, log: log) { return existing }
         } else if sample != nil, let cached = cachedSampleExtraction(source, stamp: sourceStamp, scope: scope) { return cached }
         if rawRPU && sample == nil { return sourceStamp }
         if hasNoRPU(source, stamp: sourceStamp, scope: scope) { throw NoRPUMetadata() }

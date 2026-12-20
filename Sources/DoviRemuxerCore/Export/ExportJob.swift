@@ -29,6 +29,7 @@ struct ExportJob {
         let lookup = plan.originalRPULookup(configuration: service.configuration)
         try workspace.requireInputs(lookup.inputs)
         let rpuKey = ExportPlan.originalRPUKey(lookup.inputs)
+        try workspace.adoptRelocatedExports(plan.relocatableStreams(in: Set(plan.outputs), originalRPUKey: rpuKey))
         let streamResult = try streams(originalRPUKey: rpuKey, excludingOriginals: lookup.excludedExports, workspace: workspace)
         var rpus = streamResult.rpus
         var missingScopes = Set([streamResult.missingRPUScope].compactMap { $0 })

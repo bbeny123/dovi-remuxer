@@ -1,15 +1,61 @@
+import AppKit
 import SwiftUI
 import DoviRemuxerCore
+
+enum LogFollowMode { case following, pausedByScroll, off }
 
 struct SharedLogPanel: View {
     @Bindable var model: RemuxModel
     @Bindable var queue: JobQueue
     @Binding var selection: LogSelection
     @Binding var collapsed: Bool
-    @Binding var followLogs: Bool
+    @Binding var followMode: LogFollowMode
+    @State private var scrollPosition = ScrollPosition(idType: UUID.self)
+    @State private var visibleEntries = VisibleEntries()
     @State private var archivedID: UUID?
     @State private var archived: [LogEvent] = []
     @State private var readError: String?
+
+    private struct LogStart: Equatable {
+        let firstEntry: UUID?
+        let archivedJobID: UUID?
+    }
+
+    private final class VisibleEntries {
+        private struct Snapshot {
+            let firstEntry: UUID?
+            let ids: Set<UUID>
+        }
+
+        private var current: Snapshot?
+        private var previous: Snapshot?
+        private var live: (jobID: UUID, ids: Set<UUID>)?
+
+        func update(_ ids: [UUID], firstEntry: UUID?, activeJobID: UUID?) {
+            // Visibility can update before the view handles a change to the first entry.
+            if current?.firstEntry != firstEntry { previous = current }
+            let snapshot = Snapshot(firstEntry: firstEntry, ids: Set(ids))
+            current = snapshot
+            // The queue can show its shorter tail while the archive is being read.
+            if let activeJobID, !ids.isEmpty { live = (activeJobID, snapshot.ids) }
+        }
+
+        func ids(startingAt firstEntry: UUID) -> Set<UUID> {
+            if current?.firstEntry == firstEntry { return current?.ids ?? [] }
+            if previous?.firstEntry == firstEntry { return previous?.ids ?? [] }
+            return []
+        }
+
+        func takeLiveIDs(for jobID: UUID) -> Set<UUID>? {
+            guard let live, live.jobID == jobID else { return nil }
+            self.live = nil
+            return live.ids
+        }
+
+        func selectJob(_ jobID: UUID?) {
+            if live?.jobID != jobID { live = nil }
+        }
+    }
 
     private var job: QueuedJob? {
         switch selection {
@@ -29,26 +75,48 @@ struct SharedLogPanel: View {
     }
     var body: some View {
         let job = job
-        let events = job.map { !$0.status.active && archivedID == $0.id ? archived : $0.events } ?? model.logs
+        let archivedJobID = job.flatMap { !$0.status.active && archivedID == $0.id ? $0.id : nil }
+        let activeJobID = job.flatMap { $0.status.active ? $0.id : nil }
+        let events = archivedJobID == nil ? (job?.events ?? model.logs) : archived
         let logs = events.filter(model.configuration.ffmpegLogOutput.includes)
+        let firstEntry = logs.first?.id, lastEntry = logs.last?.id
+        let start = LogStart(firstEntry: firstEntry, archivedJobID: archivedJobID)
         ZStack(alignment: .top) {
             if !collapsed {
-                ScrollViewReader { proxy in
+                ScrollViewReader { reader in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 3) {
                             if let readError { Text(readError).font(.caption).foregroundStyle(.orange).lineLimit(2) }
                             ForEach(LogLayout.rows(logs)) { row in
-                                logRow(row, first: row.id == logs.first?.id).id(row.id)
+                                logRow(row, first: row.id == firstEntry).id(row.id)
                             }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                            .scrollTargetLayout()
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 14).padding(.bottom, 8)
+                            .background(LogScrollObserver(didScroll: updateFollowAfterScroll))
                     }
                     .contentMargins(.top, 34, for: .scrollContent)
-                    .onChange(of: logs.last?.id, initial: true) { _, id in
-                        if followLogs, let id { proxy.scrollTo(id, anchor: .bottom) }
+                    .scrollPosition($scrollPosition, anchor: .top)
+                    .onChange(of: lastEntry, initial: true) { _, id in
+                        if followMode == .following, id != nil { scrollPosition.scrollTo(edge: .bottom) }
                     }
-                    .onChange(of: followLogs) { _, follow in
-                        if follow, let id = logs.last?.id { proxy.scrollTo(id, anchor: .bottom) }
+                    .onChange(of: followMode) { _, mode in
+                        if mode == .following { scrollPosition.scrollTo(edge: .bottom) }
+                        else if mode == .off { scrollPosition.isPositionedByUser = true }
+                    }
+                    .onScrollTargetVisibilityChange(idType: UUID.self, threshold: 0.01) { ids in
+                        visibleEntries.update(ids, firstEntry: firstEntry, activeJobID: activeJobID)
+                    }
+                    .onChange(of: start) { old, new in
+                        let beforeArchive = old.archivedJobID != new.archivedJobID
+                            ? new.archivedJobID.flatMap { visibleEntries.takeLiveIDs(for: $0) } : nil
+                        guard followMode != .following, old.firstEntry != new.firstEntry else { return }
+                        let visible = beforeArchive ?? old.firstEntry.map { visibleEntries.ids(startingAt: $0) } ?? []
+                        let currentID = visible.isEmpty ? scrollPosition.viewID(type: UUID.self) : nil
+                        if let anchor = logs.first(where: { visible.contains($0.id) || $0.id == currentID }) {
+                            reader.scrollTo(anchor.id, anchor: .top)
+                        }
                     }
                 }
             }
@@ -73,12 +141,12 @@ struct SharedLogPanel: View {
                     } label: { Image(systemName: "doc.on.doc").frame(width: 24, height: 24).contentShape(Rectangle()) }
                         .iconHover().disabled(logs.isEmpty).accessibilityLabel(localized("Copy log"))
                         .help(localized("Copy visible log (up to \(RemuxModel.logLimit.formatted()) entries)"))
-                    Button { followLogs.toggle() } label: {
+                    Button { followMode = followMode == .following ? .off : .following } label: {
                         Image(systemName: "arrow.down.to.line").frame(width: 24, height: 24).contentShape(Rectangle())
                     }
-                    .iconHover(followLogs ? .accentColor : .secondary)
+                    .iconHover(followMode == .following ? .accentColor : .secondary)
                     .accessibilityLabel(localized("Follow log"))
-                    .accessibilityValue(followLogs ? localized("On") : localized("Off"))
+                    .accessibilityValue(followMode == .following ? localized("On") : localized("Off"))
                     .help(localized("Scroll to new entries. Disable to read older logs."))
                     Menu {
                         Picker(localized("Log source"), selection: $selection) {
@@ -113,6 +181,7 @@ struct SharedLogPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(logBackground)
         .overlay(alignment: .top) { logBackground.frame(height: 4).allowsHitTesting(false) }
+        .onChange(of: job?.id) { _, jobID in visibleEntries.selectJob(jobID) }
         .task(id: archiveKey) {
             archivedID = nil; archived = []; readError = nil
             guard let job, job.hasLogHistory, !job.status.active, job.status != .waiting else { return }
@@ -125,6 +194,15 @@ struct SharedLogPanel: View {
             }
         }
     }
+    private func updateFollowAfterScroll(atBottom: Bool) {
+        if followMode == .following, model.configuration.pauseLogFollowOnScroll, !atBottom {
+            scrollPosition.isPositionedByUser = true
+            followMode = .pausedByScroll
+        } else if followMode == .pausedByScroll, model.configuration.resumeLogFollowAtBottom, atBottom {
+            followMode = .following
+        }
+    }
+
     private var logBackground: Color { Color(nsColor: .textBackgroundColor) }
     private var sourceTitle: String {
         switch selection {
@@ -173,5 +251,34 @@ struct SharedLogPanel: View {
     }
     private func logColor(_ level: LogLevel) -> Color {
         switch level { case .error: .red; case .warning: .orange; case .success: .green; default: .secondary }
+    }
+}
+
+private struct LogScrollObserver: NSViewRepresentable {
+    let didScroll: (Bool) -> Void
+
+    func makeNSView(context: Context) -> Observer { Observer() }
+    func updateNSView(_ view: Observer, context: Context) { view.didScroll = didScroll }
+
+    final class Observer: NSView {
+        var didScroll: (Bool) -> Void = { _ in }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let notifications = NotificationCenter.default
+            let name = NSScrollView.didLiveScrollNotification
+            notifications.removeObserver(self, name: name, object: nil)
+            // AppKit sends live-scroll notifications for user input, independently of layout changes.
+            if window != nil, let scroll = enclosingScrollView {
+                notifications.addObserver(self, selector: #selector(didLiveScroll(_:)), name: name, object: scroll)
+            }
+        }
+
+        @objc private func didLiveScroll(_ notification: Notification) {
+            guard let scroll = notification.object as? NSScrollView, let document = scroll.documentView else { return }
+            didScroll(scroll.documentVisibleRect.maxY >= document.bounds.maxY - 1)
+        }
     }
 }

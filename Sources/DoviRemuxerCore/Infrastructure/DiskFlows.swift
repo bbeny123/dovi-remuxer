@@ -122,9 +122,10 @@ extension ExportPlan {
         let split: Set<HEVCLayer> = [.base, .enhancement]
         let joinsFull = pending.contains(.combined)
         let checkpoints = split.map { hevcCheckpoint($0, sampleSeconds: nil) }
+        let besideSource = input.resolvingSymlinksInPath().deletingLastPathComponent()
         let published: [URL: FileStamp] = if joinsFull,
             let folder = try? TemporaryStorage.operationDirectory(input, kind: "export", root: options.tempDirectory) {
-            TaskWorkspace.publishedFiles(in: folder, input: input, matching: checkpoints)
+            TaskWorkspace.publishedFiles(in: folder, input: input, matching: checkpoints, movedTo: besideSource)
         } else { [:] }
         let sourceSize = DiskSpace.inputSize([input])
         func estimate(_ layers: Set<HEVCLayer>) -> Double {

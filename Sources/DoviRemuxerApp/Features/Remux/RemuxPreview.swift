@@ -55,11 +55,9 @@ struct RemuxPreview: View {
             // Metadata arrives source by source and text fields change while typing.
             try? await Task.sleep(for: .milliseconds(40))
             guard !model.preparingSubmission else { return }
-            await remux.refreshPreviews(configuration: model.configuration)
+            await remux.refreshPreviews()
         }
         .onChange(of: model.tempCleanupGeneration) { remux.planningRevision += 1 }
-        .onChange(of: model.configuration.findRPUInOutput) { remux.planningRevision += 1 }
-        .onChange(of: model.configuration.findRPUAtSource) { remux.planningRevision += 1 }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             activation += 1
         }

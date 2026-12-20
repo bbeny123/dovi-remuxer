@@ -6,6 +6,7 @@ struct HybridTracksView: View {
     let session: SourceSession
     var body: some View {
         let showDonor = hybrid.showsDonorTracks
+        let donorSources = hybrid.donorSources
         VStack(alignment: .leading, spacing: 12) {
             ForEach([TrackKind.audio, .subtitles], id: \.self) { kind in
                 HStack {
@@ -22,7 +23,7 @@ struct HybridTracksView: View {
                 }.frame(minHeight: 24)
                 let group = hybrid.visibleTracks(kind)
                 ForEach(group) { track in
-                    let donor = hybrid.donorSources.contains(track.source)
+                    let donor = donorSources.contains(track.source)
                     let color: Color = donor ? .purple : .blue
                     let source = donor ? localized("Donor") : localized("Base")
                     let badgeTitle = track.isExternal ? source : donor ? localized("Donor #\(track.index)") : localized("Base #\(track.index)")
