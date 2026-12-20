@@ -9,15 +9,18 @@ public struct JobTask: Sendable {
     public let temp: URL
     public let commands: [String]
     public let remux: RemuxPlan?
+    package let remuxDraft: RemuxRequest?
+    package let export: ExportPlan?
     public let error: String?
     public let run: @Sendable (ToolRunner, @escaping LogSink) throws -> [URL]
 
     public init(kind: String, input: URL, sources: [URL], outputs: [URL], temp: URL,
-                commands: [String] = [], acceptingChanges: @escaping @Sendable (FileStamp, FileStamp) -> Bool = { _, _ in false },
+                commands: [String] = [], export: ExportPlan? = nil,
+                acceptingChanges: @escaping @Sendable (FileStamp, FileStamp) -> Bool = { _, _ in false },
                 operation: @escaping @Sendable (ToolRunner, @escaping LogSink) throws -> [URL]) throws {
         let stamps = try Array(Set(sources + [input])).map(FileStamp.init)
         self.kind = kind; self.input = input; self.sources = sources; self.outputs = outputs
-        self.temp = temp; self.commands = commands; remux = nil; error = nil
+        self.temp = temp; self.commands = commands; self.export = export; remux = nil; remuxDraft = nil; error = nil
         run = { runner, log in
             let leases = try stamps.map { try TemporarySourceLease(input: URL(fileURLWithPath: $0.path), root: temp, createDirectory: false) }
             defer { withExtendedLifetime(leases) {} }
@@ -25,15 +28,17 @@ public struct JobTask: Sendable {
             return try operation(runner, log)
         }
     }
-    public init(input: URL, plan: Result<RemuxPlan, Error>, tools: Tools, temp: URL, service: RPUService? = nil) {
-        kind = "Remux"; self.input = input
+    public init(input: URL, plan: Result<RemuxPlan, Error>, tools: Tools, temp: URL, service: RPUService? = nil, draft: RemuxRequest? = nil) {
+        kind = "Remux"; self.input = input; export = nil
+        remuxDraft = draft ?? (try? plan.get().request)
         let resolved = plan.flatMap { value in Result {
             let needsIDs = value.format == .mkv && (value.request.chosen.contains { $0.mkvID == nil }
                 || value.request.asset.attachments.contains { $0.selected && $0.mkvID == nil })
-            // The running job fills in missing metadata before building its commands.
+            // Some commands depend on metadata or files prepared by the running job.
             let needsMP4Metadata = value.format == .mp4 && (tools.writingApplications.cached(tools["ffmpeg"]) == nil
                 || value.request.chosen.first?.limitedRangeVideoIndex != nil)
-            let commands = try needsIDs || needsMP4Metadata || value.fixesRPU || value.restoresMKVDV ? [] : RemuxExecution(plan: value, tools: tools).commands.map(\.shellDescription)
+            let needsPreparation = needsIDs || needsMP4Metadata || value.fixesRPU || value.restoresMKVDV || value.clipsMKVSubtitles
+            let commands = try needsPreparation ? [] : RemuxExecution(plan: value, tools: tools).commands.map(\.shellDescription)
             let originals = value.originalRPUInputs(configuration: service?.configuration ?? Configuration())
             return (value, try value.inputFiles.map(FileStamp.init) + originals, commands)
         } }

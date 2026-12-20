@@ -100,7 +100,7 @@ extension GenerateJob {
                 if prepared.fel { workspace.emit("ProRes", .warning, localized("BL only selected: FEL reconstruction is skipped.")) }
                 if prepared.video.transfer != "smpte2084" { workspace.emit("ProRes", .warning, localized("Input does not declare PQ. Check HDR and source validity before analysis.")) }
                 // Analyze Base in its own coordinates, before any container rotation or crop.
-                var args = ["-v", "error", "-nostdin", "-noautorotate", "-apply_cropping", "codec"]
+                var args = ["-v", "error", "-nostdin", "-stats", "-noautorotate", "-apply_cropping", "codec"]
                 if plan.options.encoder == .videotoolbox { args += ["-hwaccel", "videotoolbox"] }
                 if sourceExtension == "hevc" { args += ["-r", rate] }
                 // FFmpeg rebases TS video and corrects transport discontinuities without -copyts.
@@ -222,7 +222,7 @@ extension GenerateJob {
             }
             func run(timing: URL? = nil) throws {
                 // Match Hybrid's timing pass, including FFmpeg's rebasing for TS discontinuities.
-                var args = ["-v", "error", "-nostdin"] + (timing != nil && !isTransport ? ["-copyts"] : [])
+                var args = ["-v", "error", "-nostdin", "-stats"] + (timing != nil && !isTransport ? ["-copyts"] : [])
                 args += ["-i", plan.source.path] + outputs
                 if let timing { args += VideoTimestamps.frameCRCArguments(timing) }
                 let commands = [ToolCommand(tools["ffmpeg"], args)] + [demux].compactMap { $0 }
@@ -290,7 +290,7 @@ extension GenerateJob {
             core.fel.ToRGB(baked444).set_output()
             """
             try python.write(to: script, atomically: true, encoding: .utf8)
-            let args = ["-v", "error", "-nostdin", "-f", "rawvideo", "-pixel_format", "gbrp16le", "-colorspace", "rgb", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-color_range", "pc", "-field_order", "progressive", "-video_size", "\(prepared.video.width)x\(prepared.video.height)", "-r", rate, "-i", "-"]
+            let args = ["-v", "error", "-nostdin", "-stats", "-f", "rawvideo", "-pixel_format", "gbrp16le", "-colorspace", "rgb", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-color_range", "pc", "-field_order", "progressive", "-video_size", "\(prepared.video.width)x\(prepared.video.height)", "-r", rate, "-i", "-"]
             _ = try runner.pipeline([ToolCommand(vspipe, [script.path, "-"]), ToolCommand(tools["ffmpeg"], args + encoding + [output.path])], job: plan.source.lastPathComponent, stage: "ProRes", source: plan.source, log: log)
             return stamps
         }

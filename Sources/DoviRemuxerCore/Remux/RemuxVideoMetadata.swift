@@ -32,6 +32,8 @@ extension Track {
 struct RemuxVideoMetadata: Hashable, Codable, Sendable {
     private let properties: [String: String]
     let mkvLanguageTag: String?
+    let mkvDefaultDuration: RemuxMKVMetadata.DefaultDuration?
+    let sourceClock: RemuxMKVMetadata.SourceClock?
 
     func arguments(id: Int) -> [String] {
         properties.sorted(by: { $0.key < $1.key }).flatMap { option, value in ["--" + option, "\(id):" + value] }
@@ -69,12 +71,14 @@ struct RemuxVideoMetadata: Hashable, Codable, Sendable {
         let stream = videos[index]
         var properties: [String: String] = [:]
         var mkvLanguageTag: String?
+        var mkvDefaultDuration: RemuxMKVMetadata.DefaultDuration?
         if ["mkv", "mp4"].contains(suffix) {
-            let data = try tools.metadata.read(video.source, query: .mkvIdentify, tools: tools, runner: runner, log: log)
-            let tracks = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["tracks"] as? [[String: Any]] ?? []
-            let identified = tracks.filter { $0["type"] as? String == "video" }
+            let identified = try RemuxMKVMetadata.videoTracks(RemuxMKVMetadata.identify(video.source, tools: tools, runner: runner, log: log))
             if identified.count == videos.count, let original = identified[index]["properties"] as? [String: Any] {
                 mkvLanguageTag = original["language_ietf"] as? String
+                if suffix == "mkv" {
+                    mkvDefaultDuration = .init(nanoseconds: original["default_duration"] as? Int64)
+                }
                 for key in ["cropping", "field_order", "stereo_mode", "color_matrix_coefficients", "color_bits_per_channel",
                             "chroma_subsample", "cb_subsample", "chroma_siting", "color_range", "color_transfer_characteristics",
                             "color_primaries", "max_content_light", "max_frame_light", "chromaticity_coordinates",
@@ -119,7 +123,8 @@ struct RemuxVideoMetadata: Hashable, Codable, Sendable {
                 if values.count == keys.count { properties[option] = values.map { String(Double($0.0) / Double($0.1)) }.joined(separator: ",") }
             }
         }
-        return Self(properties: properties, mkvLanguageTag: mkvLanguageTag)
+        let clock = RemuxMKVMetadata.SourceClock(timeBase: stream["time_base"] as? String, isMatroska: suffix == "mkv")
+        return Self(properties: properties, mkvLanguageTag: mkvLanguageTag, mkvDefaultDuration: mkvDefaultDuration, sourceClock: clock)
     }
 
     private static func rational(_ value: String?, separator: Character) -> (Int, Int)? {

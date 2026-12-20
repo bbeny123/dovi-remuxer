@@ -169,6 +169,43 @@ func checkRemuxSubtitleRules(_ root: URL) throws {
         unknown.tracks[unknown.tracks.count - 1].languageOverride = "en"
         try expect(try arguments(unknown).contains(format == .mkv ? "0:eng" : "language=eng"), "An unknown external language accepts a manual override")
     }
+    let fineMKV = root.appendingPathComponent("Fine clock.mkv")
+    _ = try run("mkvmerge", ["-o", fineMKV.path, "--timestamp-scale", "1500", "--no-subtitles", source.path])
+    let fineAsset = try Inspector(tools: tools, temp: root).inspect(fineMKV, runner: runner)
+    var fineRules = BatchRules(configuration: config)
+    fineRules.format = .mkv
+    fineRules.outputDirectory = root.appendingPathComponent("fine-clock")
+    func videoTimes(_ file: URL) throws -> Data {
+        try run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts:stream=time_base", "-of", "compact", file.path])
+    }
+    let sourceTimes = String(decoding: try videoTimes(fineMKV), as: UTF8.self).split(separator: "\n")
+    for (start, end, offset, sample, preservesVideo, duration) in [
+        ("300", "600", 0.0, nil as Double?, true, "0.300000"), ("300", "601", 0.0, nil, false, "0.301000"),
+        ("299", "599", 0.001, nil, true, "0.300000"), ("300", "602", 0.0, 0.54, true, "0.240000"),
+        ("300", "603", 0.0, 0.541, false, "0.241000")
+    ] {
+        let srt = root.appendingPathComponent("Fine clock \(end).pl.srt")
+        try "1\n00:00:00,\(start) --> 00:00:00,\(end)\nTekst\n".write(to: srt, atomically: true, encoding: .utf8)
+        var request = fineRules.request(for: fineAsset, subtitles: [Subtitles.track(at: srt)])
+        request.options.filename = "Fine clock \(end)"
+        request.options.sourceOffsets[srt.resolvingSymlinksInPath().path] = offset
+        request.options.sampleSeconds = sample
+        let plan = try request.identifyForMKV(tools: tools, runner: runner).plan()
+        let task = JobTask(input: fineMKV, plan: .success(plan), tools: tools, temp: root)
+        try expect(task.error == nil && task.commands.isEmpty == (sample != nil),
+                   "Queue previews whole-file commands and leaves clipped-sample commands to the job log")
+        let output = try task.run(runner, { _ in })[0]
+        let outputTimes = String(decoding: try videoTimes(output), as: UTF8.self).split(separator: "\n")
+        let sameTimeline = outputTimes.count > 1 && outputTimes.last == sourceTimes.last
+            && outputTimes.dropLast().elementsEqual(sourceTimes.dropLast().prefix(outputTimes.count - 1))
+            && (sample != nil || outputTimes.count == sourceTimes.count)
+        try expect(sameTimeline == preservesVideo,
+                   "A 1500 ns MKV keeps exact PTS when both SRT boundaries align and uses rounded PTS otherwise")
+        let subtitleTimes = try run("ffprobe", ["-v", "error", "-select_streams", "s:0", "-show_entries", "packet=pts_time,duration_time",
+                                           "-of", "csv=p=0", output.path])
+        try expect(String(decoding: subtitleTimes, as: UTF8.self) == "0.300000,\(duration)\n",
+                   "Both compatible and incompatible SRT timings survive muxing")
+    }
     try checkRemuxSampleSubtitles(root)
     try checkLongRemuxSampleSubtitles(root)
     try checkRemuxInputChanges(root, asset: asset, tools: tools)

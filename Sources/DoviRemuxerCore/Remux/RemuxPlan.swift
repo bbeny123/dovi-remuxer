@@ -119,7 +119,8 @@ public struct RemuxRequest: Hashable, Sendable {
         // Keep the planned path stable before and after the output directory exists.
         var directory = options.outputDirectory.standardized
         if options.createSubfolder {
-            directory.appendPathComponent(try MediaName.safeComponent(MediaName(asset.url).episode ?? (hasTitleWarning ? MediaName(asset.url).title : options.title)))
+            directory.appendPathComponent(try MediaName.safeComponent(MediaName(asset.url).episode ?? (hasTitleWarning ? MediaName(asset.url).title : options.title)),
+                                          isDirectory: true)
         }
         let output = directory.appendingPathComponent(filename + "." + resolvedFormat.rawValue)
         let inputs = Set((assets.map(\.url) + tracks.map(\.source)).map { $0.resolvingSymlinksInPath() })
@@ -186,7 +187,7 @@ public struct RemuxPlan: Sendable {
     }
     package var clipsMKVSubtitles: Bool {
         format == .mkv && request.options.sampleSeconds != nil
-            && request.chosen.contains { $0.kind == .subtitles && ($0.isExternal || ["subrip", "mov_text"].contains($0.codec)) }
+            && request.chosen.contains(where: RemuxSubtitles.clipsInMKVSample)
     }
     var expectedDVCompatibilityID: Int? {
         guard let video = request.chosen.first else { return nil }
@@ -239,12 +240,15 @@ public struct RemuxPlan: Sendable {
             + [request.options.videoTimestamps].compactMap { $0 }
     }
     public func command(to output: URL, tools: Tools, preparedMKV: URL? = nil, chapters: URL? = nil, writingApplication: String?,
-                        writeColorRecord: Bool = false) throws -> ToolCommand {
+                        writeColorRecord: Bool = false, mkvTimestampScale: Int? = nil) throws -> ToolCommand {
         let tracks = request.chosen
         let chapterFile = try chapters ?? request.shiftedChaptersFile()
         let sources = self.sources
         if format == .mkv {
             var args = ["-o", output.path, "--title", request.options.title]
+            if let scale = mkvTimestampScale, scale != 1_000_000 {
+                args += ["--timestamp-scale", String(scale)]
+            }
             if let seconds = request.options.sampleSeconds {
                 // A short primary video can run out before mkvmerge finds the next split keyframe.
                 args += ["--split", "parts:00:00:00-" + (try MediaTime.timestamp(seconds)), "--stop-after-video-ends"]
@@ -279,8 +283,8 @@ public struct RemuxPlan: Sendable {
                 for track in selected {
                     let id = track.mkvID!
                     if let charset, track.isExternal, track.kind == .subtitles { args += ["--sub-charset", "\(id):\(charset)"] }
-                    let offset = muxOffset(for: source)
-                    if offset != 0 { args += ["--sync", "\(id):\(Int64((offset * 1000).rounded()))"] }
+                    let offset = mkvSyncOffset(for: source)
+                    if offset != 0 { args += ["--sync", "\(id):\(offset)"] }
                     let originalLanguage = track.isExternal && track.languageOverride.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         ? track.mkvLanguageTag : nil
                     if let language = originalLanguage ?? track.muxLanguage { args += ["--language", "\(id):\(language)"] }
@@ -355,6 +359,10 @@ public struct RemuxPlan: Sendable {
     func muxOffset(for source: URL) -> Double {
         let offset = request.options.sourceOffsets[source.resolvingSymlinksInPath().path] ?? 0
         return source == request.asset.url ? offset + (request.options.replacementSourceOffset ?? 0) : offset
+    }
+
+    func mkvSyncOffset(for source: URL) -> Int64 {
+        Int64((muxOffset(for: source) * 1000).rounded())
     }
 
     func ffmpegInputOffset(for source: URL, videoSource: URL?) -> Double {

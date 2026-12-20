@@ -56,6 +56,7 @@ struct ExportPlanningInput: Equatable, Sendable {
         let inputs = resolved == nil ? [] : Set(sources.map { $0.url.resolvingSymlinksInPath() })
         let reserved = resolved == nil ? [] : Set(reservedPaths.map { $0.resolvingSymlinksInPath() })
         let estimateOptions = resolved ?? options
+        var plans: [URL: ExportPlan] = [:]
         var previews: [URL: Result<ExportPlan, Error>] = [:]
         var owners: [URL: [URL]] = [:]
         var allocations: [DiskAllocation] = []
@@ -69,6 +70,7 @@ struct ExportPlanningInput: Equatable, Sendable {
             var reused: Set<URL> = []
             if let plan {
                 previews[source.url] = plan.flatMap { value in
+                    plans[source.url] = value
                     let paths = value.outputs.map { (output: $0, canonical: $0.resolvingSymlinksInPath()) }
                     let existing = Set(value.outputs.filter { FileManager.default.fileExists(atPath: $0.path) })
                     reused = value.reusableOutputs(in: existing, configuration: configuration)
@@ -100,18 +102,22 @@ struct ExportPlanningInput: Equatable, Sendable {
             }
         }
         for (output, sources) in owners where sources.count > 1 || reserved.contains(output) {
-            for source in sources { previews[source] = .failure(RemuxConflict(destination: output)) }
+            for source in sources {
+                if sources.count > 1 { previews[source] = .failure(RemuxConflict(destination: output)) }
+                else if case .success? = previews[source] { previews[source] = .failure(RemuxConflict(reservation: output)) }
+            }
         }
         let selected = sources.filter(\.selected)
         let canSubmit = resolved != nil && !selected.isEmpty && selected.allSatisfy {
             $0.status == .pending || $0.status == .reading || $0.status == .ready && (try? previews[$0.url]?.get()) != nil
         } && (!pending.isEmpty || selected.contains { (try? previews[$0.url]?.get().items.isEmpty) == false })
-        return ExportPlanningResult(settings: settings, previews: previews, allocations: allocations, pending: pending, canSubmit: canSubmit)
+        return ExportPlanningResult(settings: settings, plans: plans, previews: previews, allocations: allocations, pending: pending, canSubmit: canSubmit)
     }
 }
 
 struct ExportPlanningResult: Sendable {
     let settings: Result<ExportOptions, Error>
+    let plans: [URL: ExportPlan]
     let previews: [URL: Result<ExportPlan, Error>]
     let allocations: [DiskAllocation]
     let pending: Set<URL>
@@ -125,6 +131,16 @@ struct ExportPlanningResult: Sendable {
 }
 
 extension ExportModel {
+    func outputJobStatuses(_ result: ExportPlanningResult?) -> [URL: JobStatus] {
+        guard let result, let queue else { return [:] }
+        var statuses: [URL: JobStatus] = [:]
+        for (source, preview) in result.previews {
+            guard case .failure(let error) = preview, let plan = result.plans[source] else { continue }
+            statuses[source] = queue.outputJobStatus(error) { $0.export == plan }
+        }
+        return statuses
+    }
+
     var planningInput: ExportPlanningInput {
         ExportPlanningInput(sources: items.map(ExportPlanningInput.Source.init), options: options,
                             outputDirectory: directories.outputDirectory, workingPath: tempPath, workingDefaults: directories.workingDefaults,

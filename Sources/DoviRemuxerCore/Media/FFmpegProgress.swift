@@ -3,7 +3,7 @@ import Foundation
 /// Reads the first output's frame count, byte size and end time during an existing ffmpeg pass.
 /// Only progress=end makes them usable, including an expected no-RPU result.
 final class FFmpegProgress: @unchecked Sendable {
-    static let arguments = ["-nostats", "-progress", "pipe:2"]
+    static let arguments = ["-stats", "-progress", "pipe:2"]
     private let lock = NSLock()
     private var count: Int?
     private var bytes: Int64?

@@ -44,7 +44,8 @@ import DoviRemuxerCore
     }
     var createSubfolder: Bool { get { subfolder.enabled } set { subfolder.enabled = newValue } }
     var outputDirectory: URL? {
-        outputPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : URL(fileURLWithPath: (outputPath as NSString).expandingTildeInPath)
+        outputPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? nil : URL(fileURLWithPath: (outputPath as NSString).expandingTildeInPath, isDirectory: true)
     }
     var workingDirectory: URL { get throws { try TemporaryStorage.resolve(workingPath, defaults: workingDefaults) } }
     func rememberOutput() {

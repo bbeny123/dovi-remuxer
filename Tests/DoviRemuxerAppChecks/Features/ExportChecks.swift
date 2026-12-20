@@ -219,14 +219,56 @@ extension DoviRemuxerAppChecks {
         try expect(jobs.allSatisfy { $0.results.filter { $0.pathExtension == "mp3" }.count == 1 && $0.results.contains { $0.pathExtension == "png" } },
                    "Queued snapshots preserve each source's manual selection after form edits")
         try expect(jobs.allSatisfy { !$0.results.contains { $0.pathExtension == "bin" } && $0.events.contains { $0.level == .warning && $0.message.contains("RPU") } }, "Non-DV AVC skips only unavailable RPU with a reason")
-        export.options.kinds = [.mp3]; export.items[0].trackIDs = [audio[1].id]; export.items[1].selected = false
+        export.options.kinds = [.mp3]; export.options.sampleSeconds = nil
+        export.items[0].trackIDs = [audio[1].id]; export.items[1].selected = false
         export.outputPath = root.appendingPathComponent("gui-export-one").path
         try expect(export.plans.count == 1 && export.canRun(tools: context.tools), "A single selected source uses the same planning path")
+        let blocker = try JobTask(kind: "Test", input: b, sources: [], outputs: [], temp: export.resolvedOptions().tempDirectory) { runner, _ in
+            while true {
+                try runner.checkCancellation()
+                Thread.sleep(forTimeInterval: 0.02)
+            }
+        }
+        let holding = try queue.enqueue([blocker], tools: context.tools!)[0]
+        defer { queue.stop(holding) }
         let previous = queue.jobs.count
         export.submit(context: context, queue: queue)
+        try await waitUntil { !export.submitting && queue.waitingCount == 1 }
+        let queuedPlan = try export.planningInput.read(estimates: false)
+        try expect(export.outputJobStatuses(queuedPlan)[a] == .waiting && !export.canRun(tools: context.tools, planning: queuedPlan),
+                   "The submitted Export shows its queue status and prevents duplicate submission while its output is reserved")
+        let output = queue.jobs.last!.task.outputs[0]
+        try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let withDirectory = try export.planningInput.read(estimates: false)
+        try expect(export.outputJobStatuses(withDirectory)[a] == .waiting && !withDirectory.canSubmit,
+                   "Creating the output directory keeps the Export associated with its queued job")
+        do {
+            let workspace = try TaskWorkspace(input: a, kind: "export", root: export.resolvedOptions().tempDirectory, runner: ToolRunner(), log: { _ in })
+            var staged: URL?
+            let publication = Result {
+                try workspace.stage("Tracks", inputs: [a], settings: "full", outputs: [output]) { files in
+                    staged = files[0]
+                    try Data("exported track".utf8).write(to: files[0])
+                    try FileManager.default.copyItem(at: files[0], to: output)
+                }
+            }
+            guard case .failure = publication, let staged else { throw DoviRemuxerError("Expected the unrelated file to block publication") }
+            let occupied = try export.planningInput.read(estimates: false)
+            try expect(export.outputJobStatuses(occupied)[a] == nil && !occupied.canSubmit,
+                       "A foreign file at a reserved path remains a conflict even when it contains identical bytes")
+            try FileManager.default.removeItem(at: output)
+            // Recreate the state after the rename and before the publication checkpoint is committed.
+            try FileManager.default.moveItem(at: staged, to: output)
+            let publishing = try export.planningInput.read(estimates: false)
+            try expect(export.outputJobStatuses(publishing)[a] == .waiting && !publishing.canSubmit,
+                       "The reservation still shows the job status while its verified output is being published")
+            try FileManager.default.removeItem(at: output)
+        }
+        queue.stop(holding)
         try await waitUntil { !export.submitting && !queue.hasWork }
         try expect(queue.jobs.count == previous + 1 && queue.jobs.last?.status == .done && queue.jobs.last?.results.count == 1 && queue.jobs.last?.batchID == nil,
                    "One selected source exports exactly its chosen track without a batch group")
+        queue.remove(holding)
         export.items[0].selected = false
         try expect(!export.canRun(tools: context.tools) && export.plans.isEmpty, "No selected sources cannot start")
         export.items[0].selected = true; export.items[1].selected = true

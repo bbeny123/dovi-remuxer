@@ -61,12 +61,23 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !model.busy }
         try expect(model.left.first?.start == 1000 && model.right.map(\.start) == [2000, 8000],
                    "Empty shift and offset restore unshifted, FPS-converted timestamps")
-        model.visibleReferenceCues = [0]
+        model.visibleReferenceCues = [0, 1]
         model.navigate(1, tag: .image, from: .reference)
         try expect(model.referenceScrollCue == 1 && model.targetScrollCue == 0,
-                   "Image navigation can jump to an untagged TopSubs frame and scroll the other column")
+                   "Image navigation advances one image even when it is already visible, and scrolls the other column")
+        model.navigate(-1, tag: .image, from: .reference)
+        try expect(model.referenceScrollCue == 0, "Previous returns one image from the last navigation target")
         model.navigate(-1, tag: .image, from: .reference)
         try expect(model.referenceScrollCue == 1, "Previous from the first TopSubs image wraps to the last image")
+        model.visibleReferenceCues = [1]
+        model.navigate(1, tag: .image, from: .reference)
+        try expect(model.referenceScrollCue == 0, "Next wraps from the last TopSubs image to the first")
+        model.navigate(1, tag: .image, from: .reference)
+        try expect(model.referenceScrollCue == 1, "Next advances again before the viewport reports the first image as visible")
+        model.clearScrollCue(on: .reference)
+        model.visibleReferenceCues = [0]
+        model.navigate(1, tag: .image, from: .reference)
+        try expect(model.referenceScrollCue == 1, "After manual scrolling, navigation starts from the new viewport")
 
         try await waitUntil { model.target?.group != nil }
         try expect(reference.group == nil && reference.groupMatch == nil, "TopSubs starts outside automatic text groups")

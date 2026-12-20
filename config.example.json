@@ -201,7 +201,7 @@
   },
 
   "tools": {
-    // Optional. Missing mkvpropedit skips the MKV writing-application update.
+    // Required for editing MKV metadata in place.
     // "mkvpropedit": "/opt/homebrew/bin/mkvpropedit",
     // Optional absolute paths. Executables are discovered in /opt/homebrew/bin, /usr/local/bin and PATH.
     // "cm_analyze": "/path/to/cm_analyze",

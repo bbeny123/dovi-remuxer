@@ -49,6 +49,74 @@ public struct MediaName: Sendable {
 
 public enum Subtitles {
     private static let remuxCopies = "remux-subtitle-copies"
+    private static let suffixFlags: Set<String> = ["forced", "sdh", "cc", "commentary", "description", "vi", "hi"]
+
+    private static func languageTag(_ token: String) -> (code: String, label: String)? {
+        let code = Language.canonical(token)
+        guard (2...3).contains(token.count),
+              let label = Locale(identifier: "en").localizedString(forLanguageCode: code), label != code else { return nil }
+        return (code, label)
+    }
+
+    private static func filenameSuffix(_ stem: String) -> (language: (code: String, label: String)?, insertion: String.Index, forced: Bool) {
+        let words = stem.matches(of: /[^. _-]+/).map(\.range)
+        func word(_ index: Int) -> String { stem[words[index]].lowercased() }
+        var language: (code: String, label: String)?
+        var languageIndex: Int?
+        var fallback: Int?
+        var forced = false
+        var index = words.count - 1
+        while index > 0 {
+            let token = word(index)
+            if suffixFlags.contains(token) {
+                if token == "hi" || token == "vi" { fallback = fallback ?? index }
+                if token == "forced" { forced = true }
+                index -= 1
+                continue
+            }
+            if language == nil {
+                // Try a compound language tag before interpreting its region as a separate token.
+                for start in max(1, index - 2)...index {
+                    if start < index {
+                        let primary = stem[words[start]]
+                        // Keep release markers outside the language suffix.
+                        if primary == "DV" { continue }
+                        if primary == "SD", start + 1 == index, languageTag(token) != nil { continue }
+                        // Keep HI/VI as flags before a separate language, while allowing tags such as hi-IN.
+                        if suffixFlags.contains(word(start)), languageTag(token) != nil,
+                           primary != word(start) || stem[words[index]] == token { continue }
+                    }
+                    let candidate = stem[words[start].lowerBound..<words[index].upperBound].lowercased()
+                    guard let tag = candidate.wholeMatch(of: /([a-z]{2,3})(?:-[a-z]{4})?(?:-([a-z]{2}|[0-9]{3}))?/),
+                          let detected = languageTag(String(tag.1)) else { continue }
+                    if let region = tag.2, !Locale.Region(region.uppercased()).isISORegion { continue }
+                    language = detected; languageIndex = start
+                    index = start - 1
+                    break
+                }
+                if language != nil { continue }
+            }
+            if Int(token) != nil {
+                let separator = stem[words[index - 1].upperBound..<words[index].lowerBound]
+                index -= index > 1 && word(index - 1) == "track" && separator == "-" ? 2 : 1
+                continue
+            }
+            break
+        }
+        if language == nil, let fallback {
+            language = languageTag(word(fallback)); languageIndex = fallback
+        }
+        guard var start = languageIndex else { return (language, stem.endIndex, forced) }
+        while start > 1, suffixFlags.contains(word(start - 1)) { start -= 1 }
+        return (language, words[start - 1].upperBound, forced)
+    }
+
+    package static func editedFilenameStem(for url: URL) -> String {
+        var stem = url.deletingPathExtension().lastPathComponent
+        let insertion = filenameSuffix(stem).insertion
+        stem.insert(contentsOf: ".Edited", at: insertion)
+        return stem
+    }
 
     static func recordRemuxCopy(_ stamp: FileStamp, for input: URL) {
         guard let key = remuxCopyKey(stamp),
@@ -65,17 +133,10 @@ public enum Subtitles {
         var track = Track(source: url.standardizedFileURL.resolvingSymlinksInPath(), index: 0, kind: .subtitles, codec: "subrip")
         track.mkvID = 0
         track.isExternal = true; track.selected = true
-        let tokens = url.deletingPathExtension().lastPathComponent.lowercased()
-            .components(separatedBy: CharacterSet(charactersIn: ". _-"))
-        let flags = Set(["forced", "sdh", "cc", "commentary", "description", "vi", "hi"])
-        for token in tokens.dropFirst().reversed() {
-            if token == "forced" { track.forced = true; continue }
-            if flags.contains(token) || Int(token) != nil { continue }
-            let code = Language.canonical(token)
-            if track.language == "und", (2...3).contains(token.count), let label = Locale(identifier: "en").localizedString(forLanguageCode: code), label != code {
-                track.language = code; track.title = label; continue
-            }
-            break
+        let suffix = filenameSuffix(url.deletingPathExtension().lastPathComponent)
+        track.forced = suffix.forced
+        if let tag = suffix.language {
+            track.language = tag.code; track.title = tag.label
         }
         return track
     }

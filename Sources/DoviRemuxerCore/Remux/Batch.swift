@@ -58,7 +58,9 @@ public struct BatchRules: Equatable, Sendable {
 
 public struct RemuxConflict: LocalizedError, Sendable {
     public let destination: URL
-    public init(destination: URL) { self.destination = destination }
+    package let reserved: Bool
+    public init(destination: URL) { self.destination = destination; reserved = false }
+    package init(reservation: URL) { destination = reservation; reserved = true }
     public var errorDescription: String? { localized("Output file conflict: \(destination.path)") }
 }
 

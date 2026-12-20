@@ -48,6 +48,13 @@ extension HybridPlan {
 
 extension HybridJob {
     static let videoMuxVersion = "hybrid-video-mux-v7"
+    static func outputMuxVersion(_ output: HybridOutput) -> String {
+        switch output {
+        case .mkv: RemuxMKVMetadata.muxVersion
+        case .mp4: videoMuxVersion
+        default: ""
+        }
+    }
     enum OriginalRPUCheck { case hdr10, dolbyVision(Int) }
 
     func copyProfile5Sample(metadata: WorkingFileMetadata, store: WorkingFileStore, recipe: String,
@@ -259,7 +266,7 @@ extension HybridJob {
                 if timing != nil { frameCount = try service.videoFrameCount(plan.base, runner: runner, log: log) }
             }
         } else {
-            _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin"] + args), job: plan.base.lastPathComponent,
+            _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-stats"] + args), job: plan.base.lastPathComponent,
                                stage: stage, source: plan.base, log: log)
         }
         if let timing {
@@ -268,7 +275,7 @@ extension HybridJob {
     }
 
     private func copyHEVC(_ input: URL, to output: URL, filter: String?, stage: String) throws {
-        var args = ["-v", "error", "-nostdin", "-xerror", "-i", input.path, "-map", "0:V:0", "-c:v", "copy"]
+        var args = ["-v", "error", "-nostdin", "-stats", "-xerror", "-i", input.path, "-map", "0:V:0", "-c:v", "copy"]
         if let filter { args += ["-bsf:v", filter] }
         args += ["-f", "hevc", output.path]
         _ = try runner.run(ToolCommand(tools["ffmpeg"], args), job: plan.base.lastPathComponent, stage: stage, source: plan.base, log: log)

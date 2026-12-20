@@ -24,6 +24,8 @@ struct SubtitleTimingView: View {
         }.onDisappear {
             model.visibleTargetCues.removeAll()
             model.visibleReferenceCues.removeAll()
+            if model.target?.isImages == true { model.clearScrollCue(on: .target) }
+            if model.reference?.isImages == true { model.clearScrollCue(on: .reference) }
         }
     }
     private func column(_ source: SubtitleSource, cues: [SRTCue], side: SubtitleModel.Side) -> some View {
@@ -118,6 +120,9 @@ struct SubtitleTimingView: View {
                 .padding(.vertical, 8).padding(.leading, 8).padding(.trailing, 4)
             }
             .scrollPosition(position)
+            .onScrollPhaseChange { _, phase in
+                if source.isImages && phase == .interacting { model.clearScrollCue(on: side) }
+            }
             .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.01) { visible in
                 if let first = visible.first { (reference ? referenceAnchor : targetAnchor).id = first }
                 if reference { model.visibleReferenceCues = Set(visible) }

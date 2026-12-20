@@ -39,7 +39,7 @@ public struct HybridJob: Sendable {
         options.remux = options.remux.normalizedCheckpointDirectories
         let values = Settings(options: options, tracks: plan.tracks, attachments: plan.asset?.attachments.filter(\.selected).map(\.id) ?? [],
                               donorAttachments: plan.donorAsset?.attachments.filter(\.selected).map(\.id) ?? [], recipe: recipe)
-        let version = muxesContainer ? Self.videoMuxVersion : ""
+        let version = Self.outputMuxVersion(plan.resolvedOutput)
         let settings = version + String(decoding: try encoder.encode(values), as: UTF8.self)
         // Generate passes a resolved analysis FPS even when the final video uses Base timing.
         let preserveTiming = (preserveBaseTiming ?? plan.options.fps.isEmpty) && plan.options.remux.sampleSeconds == nil

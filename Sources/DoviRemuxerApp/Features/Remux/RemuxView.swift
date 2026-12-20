@@ -33,7 +33,9 @@ struct RemuxSourcesView: View {
     @Bindable var remux: RemuxWorkspace
     @State private var reviewSource: URL?
     var body: some View {
-        let previews = remux.previews
+        let planning = remux.currentPlanning
+        let statuses = remux.outputJobStatuses(planning)
+        let previews = remux.presentedPreviews(planning, statuses: statuses)
         let rules = remux.rules
         VStack(alignment: .leading, spacing: 12) {
             SourceListHeader(selection: remux.items.map { item in
@@ -54,7 +56,7 @@ struct RemuxSourcesView: View {
             } else {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(remux.items) { source in
-                        RemuxSourceCard(source: binding(source), rules: rules, preview: previews[source.url],
+                        RemuxSourceCard(source: binding(source), rules: rules, preview: previews[source.url], jobStatus: statuses[source.url],
                                         add: { model.chooseAuxiliary(for: source.url, hevc: $0) },
                                         drop: { model.dropInputs($0, onto: source.url) },
                                         remove: {

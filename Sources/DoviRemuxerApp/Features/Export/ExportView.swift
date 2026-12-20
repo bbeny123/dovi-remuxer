@@ -18,10 +18,14 @@ struct ExportView: View {
     var body: some View {
         let input = export.planningInput
         let planning = export.currentPlanning
-        let previews = planning?.previews ?? [:]
+        let statuses = export.outputJobStatuses(planning)
+        var previews = planning?.previews ?? [:]
+        for source in statuses.keys {
+            if let plan = planning?.plans[source] { previews[source] = .success(plan) }
+        }
         return VStack(spacing: 0) {
             RememberingHSplitView(size: context.rulesColumnSize, limits: 340...480, otherMinimum: 610, trailingPane: true) {
-                ScrollView { inputs(previews: previews).padding(16).frame(maxWidth: .infinity, alignment: .leading).containerRelativeFrame(export.items.isEmpty ? .vertical : []) }.frame(minWidth: 610, idealWidth: 740)
+                ScrollView { inputs(previews: previews, statuses: statuses).padding(16).frame(maxWidth: .infinity, alignment: .leading).containerRelativeFrame(export.items.isEmpty ? .vertical : []) }.frame(minWidth: 610, idealWidth: 740)
             } detail: {
                 ScrollView { rules(planning, previews: previews).padding(16).frame(maxWidth: .infinity, alignment: .leading) }
                     .frame(minWidth: 340, idealWidth: context.rulesColumnSize.value, maxWidth: 480)
@@ -42,7 +46,7 @@ struct ExportView: View {
         .onChange(of: context.configuration.findRPUInOutput) { export.planningRevision += 1 }
         .onChange(of: context.configuration.findRPUAtSource) { export.planningRevision += 1 }
     }
-    private func inputs(previews: [URL: Result<ExportPlan, Error>]) -> some View {
+    private func inputs(previews: [URL: Result<ExportPlan, Error>], statuses: [URL: JobStatus]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             SourceListHeader(selection: export.items.map { source in sourceBinding(source).selected },
                 clearDisabled: export.items.isEmpty && export.roots.isEmpty,
@@ -56,7 +60,7 @@ struct ExportView: View {
             } else {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(export.items) { source in
-                        ExportSourceCard(source: sourceBinding(source), options: export.options, preview: previews[source.url],
+                        ExportSourceCard(source: sourceBinding(source), options: export.options, preview: previews[source.url], jobStatus: statuses[source.url],
                                          applyFilters: { export.applyFilters(source: source.url, kind: $0) }, detect: { export.detect(source.url, context: context) }, remove: { export.remove(source.url) })
                     }
                 }

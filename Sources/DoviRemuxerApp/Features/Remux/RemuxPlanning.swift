@@ -102,7 +102,7 @@ struct RemuxPlanningResult: Sendable {
                     let outputs = [plan.output] + [plan.rpuOutput].compactMap { $0 }
                         + plan.subtitles.filter { $0.source.resolvingSymlinksInPath() != $0.destination.resolvingSymlinksInPath() }.map(\.destination)
                     if let output = outputs.first(where: { reserved.contains($0.resolvingSymlinksInPath()) }) {
-                        previews[plan.request.asset.url] = .failure(RemuxConflict(destination: output))
+                        previews[plan.request.asset.url] = .failure(RemuxConflict(reservation: output))
                     }
                 }
             }
@@ -134,6 +134,23 @@ extension RemuxWorkspace {
     }
 
     var previews: [URL: Result<RemuxPlan, Error>] { currentPlanning?.previews ?? [:] }
+    func outputJobStatuses(_ result: RemuxPlanningResult?) -> [URL: JobStatus] {
+        guard let result, let queue else { return [:] }
+        var statuses: [URL: JobStatus] = [:]
+        for (source, preview) in result.previews {
+            guard case .failure(let error) = preview, let plan = result.plans[source] else { continue }
+            statuses[source] = queue.outputJobStatus(error) { $0.remuxDraft == plan.request }
+        }
+        return statuses
+    }
+
+    func presentedPreviews(_ result: RemuxPlanningResult?, statuses: [URL: JobStatus]) -> [URL: Result<RemuxPlan, Error>] {
+        var previews = result?.previews ?? [:]
+        for source in statuses.keys {
+            if let plan = result?.plans[source] { previews[source] = .success(plan) }
+        }
+        return previews
+    }
     var diskAllocations: [DiskAllocation] { currentPlanning?.allocations ?? [] }
 
     func refreshPreviews(configuration: Configuration = Configuration()) async {

@@ -1095,6 +1095,7 @@
 "Output did not preserve Dolby Vision base layer compatibility." = "Output did not preserve Dolby Vision base layer compatibility.";
 "Output did not preserve Dolby Vision profile %lld." = "Output did not preserve Dolby Vision profile %lld.";
 "Output did not preserve the title." = "Output did not preserve the title.";
+"Output did not preserve the Matroska default frame duration." = "Output did not preserve the Matroska default frame duration.";
 "Output did not preserve the writing application." = "Output did not preserve the writing application.";
 "Output directory" = "Output directory";
 "Output file already exists: %@" = "Output file already exists: %@";
@@ -1730,9 +1731,6 @@
 "ffprobe and mkvmerge report different track counts for %@. Cannot safely match their IDs." = "ffprobe and mkvmerge report different track counts for %@. Cannot safely match their IDs.";
 "lossless audio" = "lossless audio";
 "mkvextract is unavailable; an original MKV title tag may still be present." = "mkvextract is unavailable; an original MKV title tag may still be present.";
-"mkvpropedit adds the application name to MKV metadata in place. If unavailable, this step is skipped." = "mkvpropedit adds the application name to MKV metadata in place. If unavailable, this step is skipped.";
-"mkvpropedit is unavailable; an original MKV title tag may still be present." = "mkvpropedit is unavailable; an original MKV title tag may still be present.";
-"mkvpropedit is unavailable; keeping the muxer's writing application." = "mkvpropedit is unavailable; keeping the muxer's writing application.";
 "out of range" = "out of range";
 "prores_ks" = "prores_ks";
 "s" = "s";

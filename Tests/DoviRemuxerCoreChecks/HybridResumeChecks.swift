@@ -105,6 +105,7 @@ func checkHybridResumption(_ root: URL, tools: Tools, runner: ToolRunner, raw: U
     try checkResumedHEVCCleanup(root, source: source, tools: tools, runner: runner)
     try checkUnchangedBaseResumption(root, raw: raw, tools: tools, runner: runner)
     try checkHybridBaseTimeline(root, video: source, tools: tools, runner: runner)
+    try checkHybridMatroskaFrameRate(root, config: config, service: service, runner: runner)
     try checkHybridHDR10Copy(root, raw: raw, donor: rpu, tools: tools, runner: runner)
     try checkHybridTrackOnlyAutoShift(root, raw: raw, rpu: rpu, tools: tools, runner: runner)
     try checkHybridInjectionFrameCount(root, source: source, rpu: rpu, tools: tools, runner: runner)
@@ -112,6 +113,143 @@ func checkHybridResumption(_ root: URL, tools: Tools, runner: ToolRunner, raw: U
     try checkHybridDonorSample(root, base: source, asset: asset, raw: raw, rpu: rpu, service: service, runner: runner)
     try checkHybridReorderedSample(root, rpu: rpu, service: service, runner: runner)
     print("✓ Backward resumption from Hybrid HEVC and Mux MKV passed with real muxers and missing upstream artifacts.")
+}
+
+private func checkHybridMatroskaFrameRate(_ root: URL, config: Configuration, service: RPUService, runner: ToolRunner) throws {
+    let tools = service.tools
+    let directory = root.appendingPathComponent("Hybrid MKV frame rate")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let raw = directory.appendingPathComponent("Raw.hevc"), video = directory.appendingPathComponent("DV.hevc")
+    let frames = 48
+    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "color=white:size=128x128:rate=24000/1001",
+        "-frames:v", String(frames), "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084",
+        "-colorspace", "bt2020nc", "-x265-params", "pools=1:frame-threads=1:log-level=error", raw.path]), job: "Hybrid MKV frame rate", stage: "Fixture")
+    let rpu = try service.sync(RPUFixtures.file("profile8.bin"), baseFrames: frames, shift: 0, runner: runner)
+    try service.inject(rpu, into: raw, output: video, source: raw, runner: runner)
+    let inspector = Inspector(tools: tools, temp: config.tempURL)
+    func read(_ tool: String, _ args: [String]) throws -> Data {
+        try runner.run(ToolCommand(tools[tool], args, allowedExitCodes: tool == "mkvpropedit" ? [0, 1] : [0]),
+                       job: "Hybrid MKV frame rate", stage: "Verify", capture: true)
+    }
+    func mode(_ file: URL) throws -> String {
+        let data = try read("mediainfo", ["--Inform=Video;%FrameRate_Mode%", file.path])
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    func timing(_ file: URL, track: String) throws -> Data {
+        try read("ffprobe", ["-v", "error", "-select_streams", track, "-show_entries", "packet=pts_time", "-of", "csv=p=0", file.path])
+    }
+    func defaultDuration(_ file: URL) throws -> Int64? {
+        let data = try read("mkvmerge", ["-J", file.path])
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let tracks = json?["tracks"] as? [[String: Any]]
+        let video = tracks?.first { $0["type"] as? String == "video" }?["properties"] as? [String: Any]
+        return video?["default_duration"] as? Int64
+    }
+    let audio = directory.appendingPathComponent("Audio.m4a")
+    _ = try read("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=2.1", "-c:a", "aac", audio.path])
+    for (frameRateMode, hasDefaultDuration) in [("CFR", true), ("VFR", true), ("VFR", false)] {
+        let name = hasDefaultDuration ? frameRateMode : frameRateMode + "-NoDefaultDuration"
+        let base = directory.appendingPathComponent(name + ".mkv")
+        var args = ["-o", base.path, "--timestamp-scale", "1000", "--default-duration", "0:24000/1001fps"]
+        if frameRateMode == "VFR" {
+            let timing = directory.appendingPathComponent("VFR.txt")
+            let values = (0..<frames).map { frame in
+                let milliseconds = Double(frame) * 1001 / 24
+                return String(milliseconds + 23.125 + (frame >= frames / 2 ? 20.375 : 0))
+            }
+            try ("# timestamp format v2\n" + values.joined(separator: "\n") + "\n").write(to: timing, atomically: true, encoding: .utf8)
+            args += ["--timestamps", "0:" + timing.path]
+        }
+        _ = try read("mkvmerge", args + ["=" + video.path, "=" + audio.path])
+        if !hasDefaultDuration {
+            _ = try read("mkvpropedit", [base.path, "--edit", "track:v1", "--delete", "default-duration"])
+            try expect(try defaultDuration(base) == nil, "VFR fixture has no DefaultDuration")
+        }
+        try expect(try mode(base) == frameRateMode, "Matroska fixture reports \(frameRateMode)")
+        let asset = try inspector.inspect(base, runner: runner)
+        var options = HybridOptions(input: base, configuration: config)
+        options.output = .mkv; options.useDonorRPU = false
+        options.fix.l5Mode = .manual; options.fix.area = ActiveArea(top: 2); options.fix.fixL6 = false
+        options.remux.outputDirectory = directory.appendingPathComponent("Output")
+        let tracks = TrackSelection.apply(to: asset.tracks, audioLanguages: [], srtLanguages: [])
+        for l5 in [L5Mode.manual, .keep] {
+            options.fix.l5Mode = l5
+            options.remux.filename = name + "." + l5.rawValue
+            let plan = try HybridPlan(base: base, asset: asset, tracks: tracks, options: options)
+            let events = Mutex<[LogEvent]>([])
+            let output = try HybridJob(plan: plan, tools: tools, service: service, runner: runner) { event in
+                events.withLock { $0.append(event) }
+            }.run()[0]
+            try expect(try mode(output) == frameRateMode && defaultDuration(output) == defaultDuration(base)
+                        && timing(output, track: "v:0") == timing(base, track: "v:0")
+                        && timing(output, track: "a:0") == timing(base, track: "a:0"),
+                       "Hybrid MKV preserves \(name) and microsecond Base PTS with L5 \(l5.rawValue)")
+            if l5 == .manual {
+                try expect(events.withLock { $0.contains { $0.tool == "ffmpeg" && $0.level == .tool && $0.message.contains("frame=") && $0.message.contains("time=") } },
+                           "Hybrid logs FFmpeg progress while extracting the Base")
+                if frameRateMode == "CFR" {
+                    let fixedAsset = try inspector.inspect(output, runner: runner)
+                    let fixedTracks = TrackSelection.apply(to: fixedAsset.tracks, audioLanguages: [], srtLanguages: [])
+                    for fixRPU in [false, true] {
+                        var remux = RemuxOptions(input: output, configuration: config)
+                        remux.format = .mkv; remux.outputDirectory = options.remux.outputDirectory
+                        remux.filename = fixRPU ? "Remux Matching L5" : "Remux Direct"
+                        remux.rpu.enabled = fixRPU; remux.rpu.l5 = .constant; remux.rpu.area = ActiveArea(top: 2)
+                        remux.rpu.fixL6 = false; remux.rpu.firstCut = false; remux.rpu.edgeCuts = false; remux.rpu.lastCut = false
+                        let request = RemuxRequest(asset: fixedAsset, tracks: fixedTracks, options: remux)
+                        let remuxed = try RemuxJob(tools: tools, runner: runner, service: service).run(request) { event in
+                            events.withLock { $0.append(event) }
+                        }.output
+                        if fixRPU {
+                            try expect(events.withLock { $0.contains { $0.level == .reused && $0.stage == "Fix RPU" } },
+                                       "The Remux fixture already matches the selected Fix RPU settings")
+                        }
+                        try expect(try timing(remuxed, track: "v:0") == timing(output, track: "v:0")
+                                    && timing(remuxed, track: "a:0") == timing(output, track: "a:0"),
+                                   "Direct Matroska copy preserves microsecond video and audio PTS with Fix RPU \(fixRPU)")
+                    }
+                }
+            }
+        }
+    }
+    let base = directory.appendingPathComponent("Coarse.mkv")
+    let donor = directory.appendingPathComponent("Donor.mkv")
+    _ = try read("mkvmerge", ["-o", base.path, "--timestamp-scale", "10000000", "--default-duration", "0:24000/1001fps",
+                             "=" + video.path, "=" + audio.path])
+    _ = try read("mkvmerge", ["-o", donor.path, "--timestamp-scale", "1000000", "--default-duration", "0:24000/1001fps",
+                             "=" + video.path, "--sync", "0:23", "=" + audio.path])
+    let asset = try inspector.inspect(base, runner: runner)
+    let donorAsset = try inspector.inspect(donor, runner: runner)
+    let tracks = TrackSelection.apply(to: asset.tracks.filter { $0.kind == .video } + donorAsset.tracks.filter { $0.kind == .audio },
+                                      audioLanguages: [], srtLanguages: [])
+    var options = HybridOptions(input: base, configuration: config)
+    options.output = .mkv; options.useDonorRPU = false; options.donorSources = [donor]
+    options.sync = .manual
+    options.fix.l5Mode = .manual; options.fix.area = ActiveArea(top: 2); options.fix.fixL6 = false
+    options.remux.outputDirectory = directory.appendingPathComponent("Output")
+    let plan = try HybridPlan(base: base, donor: donor, asset: asset, tracks: tracks, options: options, donorAsset: donorAsset)
+    let output = try HybridJob(plan: plan, tools: tools, service: service, runner: runner).run()[0]
+    try expect(try timing(output, track: "v:0") == timing(base, track: "v:0")
+                && timing(output, track: "a:0") == timing(donor, track: "a:0"),
+               "Hybrid MKV uses a grid that preserves both the coarse Base and the finer Donor audio PTS")
+
+    var remux = RemuxOptions(input: base, configuration: config)
+    remux.format = .mkv; remux.outputDirectory = options.remux.outputDirectory; remux.filename = "Mixed Remux"
+    remux.rpu.enabled = true; remux.rpu.l5 = .constant; remux.rpu.area = ActiveArea(top: 2)
+    let request = RemuxRequest(asset: asset, tracks: tracks, options: remux, additionalAssets: [donorAsset])
+    let remuxed = try RemuxJob(tools: tools, runner: runner, service: service).run(request).output
+    try expect(try timing(remuxed, track: "v:0") == timing(base, track: "v:0")
+                && timing(remuxed, track: "a:0") == timing(donor, track: "a:0"),
+               "Fix RPU preserves both the coarse Base and the finer additional audio PTS")
+
+    options.fps = "24"; options.donorSources = []; options.remux.filename = "Explicit 24"
+    let baseTracks = TrackSelection.apply(to: asset.tracks, audioLanguages: [], srtLanguages: [])
+    let explicit = try HybridPlan(base: base, asset: asset, tracks: baseTracks, options: options)
+    let cfr = try HybridJob(plan: explicit, tools: tools, service: service, runner: runner).run()[0]
+    let inputAudio = String(decoding: try timing(base, track: "a:0"), as: UTF8.self).split(separator: "\n")
+    let outputAudio = String(decoding: try timing(cfr, track: "a:0"), as: UTF8.self).split(separator: "\n")
+    try expect(try mode(cfr) == "CFR" && outputAudio.count == inputAudio.count && outputAudio.first == inputAudio.first,
+               "Explicit 24 fps remains CFR even with audio from a Base on a 10 ms grid")
 }
 
 private func checkHybridInjectionFrameCount(_ root: URL, source: URL, rpu: URL,

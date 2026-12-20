@@ -211,8 +211,8 @@ public struct Configuration: Codable, Equatable, Sendable {
 }
 
 public final class Tools: Sendable, Equatable {
-    public static let requiredNames = ["ffmpeg", "ffprobe", "mkvmerge", "dovi_tool", "mediainfo"]
-    public static let optionalNames = ["mkvpropedit", "cm_analyze"]
+    public static let requiredNames = ["ffmpeg", "ffprobe", "mkvmerge", "mkvpropedit", "dovi_tool", "mediainfo"]
+    public static let optionalNames = ["cm_analyze"]
     public let paths: [String: URL]
     private let executableStamps: [String: FileStamp]
     private let matroskaRPUExtraction = Mutex<Bool?>(nil)

@@ -9,6 +9,7 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     try checkExportIO(root, source: source, asset: asset, tools: tools)
     try checkPublishedExportIdentity(root, source: source, asset: asset, tools: tools, runner: runner)
     try checkExportRPUPublication(root, source: source, tools: tools, runner: runner)
+    try checkExportRPUDiscoveryDuringPublication(root, asset: asset, rpu: referenceRPU)
     try checkMetadataPublication(root, rpu: referenceRPU, tools: tools, runner: runner)
     try checkExportCheckpointDependencies(root, rpu: referenceRPU, service: service, runner: runner)
     var options = ExportOptions(configuration: configuration)

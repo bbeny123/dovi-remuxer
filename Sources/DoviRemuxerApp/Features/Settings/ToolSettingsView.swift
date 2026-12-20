@@ -13,7 +13,6 @@ struct ToolSettingsView: View {
                 ForEach(Tools.requiredNames, id: \.self) { path($0) }
             }
             SettingsCard(localized("Optional tools")) {
-                Text(localized("mkvpropedit adds the application name to MKV metadata in place. If unavailable, this step is skipped.")).foregroundStyle(.secondary)
                 ForEach(Tools.optionalNames, id: \.self) { path($0) }
             }
             SettingsCard(localized("FEL reconstruction")) {

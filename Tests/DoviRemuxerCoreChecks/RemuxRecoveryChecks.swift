@@ -8,9 +8,6 @@ func checkDeletedRemuxOutput(_ root: URL, asset: MediaAsset, tools: Tools, runne
     request.options.outputDirectory = root.appendingPathComponent("deleted-remux-output"); request.options.format = .mkv
     request = try request.identifyForMKV(tools: tools, runner: runner)
     let plan = try request.plan()
-    guard tools.paths["mkvpropedit"] != nil else {
-        print("SKIP: deleted-output writing application requires optional mkvpropedit"); return
-    }
     let version = try runner.run(ToolCommand(tools["mkvmerge"], ["--version"]), job: "Remux recovery", stage: "Fixture", capture: true)
     let muxer = String(decoding: version, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     let expected = ApplicationIdentity.writingApplication + " + " + muxer

@@ -534,34 +534,34 @@ import DoviRemuxerCore
             }
         } catch { self.error = error.localizedDescription }
     }
+    func clearScrollCue(on side: Side) {
+        if side == .reference { referenceScrollCue = nil }
+        else { targetScrollCue = nil }
+    }
+
     func navigate(_ direction: Int, tag: Tag, from side: Side) {
         let isReference = side == .reference
         guard let source = isReference ? reference : target, source.isImages == (tag == .image) else { return }
         let cues = isReference ? right : left
-        let matching = cues.indices.filter { tag.matches(cues[$0]) }
-        guard !matching.isEmpty else { return }
-        let matchingSet = Set(matching)
         let visibleCues = isReference ? visibleReferenceCues : visibleTargetCues
-        let visible = cues.indices.filter { visibleCues.contains(cues[$0].id) }
         let lastRequest = isReference ? referenceScrollCue : targetScrollCue
         let current = lastRequest.flatMap { id in cues.firstIndex(where: { $0.id == id }) }
-        let start = visible.first ?? current ?? -1, end = visible.last ?? current ?? -1
         let target: Int?
-        if direction > 0 {
+        if tag == .image {
+            guard !cues.isEmpty else { return }
+            // The scroll request can change before SwiftUI reports the updated viewport.
+            let anchor = current ?? cues.firstIndex { visibleCues.contains($0.id) }
+            let next = (anchor ?? (direction > 0 ? -1 : 0)) + (direction > 0 ? 1 : -1)
+            target = (next + cues.count) % cues.count
+        } else if direction > 0 {
             // Within a long consecutive run, advance to the first cue below the viewport.
-            target = matching.first { $0 > end } ?? matching.first
-        } else if tag == .image {
-            target = matching.last { $0 < start } ?? matching.last
+            let last = cues.lastIndex { visibleCues.contains($0.id) } ?? current ?? -1
+            target = cues.indices.first { $0 > last && tag.matches(cues[$0]) } ?? cues.firstIndex(where: tag.matches)
         } else {
-            let previous = matching.last { $0 < start }
-            if var previous {
-                while previous > 0, matchingSet.contains(previous - 1) { previous -= 1 }
-                target = previous
-            } else {
-                var last = matching.last!
-                while last > 0, matchingSet.contains(last - 1) { last -= 1 }
-                target = last
-            }
+            let first = cues.firstIndex { visibleCues.contains($0.id) } ?? current ?? -1
+            var previous = cues.indices.last { $0 < first && tag.matches(cues[$0]) } ?? cues.lastIndex(where: tag.matches)
+            while let index = previous, index > 0, tag.matches(cues[index - 1]) { previous = index - 1 }
+            target = previous
         }
         guard let target else { return }
         let cue = cues[target]
@@ -579,8 +579,11 @@ import DoviRemuxerCore
     }
     func export(_ source: SubtitleSource) {
         guard !source.loading else { return }
-        let panel = NSSavePanel(); panel.nameFieldStringValue = source.url.deletingPathExtension().lastPathComponent + ".Edited.srt"
-        panel.directoryURL = source.url.deletingLastPathComponent(); panel.allowedContentTypes = [UTType(filenameExtension: "srt")!]
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "srt")!]
+        // The save panel appends the extension for its selected type.
+        panel.nameFieldStringValue = Subtitles.editedFilenameStem(for: source.url)
+        panel.directoryURL = source.url.deletingLastPathComponent()
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try export(source, to: url, replacingExisting: true); status = localized("Saved \(url.lastPathComponent)") }
         catch { self.error = error.localizedDescription }

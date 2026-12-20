@@ -5,6 +5,7 @@ struct RemuxSourceCard: View {
     @Binding var source: RemuxSource
     let rules: BatchRules
     let preview: Result<RemuxPlan, Error>?
+    var jobStatus: JobStatus? = nil
     let add: (Bool) -> Void
     let drop: ([URL]) -> Bool
     let remove: () -> Void
@@ -36,6 +37,7 @@ struct RemuxSourceCard: View {
         return result
     }
     private func status(reviews: [(name: String, detail: String)]) -> (title: String, color: Color) {
+        if let jobStatus { return (jobStatus.title, .accentColor) }
         if source.status == .ready, case .failure(let error) = preview {
             return (error is RemuxConflict ? localized("Conflict") : localized("Invalid"), .red)
         }

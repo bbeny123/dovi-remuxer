@@ -20,7 +20,8 @@ struct RemuxPreview: View {
     }
 
     var body: some View {
-        let previews = remux.previews
+        let planning = remux.currentPlanning
+        let previews = remux.presentedPreviews(planning, statuses: remux.outputJobStatuses(planning))
         let canCopyCommands = model.tools != nil && remux.items.contains { $0.selected && (try? previews[$0.url]?.get()) != nil }
         let requests = commandsExpanded && model.tools != nil ? remux.items.filter(\.selected).compactMap { try? previews[$0.url]?.get().request } : []
         VStack(alignment: .leading, spacing: 16) {
@@ -36,7 +37,7 @@ struct RemuxPreview: View {
                     Button(localized("Commands")) { commandsExpanded.toggle() }.buttonStyle(.plain).textHover()
                     InfoTip(text: localized("Plans for selected files, in queue order. Fix RPU first analyses metadata. Commands under ‘Only if RPU is unchanged’ bypass injection; changed RPU requires additional video stages, resolved at runtime. Completed stages are reused when resuming."))
                     Spacer(minLength: 0).contentShape(Rectangle()).onTapGesture { commandsExpanded.toggle() }
-                    Button { Task { await copyCommands() } } label: { Image(systemName: "doc.on.doc") }
+                    Button { Task { await copyCommands(previews) } } label: { Image(systemName: "doc.on.doc") }
                         .buttonStyle(.plain).iconHover()
                         .controlSize(.small).disabled(!canCopyCommands)
                         .help(localized("Copy commands for valid selected files."))
@@ -120,8 +121,7 @@ struct RemuxPreview: View {
         { event in Task { @MainActor in model.append(event) } }
     }
 
-    private func copyCommands() async {
-        let previews = remux.previews
+    private func copyCommands(_ previews: [URL: Result<RemuxPlan, Error>]) async {
         let plans = remux.items.filter(\.selected).compactMap { item in try? previews[item.url]?.get() }
             .map { (plan: $0, pendingL5: needsL5Detection($0)) }
         let tools = model.tools

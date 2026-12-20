@@ -163,7 +163,7 @@ public struct ExportPlan: Equatable, Sendable {
         self.enhancementLayer = enhancementLayer ?? (needsLayerConfirmation ? nil : video?.dvProfile == 7)
         let name = MediaName(input), prefix = try MediaName.safeComponent(name.title)
         var directory = options.outputDirectory ?? input.deletingLastPathComponent()
-        if options.createSubfolder { directory.appendPathComponent(try MediaName.safeComponent(name.episode ?? prefix)) }
+        if options.createSubfolder { directory.appendPathComponent(try MediaName.safeComponent(name.episode ?? prefix), isDirectory: true) }
         self.outputDirectory = directory
         var items: [Item] = [], skipped: [String] = [], warnings: [String] = []
         if needsLayerConfirmation { warnings.append(localized("BL/EL: layers will be checked at Run.")) }
@@ -248,7 +248,7 @@ public struct ExportPlan: Equatable, Sendable {
     public func task(tools: Tools, service: RPUService) throws -> JobTask {
         let originals = originalRPULookup(configuration: service.configuration).inputs.map { URL(fileURLWithPath: $0.path) }
         return try JobTask(kind: "Export", input: input, sources: [input] + originals, outputs: outputs, temp: options.tempDirectory,
-                    commands: commands(tools: tools)) { runner, log in
+                    commands: commands(tools: tools), export: self) { runner, log in
             try ExportJob(plan: self, tools: tools, service: service, runner: runner, log: log).run()
         }
     }

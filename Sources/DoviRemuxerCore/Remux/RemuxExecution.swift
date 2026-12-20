@@ -1,6 +1,6 @@
 import Foundation
 
-// Resolves the same paths and commands for preview and execution, without creating any files.
+// Resolves paths and initial commands for preview and execution, without creating any files.
 public struct RemuxExecution: Sendable {
     public let inputs: [FileStamp]
     public let signature: String
@@ -17,6 +17,8 @@ public struct RemuxExecution: Sendable {
     public let mux: ToolCommand
     public let writingApplication: String?
     let writeColorRecord: Bool
+    let mkvDefaultDuration: RemuxMKVMetadata.DefaultDuration?
+    let mkvTimestampScale: RemuxMKVMetadata.TimestampScale?
     // Application tagging stays internal to execution, outside user-facing command previews.
     public var commands: [ToolCommand] { [preparation?.command, mux].compactMap { $0 } }
 
@@ -26,8 +28,10 @@ public struct RemuxExecution: Sendable {
         let label = try plan.format == .mp4 ? tools.writingApplications.label(tools["ffmpeg"], runner: runner) : nil
         let selectedVideo = plan.request.chosen.first
         let writeColorRecord = try plan.format == .mp4 && selectedVideo?.writesMP4ColorRecord(tools: tools, runner: runner, log: log) == true
+        let mkvDefaultDuration = try RemuxMKVMetadata.outputDefaultDuration(plan, video: selectedVideo, tools: tools, runner: runner, log: log)
+        let mkvTimestampScale = try RemuxMKVMetadata.timestampScale(plan, tools: tools, runner: runner, log: log)
         let command = try plan.command(to: URL(fileURLWithPath: "/REMUX_OUTPUT"), tools: tools, writingApplication: label,
-                                       writeColorRecord: writeColorRecord)
+                                       writeColorRecord: writeColorRecord, mkvTimestampScale: mkvTimestampScale?.value)
         struct Signature: Encodable {
             let version = 6
             let application = ApplicationIdentity.writingApplication
@@ -39,13 +43,19 @@ public struct RemuxExecution: Sendable {
             let restoresMP4DV: Bool
             let clipsTextSample: Bool?
             let dvBLCompatibilityID: Int?
+            let mkvDefaultDuration: Int64?
+            let clearsMKVDefaultDuration: Bool?
+            let mkvSampleTimestampGrid: Int?
         }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let data = Signature(inputs: inputs, executable: command.executable.path, arguments: command.arguments,
                              output: plan.output.path, copies: plan.subtitles.map { $0.destination.path },
                              restoresMP4DV: plan.restoresMP4DV,
                              clipsTextSample: plan.clipsMKVSubtitles ? true : nil,
-                             dvBLCompatibilityID: plan.expectedDVCompatibilityID)
+                             dvBLCompatibilityID: plan.expectedDVCompatibilityID,
+                             mkvDefaultDuration: mkvDefaultDuration?.nanoseconds,
+                             clearsMKVDefaultDuration: mkvDefaultDuration.map { $0.nanoseconds == nil } == true ? true : nil,
+                             mkvSampleTimestampGrid: mkvTimestampScale?.sampleGrid)
         let signature = FileStamp.hash(String(decoding: try encoder.encode(data), as: UTF8.self))
         let shortKey = String(signature.prefix(16))
         let folder = try TemporaryStorage.operationDirectory(plan.request.asset.url, kind: "remux-" + shortKey, root: plan.request.options.tempDirectory)
@@ -61,9 +71,11 @@ public struct RemuxExecution: Sendable {
             preparation = Preparation(tracks: [video], output: output, staging: staging, command: RemuxMux.matroska(tools, args))
         } else { preparation = nil }
         mux = try plan.command(to: partial, tools: tools, preparedMKV: preparation?.output, writingApplication: label,
-                               writeColorRecord: writeColorRecord)
+                               writeColorRecord: writeColorRecord, mkvTimestampScale: mkvTimestampScale?.value)
         writingApplication = label
         self.writeColorRecord = writeColorRecord
+        self.mkvDefaultDuration = mkvDefaultDuration
+        self.mkvTimestampScale = mkvTimestampScale
         self.inputs = inputs; self.signature = signature; self.folder = folder; self.partial = partial
     }
 }

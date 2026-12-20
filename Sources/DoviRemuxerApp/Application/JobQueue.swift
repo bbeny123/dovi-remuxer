@@ -87,6 +87,15 @@ fileprivate struct JobLeases: Sendable {
             .flatMap { [$0.input] + $0.task.sources + $0.task.outputs })
     }
     var active: QueuedJob? { jobs.first { $0.status.active } }
+    func outputJobStatus(_ error: Error, matching matches: (JobTask) -> Bool) -> JobStatus? {
+        guard let conflict = error as? RemuxConflict, conflict.reserved else { return nil }
+        let destination = conflict.destination.resolvingSymlinksInPath().path
+        return jobs.reversed().first { job in
+            (job.status == .waiting || job.status.active) && matches(job.task) && job.task.outputs.contains {
+                $0.path == destination || $0.resolvingSymlinksInPath().path == destination
+            }
+        }?.status
+    }
     var waitingCount: Int { jobs.filter { $0.status == .waiting }.count }
     var completedCount: Int { jobs.lazy.filter { $0.status == .done }.count }
     var hasWork: Bool { active != nil || waitingCount > 0 }

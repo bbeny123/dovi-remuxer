@@ -1,6 +1,34 @@
 import Foundation
 import DoviRemuxerCore
 
+func checkExportRPUDiscoveryDuringPublication(_ root: URL, asset: MediaAsset, rpu: URL) throws {
+    let manager = FileManager.default
+    let directory = root.appendingPathComponent("pending-rpu-publication")
+    var configuration = Configuration()
+    configuration.tempDirectory = directory.appendingPathComponent("temp").path
+    var options = ExportOptions(configuration: configuration)
+    options.outputDirectory = directory.appendingPathComponent("output")
+    options.kinds = [.rpu]
+    let plan = try ExportPlan(input: asset.url, asset: asset, options: options)
+    let output = plan.outputs[0]
+    let workspace = try TaskWorkspace(input: asset.url, kind: "export", root: options.tempDirectory, runner: ToolRunner(), log: { _ in })
+    var staged: URL?
+    let publication = Result {
+        try workspace.stage("Streams", inputs: [asset.url], settings: "full", outputs: [output], exportedEmbeddedRPU: true) { files in
+            staged = files[0]
+            try manager.copyItem(at: rpu, to: files[0])
+            try manager.copyItem(at: rpu, to: output)
+        }
+    }
+    guard case .failure = publication, let staged else { throw DoviRemuxerError("Expected the unrelated RPU to block publication") }
+    try expect(plan.reusableOutputs(in: [output], configuration: configuration).isEmpty,
+               "An unrelated Original with the same bytes is still a conflict")
+    try manager.removeItem(at: output)
+    try manager.moveItem(at: staged, to: output)
+    try expect(plan.reusableOutputs(in: [output], configuration: configuration) == [output],
+               "A verified RPU being published remains an output instead of becoming its own input")
+}
+
 func checkExportCheckpointDependencies(_ root: URL, rpu: URL, service: RPUService, runner: ToolRunner) throws {
     var configuration = Configuration(); configuration.tempDirectory = root.path
     var options = ExportOptions(configuration: configuration)

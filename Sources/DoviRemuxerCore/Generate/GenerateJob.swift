@@ -139,7 +139,7 @@ public struct GenerateJob: Sendable {
         options.remux = options.remux.normalizedCheckpointDirectories
         let values = Settings(options: options, tracks: tracks, attachments: plan.asset?.attachments.filter(\.selected).map(\.id) ?? [],
                               donorAttachments: plan.donorAsset?.attachments.filter(\.selected).map(\.id) ?? [])
-        let version = [.mkv, .mp4].contains(plan.resolvedOutput) ? HybridJob.videoMuxVersion : ""
+        let version = HybridJob.outputMuxVersion(plan.resolvedOutput)
         return version + plan.donorL6TimingVersion + String(decoding: try encoder.encode(values), as: UTF8.self)
     }
     private func frameRate(_ prepared: GeneratePrepared) throws -> String {

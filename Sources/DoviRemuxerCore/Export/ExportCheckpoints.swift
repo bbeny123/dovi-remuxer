@@ -75,7 +75,7 @@ extension ExportPlan {
             guard existing.contains(item.output), let checkpoint = try? checkpoint(for: item, originalRPUKey: rpuKey) else { return nil }
             return (checkpoint.name, checkpoint.settings, item.output)
         }
-        var reusable = Set(TaskWorkspace.publishedFiles(in: folder, input: input, matching: checkpoints).keys)
+        var reusable = Set(TaskWorkspace.publishedFiles(in: folder, input: input, matching: checkpoints, includingPendingPublication: true).keys)
         if rpuKey.isEmpty, let item = items.first(where: { $0.kind == .rpu }), existing.contains(item.output), !reusable.contains(item.output),
            publishedOriginalRPU(for: item) != nil {
             reusable.insert(item.output)

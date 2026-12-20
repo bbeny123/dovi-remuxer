@@ -2,6 +2,10 @@ import Foundation
 import Synchronization
 
 enum RemuxSubtitles {
+    static func clipsInMKVSample(_ track: Track) -> Bool {
+        track.kind == .subtitles && (track.isExternal || track.codec == "subrip" || track.codec == "mov_text")
+    }
+
     struct Prepared {
         var plan: RemuxPlan
         let omitted: [String]
@@ -89,7 +93,7 @@ enum RemuxSubtitles {
         }
 
         if let seconds = containerSample {
-            let internalText = subtitles.filter { !$0.isExternal && ["subrip", "mov_text"].contains($0.codec) }
+            let internalText = subtitles.filter { !$0.isExternal && clipsInMKVSample($0) }
             for source in Set(internalText.map(\.source)).sorted(by: { $0.path < $1.path }) {
                 let tracks = internalText.filter { $0.source == source }
                 let offset = plan.muxOffset(for: source)

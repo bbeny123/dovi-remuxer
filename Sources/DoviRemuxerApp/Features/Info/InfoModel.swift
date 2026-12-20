@@ -606,13 +606,13 @@ struct InfoRPUAvailabilityRequest: Equatable {
         return values.joined(separator: "\n")
     }
     func automaticReadTrigger(_ context: RemuxModel) -> String {
-        automaticSettingsKey(context) + "|\(reimportRevision)"
+        automaticSettingsKey(context) + "|\(reimportRevision)|\(isComparison && previewFiles != nil)"
     }
     private struct AutomaticReadKey: Equatable {
         let settings: String
         let sources: [String]
     }
-    @ObservationIgnored private var lastAutomaticKey: AutomaticReadKey?
+    private var lastAutomaticKey: AutomaticReadKey?
     private var cancelledAutomaticKey: String?
     private struct ComparisonWorkKey: Hashable {
         let sources: [FileStamp]

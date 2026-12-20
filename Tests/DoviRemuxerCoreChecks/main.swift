@@ -157,6 +157,38 @@ for name in ["Film.pol.forced.srt", "Film-FORCED.pl.srt", "Film.FORCED.pol.srt"]
     try expect(track.language == "pol" && track.forced, "language and forced are independent: \(name)")
 }
 try expect(!Subtitles.track(at: URL(fileURLWithPath: "/Forced.Notice.pol.srt")).forced, "forced in the movie title is not a suffix flag")
+for (source, expected) in [
+    ("The Devil Wears Prada 2.pl.srt", "The Devil Wears Prada 2.Edited.pl"),
+    ("Film.pl.srt", "Film.Edited.pl"), ("Film.POL.forced.srt", "Film.Edited.POL.forced"),
+    ("Film.pt-BR.sdh.srt", "Film.Edited.pt-BR.sdh"), ("Film.1080p.srt", "Film.1080p.Edited"),
+    ("Film.en.sdh.track-2.srt", "Film.Edited.en.sdh.track-2"), ("Film.forced.pl.srt", "Film.Edited.forced.pl"),
+    ("Film.hi.srt", "Film.Edited.hi"), ("Film.vi.forced.srt", "Film.Edited.vi.forced"),
+    ("Film.en.hi.srt", "Film.Edited.en.hi"),
+    ("Film-pl.srt", "Film.Edited-pl"), ("Film_pl.srt", "Film.Edited_pl"),
+    ("Film.DV-pl.srt", "Film.DV.Edited-pl"),
+    ("Film.SD-pl.srt", "Film.SD.Edited-pl"), ("Film.sd-PL.srt", "Film.Edited.sd-PL"),
+    ("Film.HI-pl.srt", "Film.Edited.HI-pl"),
+    ("Film.pl-en.srt", "Film.pl.Edited-en"),
+    ("Film forced-pl.srt", "Film.Edited forced-pl"),
+    ("Film.zh-Hant-TW.srt", "Film.Edited.zh-Hant-TW"),
+    ("Film.srt", "Film.Edited")
+] {
+    try expect(Subtitles.editedFilenameStem(for: URL(fileURLWithPath: "/" + source)) == expected, "Edited subtitle save stem for \(source)")
+}
+for (source, language) in [("Film-pl.srt", "pol"), ("Film_pl.srt", "pol"), ("Film forced-pl.srt", "pol"),
+                           ("Film.DV-pl.srt", "pol"), ("Film.HI-pl.srt", "pol"), ("Film.vi-pl.srt", "pol"),
+                           ("Film.SD-pl.srt", "pol"), ("Film.SD-PL.srt", "pol"),
+                           ("Film.sd-PL.srt", "snd"), ("Film.SD-PK.srt", "snd"), ("Film.SD-Latn-PL.srt", "snd"),
+                           ("Film.pl-en.srt", "eng"), ("Film.en-GB.srt", "eng"), ("Film.es-419.srt", "spa"),
+                           ("Film.hi-IN.srt", "hin"), ("Film.vi-VN.srt", "vie"),
+                           ("Film.hi.srt", "hin"), ("Film.en.hi.srt", "eng"), ("Film.pt-BR.sdh.srt", "por"),
+                           ("Film.en.sdh.track-2.srt", "eng")] {
+    let input = URL(fileURLWithPath: "/" + source)
+    let edited = URL(fileURLWithPath: "/" + Subtitles.editedFilenameStem(for: input)).appendingPathExtension("srt")
+    let before = Subtitles.track(at: input), after = Subtitles.track(at: edited)
+    try expect(before.language == language && after.language == language && before.forced == after.forced,
+               "Subtitle language and flags survive an Edited save for \(source)")
+}
 for (code, expected) in [("pol", "pl"), ("eng", "en"), ("ger", "de"), ("fre", "fr"), ("cze", "cs"), ("dut", "nl"), ("chi", "zh"), ("ukr", "uk"), ("pl", "pl"), ("und", "und"), ("fil", "fil")] {
     try expect(Language.filenameCode(code) == expected, "sidecar language code: \(code)")
 }

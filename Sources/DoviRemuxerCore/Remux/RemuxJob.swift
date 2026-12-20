@@ -162,7 +162,8 @@ public final class RemuxJob: Sendable {
                     let mux = try subtitles.plan.command(to: partial, tools: tools,
                         preparedMKV: execution.preparation == nil ? nil : checkpoint.prepared.map { URL(fileURLWithPath: $0.path) },
                         chapters: chapters.map { URL(fileURLWithPath: $0.path) }, writingApplication: execution.writingApplication,
-                        writeColorRecord: execution.writeColorRecord)
+                        writeColorRecord: execution.writeColorRecord,
+                        mkvTimestampScale: try execution.mkvTimestampScale?.forMuxing(subtitles.plan, runner: runner))
                     try RemuxMux.run(mux, tools: tools, runner: runner, job: plan.output, stage: LogStage.mux, source: plan.output, log: forward)
                     try runner.checkCancellation()
                     try checkMuxInputs()
@@ -187,39 +188,35 @@ public final class RemuxJob: Sendable {
             }
             if checkpoint.published == nil {
                 if plan.format == .mkv, !checkpoint.metadataWritten {
-                    if let editor = tools.paths["mkvpropedit"], FileManager.default.isExecutableFile(atPath: editor.path) {
-                        // Preserve the actual muxer, even if tools were upgraded before a retry.
-                        let existing = try writingApplication(partial, log: forward)
-                        let prefix = ApplicationIdentity.writingApplication + " + "
-                        let label = existing.hasPrefix(prefix) ? existing : prefix + existing
-                        var arguments = [partial.path, "--edit", "info", "--set", "writing-application=" + label]
-                        let tagFile = folder.appendingPathComponent("tags-" + UUID().uuidString + ".xml")
-                        defer { try? FileManager.default.removeItem(at: tagFile) }
-                        if needsTitleTagCleanup {
-                            if let extractor = tools.paths["mkvextract"] {
-                                if let tags = try RemuxMKVMetadata.titleTags(partial, title: plan.request.options.title,
-                                                                            extractor: extractor, runner: runner, log: forward) {
-                                    try tags.write(to: tagFile, options: .atomic)
-                                    arguments += ["--tags", "all:" + tagFile.path]
-                                }
-                            } else {
-                                emit(localized("Writing application"), .warning, localized("mkvextract is unavailable; an original MKV title tag may still be present."))
+                    // Preserve the actual muxer, even if tools were upgraded before a retry.
+                    let existing = try writingApplication(partial, log: forward)
+                    let prefix = ApplicationIdentity.writingApplication + " + "
+                    let label = existing.hasPrefix(prefix) ? existing : prefix + existing
+                    var arguments = [partial.path, "--edit", "info", "--set", "writing-application=" + label]
+                    if let duration = execution.mkvDefaultDuration {
+                        arguments += ["--edit", "track:v1"] + duration.editArguments
+                    }
+                    let tagFile = folder.appendingPathComponent("tags-" + UUID().uuidString + ".xml")
+                    defer { try? FileManager.default.removeItem(at: tagFile) }
+                    if needsTitleTagCleanup {
+                        if let extractor = tools.paths["mkvextract"] {
+                            if let tags = try RemuxMKVMetadata.titleTags(partial, title: plan.request.options.title,
+                                                                        extractor: extractor, runner: runner, log: forward) {
+                                try tags.write(to: tagFile, options: .atomic)
+                                arguments += ["--tags", "all:" + tagFile.path]
                             }
+                        } else {
+                            emit(localized("Writing application"), .warning, localized("mkvextract is unavailable; an original MKV title tag may still be present."))
                         }
-                        let edit = ToolCommand(editor, arguments, allowedExitCodes: [0, 1])
-                        // Persist intent before an in-place edit: cancellation may change the file stamp.
-                        // A retry validates and edits this same completed mux instead of remuxing it.
-                        checkpoint.editingMetadata = true
-                        try save()
-                        _ = try runner.run(edit, job: plan.output.lastPathComponent, stage: localized("Writing application"), source: plan.output, log: forward)
-                        guard try writingApplication(partial, log: forward) == label else {
-                            throw DoviRemuxerError(localized("Output did not preserve the writing application."))
-                        }
-                    } else {
-                        emit(localized("Writing application"), .stage, localized("mkvpropedit is unavailable; keeping the muxer's writing application."))
-                        if needsTitleTagCleanup {
-                            emit(localized("Writing application"), .warning, localized("mkvpropedit is unavailable; an original MKV title tag may still be present."))
-                        }
+                    }
+                    let edit = ToolCommand(tools["mkvpropedit"], arguments, allowedExitCodes: [0, 1])
+                    // Persist intent before an in-place edit: cancellation may change the file stamp.
+                    // A retry validates and edits this same completed mux instead of remuxing it.
+                    checkpoint.editingMetadata = true
+                    try save()
+                    _ = try runner.run(edit, job: plan.output.lastPathComponent, stage: localized("Writing application"), source: plan.output, log: forward)
+                    guard try writingApplication(partial, defaultDuration: execution.mkvDefaultDuration, log: forward) == label else {
+                        throw DoviRemuxerError(localized("Output did not preserve the writing application."))
                     }
                     checkpoint.muxed = try FileStamp(partial)
                     checkpoint.metadataWritten = true; checkpoint.editingMetadata = false
@@ -387,8 +384,15 @@ public final class RemuxJob: Sendable {
             return tags.contains { key, value in key.uppercased() == "TITLE" && (key != "title" || value != track.title) }
         }
     }
-    private func writingApplication(_ url: URL, log: @escaping LogSink) throws -> String {
-        let properties = try RemuxMKVMetadata.properties(url, tools: tools, runner: runner, log: log)
+    private func writingApplication(_ url: URL, defaultDuration: RemuxMKVMetadata.DefaultDuration? = nil, log: @escaping LogSink) throws -> String {
+        let document = try RemuxMKVMetadata.identify(url, tools: tools, runner: runner, log: log)
+        if let defaultDuration {
+            guard let video = RemuxMKVMetadata.videoTracks(document).first?["properties"] as? [String: Any],
+                  (video["default_duration"] as? Int64) == defaultDuration.nanoseconds else {
+                throw DoviRemuxerError(localized("Output did not preserve the Matroska default frame duration."))
+            }
+        }
+        let properties = try RemuxMKVMetadata.properties(document)
         guard let value = properties["writing_application"] as? String, !value.isEmpty else {
             throw DoviRemuxerError(localized("Cannot read the writing application."))
         }

@@ -42,6 +42,17 @@ extension DoviRemuxerAppChecks {
         model.comparison = prepared
         let expected = try processed.map { try service.frame($0, index: 5, runner: ToolRunner()) }
         try expect(model.frameReports == expected, "Frame previews use each processed RPU at the same index, without applying shift again")
+        do {
+            // Return to a cached checksum request with the same reference, selected source and frame.
+            model.comparisonTrim += 1
+            model.comparisonTrim -= 1
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 550), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: RPUComparisonView(info: model, context: local, queue: queue))
+            window.orderBack(nil)
+            defer { window.close() }
+            try await waitUntil { model.frameReports == expected && !model.busy && !model.automaticReadPending(context: local) }
+        }
         model.showingFrame = false; try await refresh()
         try expect(model.reports.count == 2 && model.reports.allSatisfy { !$0.contains("MediaInfo") && $0.contains("Dolby Vision RPU") },
                    "Comparison reports contain RPU data and exclude MediaInfo")

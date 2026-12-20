@@ -5,6 +5,7 @@ struct ExportSourceCard: View {
     @Binding var source: ExportSource
     let options: ExportOptions
     let preview: Result<ExportPlan, Error>?
+    let jobStatus: JobStatus?
     let applyFilters: (ExportKind?) -> Void
     let detect: () -> Void
     let remove: () -> Void
@@ -13,11 +14,12 @@ struct ExportSourceCard: View {
     private var trackKinds: [ExportKind] { [ExportKind.mp3, .srt, .topsubs].filter { options.kinds.contains($0) } }
     private var failure: String? {
         if let error = source.error { return error }
-        if source.status == .ready, case .failure(let error) = preview { return error.localizedDescription }
+        if jobStatus == nil, source.status == .ready, case .failure(let error) = preview { return error.localizedDescription }
         return nil
     }
     private var warnings: [String] { (try? preview?.get().warnings) ?? [] }
     private var status: (String, Color) {
+        if let jobStatus { return (jobStatus.title, .accentColor) }
         if failure != nil {
             if case .failure(let error) = preview, error is RemuxConflict { return (localized("Conflict"), .red) }
             return (source.status == .failed ? localized("Error") : localized("Invalid"), .red)

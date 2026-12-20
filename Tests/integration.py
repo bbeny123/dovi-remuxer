@@ -223,13 +223,11 @@ try:
     assert video_hash(source) == video_hash(output)
     print("✓ MKV selection, attachments, SRT discovery/copies, title, video copy and checkpoint reuse", flush=True)
 
-    # A configured missing optional editor must not block a remux.
-    skip_config = root / "skip-editor.json"
-    skip_config.write_text(json.dumps({**settings, "tools": {"mkvpropedit": "/missing/dovi-remuxer/mkvpropedit"}}))
-    skip_output = root / "skip-editor" / "base.mkv"
-    skipped = run([args.binary, "remux", base, "--config", skip_config, "--output-dir", skip_output.parent])
-    assert writing_application(skip_output) == mkvmerge_writer
-    assert "mkvpropedit is unavailable" in skipped.stderr.decode() and video_hash(skip_output) == video_hash(base)
+    missing_config = root / "missing-editor.json"
+    missing_config.write_text(json.dumps({**settings, "tools": {"mkvpropedit": "/missing/dovi-remuxer/mkvpropedit"}}))
+    missing_output = root / "missing-editor"
+    rejected = run([args.binary, "remux", base, "--config", missing_config, "--output-dir", missing_output], success=False)
+    assert "Missing tool mkvpropedit" in rejected.stderr.decode() and not list(missing_output.glob("*.mkv"))
 
     # Execute the real edit, then fail: its changed timestamp must not cause another mux.
     real_editor = shutil.which("mkvpropedit")

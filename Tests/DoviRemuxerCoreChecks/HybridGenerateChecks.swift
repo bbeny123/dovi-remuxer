@@ -142,6 +142,11 @@ func checkHybridGenerate(_ root: URL) throws {
     try expect(optional.paths["cm_analyze"] == nil, "Missing cm_analyze does not disable unrelated tools")
     do { try GenerateDependencies.requireAnalysis(tools: optional); throw NSError(domain: "Missing analysis tool accepted", code: 1) }
     catch is DoviRemuxerError { }
+    config.tools["mkvpropedit"] = root.appendingPathComponent("missing-mkvpropedit").path
+    do { _ = try Tools(configuration: config); throw NSError(domain: "Missing mkvpropedit accepted", code: 1) }
+    catch let error as DoviRemuxerError {
+        try expect(error.localizedDescription.contains("mkvpropedit"), "Missing mkvpropedit is reported as a required tool")
+    }
     try checkReusedRPUIdentity(root, source: hdr, rpu: repeated, tools: tools, runner: runner)
     try checkPublishedHybridIdentity(root, source: hdr, rpu: repeated, tools: tools, runner: runner)
     try checkDonorMuxTiming(root, tools: tools, runner: runner)

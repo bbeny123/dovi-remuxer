@@ -139,7 +139,9 @@ struct RemuxRPUJob {
                              fixesOnlyStartingConsecutiveCuts: plan.fixesOnlyStartingConsecutiveCuts)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let settings = String(decoding: try encoder.encode(value), as: UTF8.self)
-        return ("remux-rpu-" + FileStamp.hash(settings).prefix(16), settings)
+        // Change the final mux checkpoint while keeping the directory used by earlier preparation stages.
+        let muxSettings = plan.format == .mkv ? RemuxMKVMetadata.muxVersion + settings : settings
+        return ("remux-rpu-" + FileStamp.hash(settings).prefix(16), muxSettings)
     }
 
     private func fixRPU(_ video: Track, plan: RemuxPlan, rawRate: String?, service: RPUService,
@@ -394,7 +396,7 @@ struct RemuxRPUJob {
 
     private func copyVideo(_ video: Track, base: URL? = nil, enhancement: URL? = nil, timestamps: URL, timeline: VideoTimeline,
                            rawRate: String? = nil, filter: String? = nil, expectedFrames: () throws -> Int?) throws {
-        var args = ["-v", "error", "-nostdin", "-xerror"]
+        var args = ["-v", "error", "-nostdin", "-stats", "-xerror"]
         if timeline.copyTimestamps {
             // Match video-only sample extraction, then apply the final mux origin to framecrc.
             args += ["-copyts"]

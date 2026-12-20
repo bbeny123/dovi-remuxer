@@ -57,12 +57,13 @@ public final class TaskWorkspace {
             return record.files
         }
     }
-    static func publishedFiles(in folder: URL, input: URL, matching outputs: [(name: String, settings: String, output: URL)]) -> [URL: FileStamp] {
+    static func publishedFiles(in folder: URL, input: URL, matching outputs: [(name: String, settings: String, output: URL)],
+                               includingPendingPublication: Bool = false) -> [URL: FileStamp] {
         let records = cachedRecords(in: folder)
         guard !records.isEmpty, let source = try? FileStamp(input) else { return [:] }
         return Dictionary(uniqueKeysWithValues: outputs.compactMap { checkpoint in
             guard let key = try? key(checkpoint.name, stamps: [source], settings: checkpoint.settings, outputs: [checkpoint.output]),
-                  let stamp = publishedFile(records[key], at: checkpoint.output) else { return nil }
+                  let stamp = publishedFile(records[key], at: checkpoint.output, includingPendingPublication: includingPendingPublication) else { return nil }
             return (checkpoint.output, stamp)
         })
     }
@@ -72,7 +73,7 @@ public final class TaskWorkspace {
         return records.values.reduce(into: [:]) { exports, record in
             guard let origin = record.rpuExport, origin.source == source,
                   record.destinations.count == 1, let output = record.destinations.first,
-                  let stamp = publishedFile(record, at: output) else { return }
+                  let stamp = publishedFile(record, at: output, includingPendingPublication: true) else { return }
             exports[stamp] = exports[stamp] == true || origin.embedded
         }
     }
@@ -205,10 +206,14 @@ public final class TaskWorkspace {
         }
         return nil
     }
-    private static func publishedFile(_ record: Record?, at output: URL) -> FileStamp? {
-        guard let record, record.published, let stamp = record.files.first,
-              (try? FileStamp(output)) == stamp else { return nil }
-        return stamp
+    private static func publishedFile(_ record: Record?, at output: URL, includingPendingPublication: Bool = false) -> FileStamp? {
+        guard let record, record.published || includingPendingPublication, let stamp = record.files.first,
+              let current = try? FileStamp(output) else { return nil }
+        if record.published { return current == stamp ? current : nil }
+        // A rename can precede the committed checkpoint. Verify the moved file against the prepared stamp.
+        guard stamp.identity != nil, current.matchesMovedFile(stamp),
+              !FileManager.default.fileExists(atPath: stamp.path) else { return nil }
+        return current
     }
     @discardableResult
     public func stage(_ name: String, logStage: String? = nil, inputs: [URL], settings: String = "", outputs: [URL],

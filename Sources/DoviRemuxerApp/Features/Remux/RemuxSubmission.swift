@@ -78,6 +78,7 @@ extension RemuxModel {
             try validate()
         }
         let identified = try prepared.map { try $0.plan.get() }
+        let drafts = try Dictionary(uniqueKeysWithValues: submissions.map { ($0.input, try $0.plan.get().request) })
         let service = queue.map { _ in rpuServiceFor(tools, temp: rules.tempDirectory) }
         let currentConfiguration = configuration
         let jobs = try await runner.waitFor(Task.detached(priority: .userInitiated) { [prepared] () -> [JobQueue.PreparedJob] in
@@ -88,7 +89,8 @@ extension RemuxModel {
             guard let service else { return [] }
             return try prepared.map { entry in
                 try Task.checkCancellation()
-                return try JobQueue.PreparedJob(JobTask(input: entry.input, plan: entry.plan, tools: tools, temp: rules.tempDirectory, service: service))
+                return try JobQueue.PreparedJob(JobTask(input: entry.input, plan: entry.plan, tools: tools,
+                    temp: rules.tempDirectory, service: service, draft: drafts[entry.input]))
             }
         })
         try runner.checkCancellation()
