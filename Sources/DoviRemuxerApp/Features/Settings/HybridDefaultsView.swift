@@ -13,7 +13,7 @@ struct HybridDefaultsView: View {
                 LanguageFilterField(localized("Nearby SRT"), languages: $defaults.nearbySRTLanguages, all: $defaults.nearbySRTAllLanguages, labelWidth: 75).disabled(!defaults.nearbySRT)
                 SettingsToggle(localized("Show Donor"), isOn: $defaults.showDonor)
                     .help(localized("Show Donor audio, subtitles and attachments by default. Hidden Donor content is excluded from output. Donor tracks start unchecked."))
-                Text(localized("Filters apply to Base. The first audio track is always selected, plus same-language AC-3 for TrueHD. Nearby SRT is always discovered. Changes apply at the next launch.")).foregroundStyle(.secondary)
+                Text(localized("Filters apply to Base. The first audio track is always selected, plus the first same-language AC-3 or E-AC-3 for TrueHD. Nearby SRT is always discovered. Changes apply at the next launch.")).foregroundStyle(.secondary)
             }
             SettingsCard(localized("Container defaults")) {
                 SettingsRow(title: localized("Output"), width: 188) {

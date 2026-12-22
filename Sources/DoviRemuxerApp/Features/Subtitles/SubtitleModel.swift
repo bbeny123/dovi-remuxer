@@ -104,6 +104,10 @@ import DoviRemuxerCore
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var groupGeneration = 0
     @ObservationIgnored private var groupRepresentatives: [Int: UUID] = [:]
+    @ObservationIgnored private var updatingGroups: Set<Int>?
+    private var requestedTargets: [Int: UUID] = [:]
+    @ObservationIgnored private var groupTargets: [Int: UUID] = [:]
+    @ObservationIgnored private var fingerprints: [UUID: SubtitleFingerprint] = [:]
     @ObservationIgnored private var pendingGroups: Set<UUID> = []
 
     init(configuration: Configuration = Configuration()) {
@@ -215,9 +219,9 @@ import DoviRemuxerCore
             let source = SubtitleSource(url, textFPS: defaultInputFPS)
             source.onEdit = { [weak self, weak source] edit in
                 guard let self else { return }
-                if case .text = edit, let source, source.group != nil || pendingGroups.contains(source.id) {
+                if case .text = edit, let source {
                     invalidateGroupMatches(for: source)
-                    updateGroups(debounce: true)
+                    if source.group != nil || pendingGroups.contains(source.id) { updateGroups(debounce: true) }
                 }
                 refresh()
             }
@@ -238,7 +242,9 @@ import DoviRemuxerCore
             if !source.isTopSubs { pendingGroups.insert(source.id) }
             load(source)
         }
-        reconcileImportedRoles(); refresh()
+        reconcileImportedRoles()
+        if selectRoles && asTarget && fresh.isEmpty { updateGroupTarget() }
+        refresh()
     }
     private func reconcileImportedRoles() {
         if let requestedTarget, let source = sources.first(where: { $0.id == requestedTarget }), !source.loading {
@@ -259,19 +265,30 @@ import DoviRemuxerCore
         guard panel.runModal() == .OK else { return }
         _ = acceptDrop(panel.urls, session: session, asTarget: asTarget)
     }
+    func clearSources() {
+        cancel()
+        for source in sources { source.undoManager.removeAllActions(); source.onEdit = nil }
+        selectionRevision += 1; groupGeneration += 1
+        sources = []; initialSelection = nil; requestedTarget = nil; targetID = nil; selectedID = nil
+        anchors = [:]; offsets = [:]; hiddenEdits = []; pendingGroups = []; fingerprints = [:]
+        groupTargets = [:]; groupRepresentatives = [:]; updatingGroups = nil
+        difference = nil; comparisonPair = []; error = nil; showsEdits = false
+        status = localized("Add SRT, TXT or a TopSubs folder")
+    }
+
     func remove(_ source: SubtitleSource) {
         selectionRevision += 1
         imports.removeValue(forKey: source.id)?.cancel(); source.undoManager.removeAllActions(); source.onEdit = nil
         sources.removeAll { $0.id == source.id }; anchors[source.id] = nil
         hiddenEdits.remove(source.id); pendingGroups.remove(source.id)
+        if let group = source.group { forgetGroupTarget(source.id, in: group) }
         invalidateGroupMatches(for: source)
-        updateGroups()
         initialSelection?.removeAll { $0 == source.id }
         if requestedTarget == source.id { requestedTarget = nil }
         offsets = offsets.filter { $0.key.target != source.id && $0.key.reference != source.id }
         if targetID == source.id { targetID = sources.first(where: { !$0.isImages && $0.document != nil })?.id }
         if selectedID == source.id { selectedID = sources.first(where: { $0.id != targetID })?.id ?? targetID }
-        reconcileImportedRoles(); refresh()
+        reconcileImportedRoles(); updateGroups(); refresh()
     }
     func select(_ source: SubtitleSource) {
         selectionRevision += 1
@@ -280,7 +297,9 @@ import DoviRemuxerCore
         selectedID = source.id; refresh()
     }
     func setTarget(_ source: SubtitleSource) {
-        if assignTarget(source, explicit: true) { refresh() }
+        let changed = assignTarget(source, explicit: true)
+        updateGroupTarget()
+        if changed { refresh() }
     }
     private func assignTarget(_ source: SubtitleSource, explicit: Bool = false) -> Bool {
         guard source.document != nil, sources.contains(where: { $0 === source }) else { return false }
@@ -373,6 +392,10 @@ import DoviRemuxerCore
         }
         imports.removeAll(); reconcileImportedRoles()
         grouping?.cancel(); grouping = nil
+        for source in sources {
+            if let group = source.group, requestedTargets[group] != nil { source.groupMatch = nil }
+        }
+        requestedTargets.removeAll()
         if let preview = reloadPreview, preview.generation == generation,
            [targetID, reference?.id].compactMap({ $0 }) == comparisonPair,
            target?.isReady != false, reference?.isReady != false {
@@ -441,12 +464,35 @@ import DoviRemuxerCore
         try Task.checkCancellation()
         return try SubtitleDifference(left: left.cues, right: right, options: options)
     }
+    private func forgetGroupTarget(_ id: UUID, in group: Int) {
+        if groupTargets[group] == id { groupTargets[group] = nil }
+        if requestedTargets[group] == id { requestedTargets[group] = nil }
+    }
+    func isUpdatingMatch(for source: SubtitleSource) -> Bool {
+        guard let group = source.group, let pending = requestedTargets[group] else { return false }
+        return pending != source.id
+    }
+
+    private func updateGroupTarget() {
+        guard let target, target.document != nil, let group = target.group,
+              (requestedTargets[group] ?? groupTargets[group]) != target.id else { return }
+        groupTargets[group] = nil
+        requestedTargets[group] = target.id
+        // Keep peer scores visible until the replacement scores are committed together.
+        target.groupMatch = nil
+        // Preserve other pending target changes or a full regroup already in progress.
+        let groups: Set<Int>? = grouping == nil ? [group] : updatingGroups?.union([group])
+        updateGroups(only: groups)
+    }
+
     private func invalidateGroupMatches(for source: SubtitleSource) {
+        fingerprints[source.id] = nil
         if source.groupMatch != nil { source.groupMatch = nil }
         for member in sources where member.groupMatch?.reference == source.url { member.groupMatch = nil }
     }
 
-    private func updateGroups(debounce: Bool = false) {
+    private func updateGroups(debounce: Bool = false, only groups: Set<Int>? = nil) {
+        updatingGroups = groups
         grouping?.cancel(); groupGeneration += 1
         guard !anyLoading, sources.contains(where: { $0.document != nil }) else { grouping = nil; return }
         let token = groupGeneration
@@ -457,14 +503,20 @@ import DoviRemuxerCore
                 catch { return }
             }
             guard let self, !Task.isCancelled, !anyLoading else { return }
-            let values = sources.compactMap { source in
-                source.document.map { GroupInput(id: source.id, url: source.url, cues: $0.cues, previous: source.group,
+            let values = sources.compactMap { source -> GroupInput? in
+                if let groups, source.group.map(groups.contains) != true { return nil }
+                return source.document.map { GroupInput(id: source.id, url: source.url, cues: $0.cues, fingerprint: fingerprints[source.id], previous: source.group,
                                                  needsGroup: pendingGroups.contains(source.id)) }
             }
             let imageGroups = Set(sources.filter(\.isTopSubs).compactMap(\.group))
-            guard let result = await Self.groups(values, previous: groupRepresentatives, imageGroups: imageGroups),
+            let references = groupTargets.merging(requestedTargets) { _, latest in latest }
+            guard let result = await Self.groups(values, previous: groupRepresentatives, references: references,
+                                                 active: targetID, imageGroups: imageGroups),
                   !Task.isCancelled, token == groupGeneration else { return }
-            groupRepresentatives = result.representatives
+            if groups == nil { groupRepresentatives = result.representatives }
+            groupTargets.merge(result.references) { _, latest in latest }
+            requestedTargets.removeAll()
+            fingerprints.merge(result.fingerprints) { _, new in new }
             let sourcesByID = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
             for result in result.assignments {
                 pendingGroups.remove(result.id)
@@ -479,6 +531,7 @@ import DoviRemuxerCore
         let id: UUID
         let url: URL
         let cues: [SRTCue]
+        let fingerprint: SubtitleFingerprint?
         let previous: Int?
         let needsGroup: Bool
     }
@@ -487,13 +540,13 @@ import DoviRemuxerCore
         let group: Int?
         var match: SubtitleSource.GroupMatch?
     }
-    @concurrent private static func groups(_ values: [GroupInput], previous: [Int: UUID], imageGroups: Set<Int>)
-        async -> (assignments: [GroupResult], representatives: [Int: UUID])? {
+    @concurrent private static func groups(_ values: [GroupInput], previous: [Int: UUID], references: [Int: UUID], active: UUID?, imageGroups: Set<Int>)
+        async -> (assignments: [GroupResult], representatives: [Int: UUID], references: [Int: UUID], fingerprints: [UUID: SubtitleFingerprint])? {
         typealias Member = (source: GroupInput, text: SubtitleFingerprint)
         var members: [Member] = []
         for source in values {
             if Task.isCancelled { return nil }
-            members.append((source, SubtitleFingerprint(cues: source.cues)))
+            members.append((source, source.fingerprint ?? SubtitleFingerprint(cues: source.cues)))
         }
         var representatives: [Int: Member] = [:]
         var groupOrder: [Int] = []
@@ -513,10 +566,7 @@ import DoviRemuxerCore
             let source = member.source
             let group = source.previous
             if !source.needsGroup {
-                let match = group.flatMap { representatives[$0] }.flatMap { representative in
-                    representative.source.id == source.id ? nil : groupMatch(member, representative)
-                }
-                results.append(GroupResult(id: source.id, group: group, match: match))
+                results.append(GroupResult(id: source.id, group: group, match: nil))
                 continue
             }
             let best = groupOrder.compactMap { group in representatives[group].map { (group, groupMatch(member, $0)) } }
@@ -534,7 +584,20 @@ import DoviRemuxerCore
             }
             results.append(GroupResult(id: source.id, group: free, match: nil))
         }
-        return (results, representatives.mapValues { $0.source.id })
+        // A newly imported Target has no group until assignment is complete.
+        var display = representatives
+        for (result, member) in zip(results, members) {
+            guard let group = result.group, result.id == active || references[group] == result.id else { continue }
+            if display[group]?.source.id != active { display[group] = member }
+        }
+        for i in results.indices {
+            if Task.isCancelled { return nil }
+            guard let group = results[i].group, let ref = display[group] else { continue }
+            if ref.source.id == results[i].id { results[i].match = nil }
+            else if results[i].match?.reference != ref.source.url { results[i].match = groupMatch(members[i], ref) }
+        }
+        return (results, representatives.mapValues { $0.source.id }, display.mapValues { $0.source.id },
+                Dictionary(uniqueKeysWithValues: members.map { ($0.source.id, $0.text) }))
 
         func groupMatch(_ source: Member, _ reference: Member) -> SubtitleSource.GroupMatch {
             SubtitleSource.GroupMatch(reference: reference.source.url, score: source.text.similarity(to: reference.text),
@@ -546,6 +609,7 @@ import DoviRemuxerCore
               sources.contains(where: { $0 === source }) else { return }
         pendingGroups.remove(source.id)
         invalidateGroupMatches(for: source)
+        if let old = source.group { forgetGroupTarget(source.id, in: old) }
         source.group = group
         updateGroups()
     }

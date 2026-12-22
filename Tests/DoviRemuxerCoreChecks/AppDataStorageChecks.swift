@@ -48,6 +48,12 @@ func checkAppDataStorage(_ parent: URL) throws {
     _ = try AppDataStorage.clean(includeRecovery: true)
     try expect(manager.fileExists(atPath: cache.path) && manager.fileExists(atPath: state.path), "a live workspace lease protects both App data categories")
     withExtendedLifetime(workspace) {}
+    func lockFor(_ file: URL) -> URL {
+        data.appendingPathComponent(".locks/" + file.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent + ".lock")
+    }
+    let liveLock = lockFor(cache)
+    try expect(!manager.fileExists(atPath: lockFor(unusedCache).path), "Manual cleanup prunes released App data locks")
+    try expect(manager.fileExists(atPath: liveLock.path), "Manual cleanup preserves a locked App data inode")
     let derived = try AppDataStorage.directory(source: media, kind: "stages", recovery: true).appendingPathComponent("stages.json")
     try Data("derived checkpoint".utf8).write(to: derived)
     do {

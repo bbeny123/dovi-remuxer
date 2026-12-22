@@ -4,6 +4,8 @@ import DoviRemuxerCore
 struct RemuxSourceCard: View {
     @Binding var source: RemuxSource
     let rules: BatchRules
+    var draft: RemuxPlanningInput.Source.Draft?
+    var detectingL5: URL?
     let preview: Result<RemuxPlan, Error>?
     var jobStatus: JobStatus? = nil
     let add: (Bool) -> Void
@@ -46,15 +48,17 @@ struct RemuxSourceCard: View {
     }
 
     var body: some View {
-        let request = try? source.request(rules: rules)
-        let reviews = self.reviews(for: request)
+        let request: RemuxRequest?
+        if case .request(let current) = draft { request = current }
+        else { request = try? source.request(rules: rules) }
+        let reviews = self.reviews(for: (try? preview?.get().request) ?? request)
         let status = self.status(reviews: reviews)
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Toggle(localized("Remux \(source.url.lastPathComponent)"), isOn: $source.selected).labelsHidden()
                 Button {
                     source.initialExpansionPending = false; source.expanded.toggle()
-                    if source.expanded, source.status == .failed { detectMetadata() }
+                    if source.expanded, source.status == .failed, detectingL5 == nil { detectMetadata() }
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: source.expanded ? "chevron.down" : "chevron.right").font(.caption.weight(.semibold))
@@ -87,7 +91,7 @@ struct RemuxSourceCard: View {
                         .fastHelp(previewError?.localizedDescription ?? reviews.map { "\($0.name): \($0.detail)" }.joined(separator: "\n"))
                 }
                 if source.status == .failed {
-                    SourceAnalysisBadge(source: source.url, action: detectMetadata)
+                    SourceAnalysisBadge(source: source.url, action: detectMetadata).disabled(detectingL5 != nil)
                 }
                 Button(action: remove) {
                     Image(systemName: "xmark").frame(width: 20, height: 20).contentShape(Rectangle())
@@ -120,7 +124,7 @@ struct RemuxSourceCard: View {
                         Text(source.status == .reading ? localized("Analyzing…") : localized("Read metadata to edit tracks and output settings."))
                             .font(.callout).foregroundStyle(.secondary)
                         Spacer(minLength: 0)
-                        if source.status == .failed { Button(localized("Retry"), action: detectMetadata) }
+                        if source.status == .failed { Button(localized("Retry"), action: detectMetadata).disabled(detectingL5 != nil) }
                         else { ActivityIndicator(active: source.status == .reading) }
                     }
                 }
@@ -163,7 +167,7 @@ struct RemuxSourceCard: View {
             if let video = request.chosen.first(where: { $0.kind == .video }),
                video.codec == "hevc", video.dualTrackDV7 == nil, video.dvProfile != nil || video.dvUncertain {
                 Divider()
-                RemuxSourceRPUView(source: $source, rules: rules, detect: detectL5, chooseJSON: chooseL5, saveExample: saveL5Example, inspect: inspectL5)
+                RemuxSourceRPUView(source: $source, rules: rules, detectingL5: detectingL5, detect: detectL5, chooseJSON: chooseL5, saveExample: saveL5Example, inspect: inspectL5)
             }
             Divider()
             HStack(alignment: .center, spacing: 8) {
@@ -224,11 +228,11 @@ struct RemuxSourceCard: View {
                 if kind == .video {
                     let dualTrack = source.asset?.dualTrackDV7 != nil
                     SourceAddButton(sources: auxiliaryHistory(true), browse: { add(true) }, choose: { _ = drop([$0]) }, title: localized("Add / drop HEVC…"))
-                        .controlSize(.small).disabled(dualTrack)
+                        .controlSize(.small).disabled(dualTrack || detectingL5 != nil)
                         .help(dualTrack ? DualTrackDV7.replacementMessage : localized("Add HEVC to the list and select it as the active video. Drop HEVC onto this source card."))
                 } else if kind == .subtitles {
                     SourceAddButton(sources: auxiliaryHistory(false), browse: { add(false) }, choose: { _ = drop([$0]) }, title: localized("Add / drop SRT…"))
-                        .controlSize(.small).help(localized("Drop SRT files onto this source card."))
+                        .controlSize(.small).disabled(detectingL5 != nil).help(localized("Drop SRT files onto this source card."))
                 }
             }.frame(minHeight: 20)
             if group.isEmpty { Text(localized("No tracks")).font(.callout).foregroundStyle(.secondary) }
@@ -268,7 +272,7 @@ struct RemuxSourceCard: View {
                         .fastHelp(track.dualTrackDV7 == nil ? localized("Dolby Vision Profile \(profile)") : DualTrackDV7.fixMessage)
                 }
                 if track.lossless { Text(localized("Lossless")).inlineFont(.caption1).foregroundStyle(.secondary) }
-                Text(track.isExternal || track.source != source.asset?.url ? track.source.lastPathComponent : "#\(track.index)").inlineFont(.caption1).foregroundStyle(.secondary).lineLimit(1).help(track.source.path)
+                Text(track.isExternal || track.source != source.asset?.url ? track.source.lastPathComponent : "#\(track.index)").inlineFont(.caption1).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(track.source.path)
                 Spacer(minLength: 0)
                 if track.kind != .video {
                     Button { source.move(track.id, by: -1) } label: { Image(systemName: "chevron.up") }.disabled(track.id == group.first?.id).help(localized("Move up"))

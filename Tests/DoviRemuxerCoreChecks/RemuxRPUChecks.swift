@@ -70,6 +70,18 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
     request.options.filename = "Empty fixes"; logs.withLock { $0.removeAll() }
     _ = try job.run(request, log: log)
     try expect(logs.withLock { !$0.contains { $0.tool == "dovi_tool" } } && (try request.plan().rpuOutput) == nil, "Empty effective fixes skip all RPU work despite Save RPU")
+    for (offset, expected) in [(2, [0, 3, 4, 5, 47]), (-2, [0, 1, 43, 44, 45])] {
+        var shifted = request
+        shifted.options.rpu.offset = offset
+        shifted.options.rpu.saveRPU = false
+        shifted.options.filename = "Offset \(offset)"
+        let result = try job.run(shifted, log: log)
+        let embedded = try service.extract(result.output, runner: runner)
+        try expect(try service.cuts(embedded, runner: runner).frames == expected
+                   && service.summary(embedded, runner: runner).frames == 48, "Offset alone shifts embedded RPU and keeps clean edges")
+        shifted.options.sampleSeconds = 1
+        try expect(try !shifted.plan().fixesRPU, "Samples ignore the retained offset")
+    }
     var lastCutOnly = request
     lastCutOnly.options.sampleSeconds = 1
     lastCutOnly.options.rpu.lastCut = true

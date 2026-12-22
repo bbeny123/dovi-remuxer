@@ -461,12 +461,14 @@ public final class RPUService: @unchecked Sendable {
         let filterEnhancementLayer: Bool
         var videoMap = "0:V:0"
         var extractionInput = directInput
+        var duration: Double?
         if !rawRPU, directInput == nil, ext != "hevc" {
             let video = try videoDetails(source, runner: runner, log: log)
             guard video.codec == "hevc" else {
                 try rememberNoRPU(source, stamp: sourceStamp, scope: scope)
                 throw NoRPUMetadata()
             }
+            duration = video.duration
             // A short DV7 sample can precede the first EL packet.
             filterEnhancementLayer = sample == nil && ext == "mkv" && video.dvProfile == 7
             if let pair = video.dualTrackDV7 { videoMap = "0:\(pair.enhancement)" }
@@ -554,7 +556,7 @@ public final class RPUService: @unchecked Sendable {
                         args += ["-c:v", "copy"]
                         if filterEnhancementLayer { args += ["-bsf:v", "dovi_split=mode=el_rpu"] }
                         args += ["-f", "hevc", "pipe:1"]
-                        _ = try runner.pipeline([ToolCommand(tools["ffmpeg"], args), extract], job: source.lastPathComponent, stage: LogStage.rpuExtraction, source: source, log: sink)
+                        _ = try runner.pipeline([ToolCommand(tools["ffmpeg"], args, progressFrames: frames, progressDuration: duration), extract], job: source.lastPathComponent, stage: LogStage.rpuExtraction, source: source, log: sink)
                     }
                 } catch let error as ToolFailure where absent.explains(error, tools: tools) {
                     if ffmpegCopy != nil, error.command.executable != doviTool || counter.frames == nil { throw error }

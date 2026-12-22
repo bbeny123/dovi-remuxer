@@ -62,22 +62,17 @@ struct RemuxSource: Identifiable {
         for i in asset.attachments.indices {
             asset.attachments[i].selected = customRules.contains(.attachments) ? attachmentIDs.contains(asset.attachments[i].id) : rules.keepAttachments
         }
-        var options = RemuxOptions(input: url, configuration: Configuration())
-        options.title = title; options.filename = filename
-        options.format = customRules.contains(.container) ? format : rules.format
+        var options = rules.options(for: url, title: title, filename: filename)
+        if customRules.contains(.container) { options.format = format }
         if asset.dualTrackDV7 != nil { options.format = .mkv }
-        options.keepChapters = customRules.contains(.chapters) ? keepChapters : rules.keepChapters
-        options.outputDirectory = rules.outputDirectory ?? url.deletingLastPathComponent()
-        options.tempDirectory = rules.tempDirectory; options.createSubfolder = rules.createSubfolder
-        options.workingFiles = rules.workingFiles
-        options.sampleSeconds = rules.sampleSeconds
+        if customRules.contains(.chapters) { options.keepChapters = keepChapters }
         options.rpu = effectiveRPU(rules: rules)
-        options.copyExternalSRT = rules.copyExternalSRT
         return RemuxRequest(asset: asset, tracks: selectedTracks, options: options)
     }
     func effectiveRPU(rules: BatchRules) -> RemuxRPUOptions {
         var result = rules.rpu
         if asset?.dualTrackDV7 != nil { result.enabled = false; return result }
+        result.offset = rpu.offset
         if customRules.contains(.rpu) { result.enabled = rpu.enabled }
         if customRules.contains(.l5) { result.l5 = rpu.l5; result.area = rpu.area; result.l5File = rpu.l5File }
         if customRules.contains(.l6) { result.fixL6 = rpu.fixL6 }

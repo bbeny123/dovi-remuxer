@@ -4,9 +4,11 @@ import DoviRemuxerCore
 struct RemuxPreview: View {
     @Bindable var model: RemuxModel
     @Bindable var remux: RemuxWorkspace
+    var display: RemuxWorkspace.DisplayPlanning?
     @State private var filesExpanded = false
     @State private var commandsExpanded = false
-    @State private var commandResults: [URL: Result<[String], Error>] = [:]
+    @State private var commandResults: [URL: (plan: RemuxPlan, result: Result<[String], Error>)] = [:]
+    @State private var commandTools: [String: URL]?
     @State private var activation = 0
 
     private struct PreviewIdentity: Equatable {
@@ -20,18 +22,19 @@ struct RemuxPreview: View {
     }
 
     var body: some View {
-        let planning = remux.currentPlanning
-        let previews = remux.presentedPreviews(planning, statuses: remux.outputJobStatuses(planning))
-        let canCopyCommands = model.tools != nil && remux.items.contains { $0.selected && (try? previews[$0.url]?.get()) != nil }
-        let requests = commandsExpanded && model.tools != nil ? remux.items.filter(\.selected).compactMap { try? previews[$0.url]?.get().request } : []
+        let snapshot = display ?? remux.displayPlanning
+        let current = snapshot.commandsReady
+        let previews = snapshot.previews
+        let canCopyCommands = current && model.tools != nil && remux.items.contains { $0.selected && (try? previews[$0.url]?.get()) != nil }
+        let requests = current && commandsExpanded && model.tools != nil ? remux.items.filter(\.selected).compactMap { try? previews[$0.url]?.get().request } : []
         VStack(alignment: .leading, spacing: 16) {
             Divider()
             DisclosureSection(localized("Output files"), isExpanded: $filesExpanded) {
-                entries(commands: false, previews: previews)
+                entries(commands: false, snapshot: snapshot)
             }
             DisclosureGroup(isExpanded: $commandsExpanded) {
                 // Match the native disclosure label's trailing inset.
-                if commandsExpanded { entries(commands: true, previews: previews).padding(.trailing, 4) }
+                if commandsExpanded { entries(commands: true, snapshot: snapshot).padding(.trailing, 4) }
             } label: {
                 HStack(spacing: 8) {
                     Button(localized("Commands")) { commandsExpanded.toggle() }.buttonStyle(.plain).textHover()
@@ -46,14 +49,27 @@ struct RemuxPreview: View {
             }
         }
         .task(id: CommandIdentity(requests: requests, tools: model.tools?.paths)) {
-            commandResults = [:]
-            try? await model.readRemuxCommands(requests, tools: model.tools, log: log) { url, result in
-                commandResults[url] = result
+            guard !Task.isCancelled else { return }
+            if commandTools != model.tools?.paths || !commandsExpanded {
+                commandResults = [:]
+                commandTools = model.tools?.paths
+            }
+            guard current else { return }
+            let selected = Set(requests.map { $0.asset.url })
+            commandResults = commandResults.filter { selected.contains($0.key) }
+            let changed = requests.filter { request in
+                guard let cached = commandResults[request.asset.url], case .success = cached.result else { return true }
+                return cached.plan.request != request
+            }
+            guard !changed.isEmpty else { return }
+            try? await model.readRemuxCommands(changed, tools: model.tools, log: log) { url, result in
+                guard case .success(let plan) = previews[url] else { return }
+                commandResults[url] = (plan, result)
             }
         }
-        .task(id: PreviewIdentity(input: model.preparingSubmission ? nil : remux.planningInput, activation: activation)) {
+        .task(id: PreviewIdentity(input: model.preparingSubmission ? nil : snapshot.input, activation: activation)) {
             // Metadata arrives source by source and text fields change while typing.
-            try? await Task.sleep(for: .milliseconds(40))
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
             guard !model.preparingSubmission else { return }
             await remux.refreshPreviews()
         }
@@ -63,10 +79,11 @@ struct RemuxPreview: View {
         }
     }
 
-    private func entries(commands: Bool, previews: [URL: Result<RemuxPlan, Error>]) -> some View {
+    private func entries(commands: Bool, snapshot: RemuxWorkspace.DisplayPlanning) -> some View {
+        let previews = snapshot.previews
         // Disclosure content needs a stable height as asynchronous commands replace placeholders.
         return VStack(alignment: .leading, spacing: 20) {
-            if let error = remux.settingsError {
+            if let error = snapshot.settingsError {
                 Text(error.localizedDescription).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             } else if commands, model.tools == nil {
                 Text(localized("Check the tool paths in Settings.")).font(.caption).foregroundStyle(.red).textSelection(.enabled)
@@ -85,8 +102,10 @@ struct RemuxPreview: View {
                             case .success(let plan):
                                 if commands {
                                     switch commandResults[item.url] {
-                                    case .success(let values): commandPreview(plan, commands: values, pendingL5: needsL5Detection(plan))
-                                    case .failure(let error):
+                                    case .some((let previous, .success(let values))):
+                                        commandPreview(previous, commands: values, pendingL5: needsL5Detection(previous, rules: snapshot.rules))
+                                            .disabled(!snapshot.canCopy(item.url) || previous.request != plan.request || commandTools != model.tools?.paths)
+                                    case .some((_, .failure(let error))):
                                         Text(item.url.lastPathComponent).font(.caption.bold())
                                         Text(error.localizedDescription).font(.caption).foregroundStyle(.red).textSelection(.enabled)
                                     case nil:
@@ -120,8 +139,9 @@ struct RemuxPreview: View {
     }
 
     private func copyCommands(_ previews: [URL: Result<RemuxPlan, Error>]) async {
+        let rules = remux.rules
         let plans = remux.items.filter(\.selected).compactMap { item in try? previews[item.url]?.get() }
-            .map { (plan: $0, pendingL5: needsL5Detection($0)) }
+            .map { (plan: $0, pendingL5: needsL5Detection($0, rules: rules)) }
         let tools = model.tools
         let byURL = Dictionary(uniqueKeysWithValues: plans.map { ($0.plan.request.asset.url, $0) })
         var commands: [String] = []
@@ -137,9 +157,9 @@ struct RemuxPreview: View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(commands.joined(separator: "\n\n"), forType: .string)
     }
-    private func needsL5Detection(_ plan: RemuxPlan) -> Bool {
+    private func needsL5Detection(_ plan: RemuxPlan, rules: BatchRules) -> Bool {
         remux.items.first(where: { $0.url == plan.request.asset.url })?
-            .needsL5Detection(rules: remux.rules, count: model.configuration.l5SampleCount) == true
+            .needsL5Detection(rules: rules, count: model.configuration.l5SampleCount) == true
     }
     private func commandPreview(_ plan: RemuxPlan, commands: [String], pendingL5: Bool) -> CommandPreview {
         let options = plan.request.options.appliedRPU
@@ -147,7 +167,8 @@ struct RemuxPreview: View {
         if pendingL5 { steps.append(localized("Detect L5 at Run")) }
         if plan.fixesRPU || pendingL5 {
             steps.append(localized("Read existing RPU or extract it from the selected video"))
-            if options.firstCut { steps.append(localized("Set the first scene cut")) }
+            if options.offset != nil { steps.append(options.offsetDescription) }
+            if options.firstCut || options.offset != nil { steps.append(localized("Set the first scene cut")) }
             if options.edgeCuts {
                 steps.append(plan.request.options.sampleSeconds == nil ? localized("Clear consecutive cuts at start/end")
                              : localized("Clear consecutive cuts at start"))

@@ -69,12 +69,6 @@ extension HybridModel {
         if donorMetadataShiftRequired || options.fix.l5Mode == .donor && generationPrepared == nil { return true }
         return false
     }
-    var donorMuxTimingNeeded: Bool {
-        guard donor != nil else { return false }
-        guard [.mkv, .mp4].contains(resolvedOutput) else { return false }
-        if effectiveChapters == .donor && chapterSourceAvailable(.donor) { return true }
-        return showDonor && tracks.contains { $0.selected && $0.kind != .video && donorSources.contains($0.source) }
-    }
     var donorFPSWarning: String? {
         guard donorMuxTimingNeeded else { return nil }
         let detected = asset?.tracks.first(where: { $0.kind == .video })?.frameRate
@@ -289,7 +283,7 @@ extension HybridModel {
                     error = localized("Source changed while reading metadata. Retry to update it."); return
                 }
                 proresMovies = movies
-                generationOptions.prores = selected
+                if generationOptions.prores != selected { generationOptions.prores = selected }
                 switch prepared {
                 case .success(let value):
                     generationPrepared = value; generationShiftRequired = false
@@ -304,8 +298,8 @@ extension HybridModel {
                     else if failure is RPUExtractionRequired { status = failure.localizedDescription }
                     else if !(failure is CancellationError), !canResume { error = failure.localizedDescription }
                 }
-                refreshWorkingFiles(context: context)
                 lastAutomaticKey = refreshKey(context)
+                if !folderChanged { await refreshWorkingFiles(context: context) }
             case .failure(let failure): if !(failure is CancellationError), !canResume { error = failure.localizedDescription }
             }
         }

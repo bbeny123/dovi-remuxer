@@ -33,6 +33,8 @@
 "%lld%% similar to %@, ignoring timing and formatting tags." = "%lld%% similar to %@, ignoring timing and formatting tags.";
 "%lld." = "%lld.";
 "%lld/%lld" = "%lld/%lld";
+"%lld–%lld / %lld" = "%lld–%lld / %lld";
+"(%@)" = "(%@)";
 "+ L4" = "+ L4";
 "+ counts added lines, − counts removed lines. A modified line counts as +1 and −1." = "+ counts added lines, − counts removed lines. A modified line counts as +1 and −1.";
 "+ counts lines added on the right, − lines removed on the left. A modified line counts as +1 and −1." = "+ counts lines added on the right, − lines removed on the left. A modified line counts as +1 and −1.";
@@ -42,6 +44,7 @@
 "0 ms" = "0 ms";
 "1 sample" = "1 sample";
 "1,2,3,8,9,10" = "1,2,3,8,9,10";
+"100%" = "100%";
 "100%% text match with %@, ignoring timing and formatting tags." = "100%% text match with %@, ignoring timing and formatting tags.";
 "23.976" = "23.976";
 "600" = "600";
@@ -52,6 +55,8 @@
 "A majority of samples agree. This L5 will be used; review in Inspect L5." = "A majority of samples agree. This L5 will be used; review in Inspect L5.";
 "A scene cut cannot be both added and cleared." = "A scene cut cannot be both added and cleared.";
 "About Dovi Remuxer" = "About Dovi Remuxer";
+"Absent from both RPUs" = "Absent from both RPUs";
+"Active and queued jobs are protected." = "Active and queued jobs are protected.";
 "Active: %@" = "Active: %@";
 "Add / drop HEVC…" = "Add / drop HEVC…";
 "Add / drop SRT…" = "Add / drop SRT…";
@@ -212,6 +217,7 @@
 "CM v4.0" = "CM v4.0";
 "CM version" = "CM version";
 "Cached working video is incompatible with the selected output." = "Cached working video is incompatible with the selected output.";
+"Cancel" = "Cancel";
 "Cancel analysis" = "Cancel analysis";
 "Cancel check" = "Cancel check";
 "Cancel metadata reading" = "Cancel metadata reading";
@@ -320,14 +326,21 @@
 "Choose inputs and export types" = "Choose inputs and export types";
 "Choose valid injection levels. L5/L6 are normalized and excluded from transfer." = "Choose valid injection levels. L5/L6 are normalized and excluded from transfer.";
 "Choose watched folder" = "Choose watched folder";
+"Clean App Data" = "Clean App Data";
 "Clean App data" = "Clean App data";
+"Clean Working Files" = "Clean Working Files";
+"Clean Working Files & App Data" = "Clean Working Files & App Data";
 "Clean filenames" = "Clean filenames";
 "Clean working files" = "Clean working files";
 "Clean working files when quitting" = "Clean working files when quitting";
 "Cleaning…" = "Cleaning…";
+"Cleanup" = "Cleanup";
+"Clear All Inputs" = "Clear All Inputs";
 "Clear consecutive cuts at start" = "Clear consecutive cuts at start";
 "Clear consecutive cuts at start/end" = "Clear consecutive cuts at start/end";
 "Clear cuts" = "Clear cuts";
+"Clear inputs and unsaved edits in all tabs and stop Watcher? Session settings and queue jobs will be kept." = "Clear inputs and unsaved edits in all tabs and stop Watcher? Session settings and queue jobs will be kept.";
+"Clear inputs and unsaved edits, stop Watcher and restore session defaults? Queue jobs and saved settings will be kept." = "Clear inputs and unsaved edits, stop Watcher and restore session defaults? Queue jobs and saved settings will be kept.";
 "Clear scene-cut flags" = "Clear scene-cut flags";
 "Clear sources" = "Clear sources";
 "Click to choose a file." = "Click to choose a file.";
@@ -341,7 +354,7 @@
 "Command" = "Command";
 "Commands" = "Commands";
 "Compact" = "Compact";
-"Compact shows progress and errors. Detailed also shows raw FFmpeg diagnostics and commands. Full commands remain in job archives. Applies immediately." = "Compact shows progress and errors. Detailed also shows raw FFmpeg diagnostics and commands. Full commands remain in job archives. Applies immediately.";
+"Compact shows progress and errors. Detailed also shows raw FFmpeg diagnostics, commands and cm_analyze frame updates. Full commands remain in job archives. Applies immediately." = "Compact shows progress and errors. Detailed also shows raw FFmpeg diagnostics, commands and cm_analyze frame updates. Full commands remain in job archives. Applies immediately.";
 "Compare" = "Compare";
 "Compare and edit SRT text, adjust timing, or use a TopSubs folder as a placement reference. Source files stay unchanged." = "Compare and edit SRT text, adjust timing, or use a TopSubs folder as a placement reference. Source files stay unchanged.";
 "Compare the edited text with the original subtitle." = "Compare the edited text with the original subtitle.";
@@ -352,6 +365,7 @@
 "Comparison reference: %@" = "Comparison reference: %@";
 "Complete pending checks of the existing full RPU, without extracting it again." = "Complete pending checks of the existing full RPU, without extracting it again.";
 "Completed" = "Completed";
+"Completed in %lld s" = "Completed in %lld s";
 "Completed output changed or was removed: %@" = "Completed output changed or was removed: %@";
 "Completed: %lld of %lld, active: %lld, waiting: %lld" = "Completed: %lld of %lld, active: %lld, waiting: %lld";
 "Conflict" = "Conflict";
@@ -587,8 +601,8 @@
 "FEL reconstruction" = "FEL reconstruction";
 "FEL reconstruction needs %@. Configure these tools in Settings → Tools or select BL only." = "FEL reconstruction needs %@. Configure these tools in Settings → Tools or select BL only.";
 "FEL requires %@. Configure it in Settings → Tools." = "FEL requires %@. Configure it in Settings → Tools.";
+"FFMS2 may need to index the BL and EL streams. Encoding progress may take several minutes to appear." = "FFMS2 may need to index the BL and EL streams. Encoding progress may take several minutes to appear.";
 "FFmpeg and ffprobe 9.1 or later are required." = "FFmpeg and ffprobe 9.1 or later are required.";
-"FFmpeg output" = "FFmpeg output";
 "FPS" = "FPS";
 "FPS Info" = "FPS Info";
 "FPS above 1000 is not supported in Hybrid." = "FPS above 1000 is not supported in Hybrid.";
@@ -608,7 +622,7 @@
 "File is not valid UTF-8." = "File is not valid UTF-8.";
 "Filename" = "Filename";
 "Filename without extension" = "Filename without extension";
-"Filters apply to Base. The first audio track is always selected, plus same-language AC-3 for TrueHD. Nearby SRT is always discovered. Changes apply at the next launch." = "Filters apply to Base. The first audio track is always selected, plus same-language AC-3 for TrueHD. Nearby SRT is always discovered. Changes apply at the next launch.";
+"Filters apply to Base. The first audio track is always selected, plus the first same-language AC-3 or E-AC-3 for TrueHD. Nearby SRT is always discovered. Changes apply at the next launch." = "Filters apply to Base. The first audio track is always selected, plus the first same-language AC-3 or E-AC-3 for TrueHD. Nearby SRT is always discovered. Changes apply at the next launch.";
 "Final RPU" = "Final RPU";
 "Final output" = "Final output";
 "Finding inputs…" = "Finding inputs…";
@@ -651,6 +665,7 @@
 "Generate + transfer" = "Generate + transfer";
 "Generate + transfer requires Base RPU." = "Generate + transfer requires Base RPU.";
 "Generate RPU" = "Generate RPU";
+"Generate XML" = "Generate XML";
 "Generate does not support samples." = "Generate does not support samples.";
 "Generate output would overwrite the source." = "Generate output would overwrite the source.";
 "Generate requires HEVC or an existing ProRes MOV." = "Generate requires HEVC or an existing ProRes MOV.";
@@ -770,6 +785,7 @@
 "Invalid ProRes profile." = "Invalid ProRes profile.";
 "Invalid ProRes staging outputs." = "Invalid ProRes staging outputs.";
 "Invalid RPU frame data." = "Invalid RPU frame data.";
+"Invalid RPU level export." = "Invalid RPU level export.";
 "Invalid Record/In/Duration in cm_analyze XML." = "Invalid Record/In/Duration in cm_analyze XML.";
 "Invalid SRT block: %lld." = "Invalid SRT block: %lld.";
 "Invalid SRT timestamp at line %lld." = "Invalid SRT timestamp at line %lld.";
@@ -829,7 +845,8 @@
 "Keep chapters (%lld)" = "Keep chapters (%lld)";
 "Keep original" = "Keep original";
 "Keep subtitle %@" = "Keep subtitle %@";
-"Keeps the first audio track, plus same-language AC-3 for TrueHD. Additional languages keep all matching tracks. Track order follows the source unless edited." = "Keeps the first audio track, plus same-language AC-3 for TrueHD. Additional languages keep all matching tracks. Track order follows the source unless edited.";
+"Keeps the first audio track, plus the first same-language AC-3 or E-AC-3 for TrueHD. Additional languages keep all matching tracks. Track order follows the source unless edited." = "Keeps the first audio track, plus the first same-language AC-3 or E-AC-3 for TrueHD. Additional languages keep all matching tracks. Track order follows the source unless edited.";
+"L%lld" = "L%lld";
 "L1 Brightness" = "L1 Brightness";
 "L1 fallback" = "L1 fallback";
 "L1 tuning" = "L1 tuning";
@@ -912,7 +929,7 @@
 "Less highlight detail" = "Less highlight detail";
 "Levels" = "Levels";
 "Levels must be comma-separated numbers." = "Levels must be comma-separated numbers.";
-"Limit RPU extraction, reports, frames, plots and cuts to the selected duration from the start." = "Limit RPU extraction, reports, frames, plots and cuts to the selected duration from the start.";
+"Limit RPU extraction, reports, frames, plots, cuts and levels to the selected duration from the start." = "Limit RPU extraction, reports, frames, plots, cuts and levels to the selected duration from the start.";
 "Lines added: %lld; removed: %lld" = "Lines added: %lld; removed: %lld";
 "Loaded file" = "Loaded file";
 "Loading frame…" = "Loading frame…";
@@ -992,6 +1009,7 @@
 "Move up" = "Move up";
 "Mux" = "Mux";
 "Mux MKV" = "Mux MKV";
+"N/A" = "N/A";
 "Names and metadata" = "Names and metadata";
 "Names are clean." = "Names are clean.";
 "Names match." = "Names match.";
@@ -1002,8 +1020,10 @@
 "Next %@ in %@" = "Next %@ in %@";
 "Next block of differences; loops back to the first." = "Next block of differences; loops back to the first.";
 "Next change" = "Next change";
+"Next page" = "Next page";
+"Next page with differences" = "Next page with differences";
 "No" = "No";
-"No AC-3 for: %@" = "No AC-3 for: %@";
+"No AC-3 or E-AC-3 for: %@" = "No AC-3 or E-AC-3 for: %@";
 "No App data directory is available and writable." = "No App data directory is available and writable.";
 "No DV" = "No DV";
 "No Dolby Vision RPU found" = "No Dolby Vision RPU found";
@@ -1032,6 +1052,7 @@
 "No container title." = "No container title.";
 "No container tracks" = "No container tracks";
 "No cuts found in the EDL file." = "No cuts found in the EDL file.";
+"No data for this level" = "No data for this level";
 "No directory available" = "No directory available";
 "No file selected." = "No file selected.";
 "No files selected." = "No files selected.";
@@ -1095,8 +1116,8 @@
 "Output changed: %@" = "Output changed: %@";
 "Output did not preserve Dolby Vision base layer compatibility." = "Output did not preserve Dolby Vision base layer compatibility.";
 "Output did not preserve Dolby Vision profile %lld." = "Output did not preserve Dolby Vision profile %lld.";
-"Output did not preserve the title." = "Output did not preserve the title.";
 "Output did not preserve the Matroska default frame duration." = "Output did not preserve the Matroska default frame duration.";
+"Output did not preserve the title." = "Output did not preserve the title.";
 "Output did not preserve the writing application." = "Output did not preserve the writing application.";
 "Output directory" = "Output directory";
 "Output file already exists: %@" = "Output file already exists: %@";
@@ -1104,6 +1125,7 @@
 "Output files" = "Output files";
 "Output naming" = "Output naming";
 "Output of stage %@ changed: %@" = "Output of stage %@ changed: %@";
+"Output saves the XML used to generate the RPU beside the result. Analysis checkpoints stay in working files." = "Output saves the XML used to generate the RPU beside the result. Analysis checkpoints stay in working files.";
 "Output subfolder and sample length defaults are in General. Changes here apply at the next launch." = "Output subfolder and sample length defaults are in General. Changes here apply at the next launch.";
 "Output track count differs from the selection." = "Output track count differs from the selection.";
 "Output uses BL without EL; the FEL/MEL layer will be lost." = "Output uses BL without EL; the FEL/MEL layer will be lost.";
@@ -1169,6 +1191,8 @@
 "Previous %@ in %@" = "Previous %@ in %@";
 "Previous block of differences; loops back to the last." = "Previous block of differences; loops back to the last.";
 "Previous change" = "Previous change";
+"Previous page" = "Previous page";
+"Previous page with differences" = "Previous page with differences";
 "ProRes" = "ProRes";
 "ProRes and source RPU frame counts differ: MOV %lld, RPU %lld." = "ProRes and source RPU frame counts differ: MOV %lld, RPU %lld.";
 "ProRes changed while reading metadata." = "ProRes changed while reading metadata.";
@@ -1208,10 +1232,11 @@
 "RPU Compare" = "RPU Compare";
 "RPU Compare tab" = "RPU Compare tab";
 "RPU Compare — normalization" = "RPU Compare — normalization";
+"RPU SHA-256" = "RPU SHA-256";
 "RPU Source" = "RPU Source";
 "RPU Source leaves L6 unchanged. Auto tries Base L6, Donor L6, Base HDR metadata, then Donor HDR metadata; missing values use L1 as a fallback. Variable L6 uses the highest MaxCLL and MaxFALL independently. Modified L6 is constant." = "RPU Source leaves L6 unchanged. Auto tries Base L6, Donor L6, Base HDR metadata, then Donor HDR metadata; missing values use L1 as a fallback. Variable L6 uses the highest MaxCLL and MaxFALL independently. Modified L6 is constant.";
-"RPU already matches the rules; skipping video extraction and injection." = "RPU already matches the rules; skipping video extraction and injection.";
 "RPU already matches the rules; preparing video to restore the Matroska Dolby Vision record." = "RPU already matches the rules; preparing video to restore the Matroska Dolby Vision record.";
+"RPU already matches the rules; skipping video extraction and injection." = "RPU already matches the rules; skipping video extraction and injection.";
 "RPU available" = "RPU available";
 "RPU changed during analysis." = "RPU changed during analysis.";
 "RPU changed during checks. Run Check again." = "RPU changed during checks. Run Check again.";
@@ -1232,6 +1257,10 @@
 "RPU injection cannot overwrite an input file." = "RPU injection cannot overwrite an input file.";
 "RPU length" = "RPU length";
 "RPU metadata" = "RPU metadata";
+"RPU offset" = "RPU offset";
+"RPU offset in frames" = "RPU offset in frames";
+"RPU offset must be smaller than the frame count (%lld)." = "RPU offset must be smaller than the frame count (%lld).";
+"RPU offset: %@ frames" = "RPU offset: %@ frames";
 "RPU reports, frames, plots and cuts cover only the sample. MediaInfo reads container metadata." = "RPU reports, frames, plots and cuts cover only the sample. MediaInfo reads container metadata.";
 "RPU sample cannot determine the DV profile: %@" = "RPU sample cannot determine the DV profile: %@";
 "RPU sample: %@ s. " = "RPU sample: %@ s. ";
@@ -1249,6 +1278,7 @@
 "Read cuts" = "Read cuts";
 "Read existing RPU or extract it from the selected video" = "Read existing RPU or extract it from the selected video";
 "Read frame" = "Read frame";
+"Read levels" = "Read levels";
 "Read metadata to edit tracks and output settings." = "Read metadata to edit tracks and output settings.";
 "Read metadata to select tracks." = "Read metadata to select tracks.";
 "Read report" = "Read report";
@@ -1272,6 +1302,7 @@
 "Ready · selected RPU frame" = "Ready · selected RPU frame";
 "Ready: %@" = "Ready: %@";
 "Recheck visible files on the next scan, including unchanged files." = "Recheck visible files on the next scan, including unchanged files.";
+"Recovery records will also be removed. You may lose the ability to resume jobs." = "Recovery records will also be removed. You may lose the ability to resume jobs.";
 "Ref" = "Ref";
 "Reference" = "Reference";
 "Reference %@" = "Reference %@";
@@ -1297,7 +1328,7 @@
 "Remove or fill in blank working directories." = "Remove or fill in blank working directories.";
 "Remove sample" = "Remove sample";
 "Remove source" = "Remove source";
-"Remove this many frames from both ends of normalized RPU copies. Applies to their reports, plots and cuts. Original RPU is unchanged." = "Remove this many frames from both ends of normalized RPU copies. Applies to their reports, plots and cuts. Original RPU is unchanged.";
+"Remove this many frames from both ends of normalized RPU copies. Applies to their reports, plots, cuts and levels. Original RPU is unchanged." = "Remove this many frames from both ends of normalized RPU copies. Applies to their reports, plots, cuts and levels. Original RPU is unchanged.";
 "Remove this many frames from both ends of normalized RPU copies. Original RPU is unchanged." = "Remove this many frames from both ends of normalized RPU copies. Original RPU is unchanged.";
 "Remove top placement" = "Remove top placement";
 "Remove waiting jobs" = "Remove waiting jobs";
@@ -1328,6 +1359,7 @@
 "Requirements" = "Requirements";
 "Requires MKV / MP4" = "Requires MKV / MP4";
 "Reset %@ path" = "Reset %@ path";
+"Reset Session" = "Reset Session";
 "Restore %@ filters for %@" = "Restore %@ filters for %@";
 "Restore all" = "Restore all";
 "Restore defaults for %@" = "Restore defaults for %@";
@@ -1370,12 +1402,11 @@
 "Run detects L5 for selected sources. A majority is used with a warning. Unresolved L5 blocks Run. Importing files does not start detection." = "Run detects L5 for selected sources. A majority is used with a warning. Unresolved L5 blocks Run. Importing files does not start detection.";
 "Run is blocked" = "Run is blocked";
 "Running" = "Running";
-"SHA-256" = "SHA-256";
 "SRT" = "SRT";
 "SRT end precedes start at line %lld." = "SRT end precedes start at line %lld.";
 "SRT syntax" = "SRT syntax";
 "SUP changed during analysis." = "SUP changed during analysis.";
-"Same-language AC-3 is present." = "Same-language AC-3 is present.";
+"Same-language AC-3 or E-AC-3 is present." = "Same-language AC-3 or E-AC-3 is present.";
 "Sample" = "Sample";
 "Sample (s)" = "Sample (s)";
 "Sample duration must be a positive number of seconds." = "Sample duration must be a positive number of seconds.";
@@ -1444,6 +1475,7 @@
 "Shift %@" = "Shift %@";
 "Shift B relative to A" = "Shift B relative to A";
 "Shift is too large." = "Shift is too large.";
+"Shifts RPU metadata before other fixes. +2 delays a cut from frame 7 to 9. -2 moves it from 7 to 5.\n\nThe frame count stays unchanged. Edge frames are repeated without duplicating scene cuts. Frame 0 starts a scene. L5 JSON ranges use the video timeline.\n\nLeave blank or enter 0 to disable. Ignored for samples." = "Shifts RPU metadata before other fixes. +2 delays a cut from frame 7 to 9. -2 moves it from 7 to 5.\n\nThe frame count stays unchanged. Edge frames are repeated without duplicating scene cuts. Frame 0 starts a scene. L5 JSON ranges use the video timeline.\n\nLeave blank or enter 0 to disable. Ignored for samples.";
 "Show Donor" = "Show Donor";
 "Show Donor audio, subtitles and attachments by default. Hidden Donor content is excluded from output. Donor tracks start unchecked." = "Show Donor audio, subtitles and attachments by default. Hidden Donor content is excluded from output. Donor tracks start unchecked.";
 "Show Donor audio, subtitles and attachments. Turning this off preserves your selections but excludes them from output." = "Show Donor audio, subtitles and attachments. Turning this off preserves your selections but excludes them from output.";
@@ -1583,6 +1615,7 @@
 "Too few cuts for reliable synchronization. Enter the shift manually." = "Too few cuts for reliable synchronization. Enter the shift manually.";
 "Too many MOV atoms." = "Too many MOV atoms.";
 "Tool completed the stage with warnings." = "Tool completed the stage with warnings.";
+"Tool output" = "Tool output";
 "Tool response exceeds the 16 MB metadata limit." = "Tool response exceeds the 16 MB metadata limit.";
 "Tool settings changed. Add the files again." = "Tool settings changed. Add the files again.";
 "Tools" = "Tools";
@@ -1609,7 +1642,7 @@
 "Trim" = "Trim";
 "Trim frame counts must not be negative." = "Trim frame counts must not be negative.";
 "Trims edge frames before checksum comparison." = "Trims edge frames before checksum comparison.";
-"TrueHD — AC-3 compatibility track" = "TrueHD — AC-3 compatibility track";
+"TrueHD — AC-3 or E-AC-3 compatibility track" = "TrueHD — AC-3 or E-AC-3 compatibility track";
 "Type" = "Type";
 "UTF-8 encoding" = "UTF-8 encoding";
 "UTF-8; BOM is optional." = "UTF-8; BOM is optional.";
@@ -1655,13 +1688,14 @@
 "Valid mux stage output is missing; the checkpoint requires the preserved file." = "Valid mux stage output is missing; the checkpoint requires the preserved file.";
 "Validating file…" = "Validating file…";
 "Validation" = "Validation";
-"Variable L6. Preview shows source values. Run uses the synchronized frames." = "Variable L6. Preview shows source values. Run uses the synchronized frames.";
 "Variable" = "Variable";
 "Variable L5 presets and edits (JSON)" = "Variable L5 presets and edits (JSON)";
 "Variable L5 ranges overlap." = "Variable L5 ranges overlap.";
 "Variable L6" = "Variable L6";
 "Variable L6 detected." = "Variable L6 detected.";
+"Variable L6. Preview shows source values. Run uses the synchronized frames." = "Variable L6. Preview shows source values. Run uses the synchronized frames.";
 "Variable analysis L5 (JSON)" = "Variable analysis L5 (JSON)";
+"Variable column count in RPU levels. Retrying with JSON for variable-width levels." = "Variable column count in RPU levels. Retrying with JSON for variable-width levels.";
 "Verified working file: " = "Verified working file: ";
 "Video" = "Video";
 "Video and RPU frame counts differ." = "Video and RPU frame counts differ.";
@@ -1698,7 +1732,7 @@
 "Watching: sample %@ s · timeout %@ s" = "Watching: sample %@ s · timeout %@ s";
 "While watching, retries automatically after the file changes." = "While watching, retries automatically after the file changes.";
 "Whole cue" = "Whole cue";
-"Without All, audio keeps the first track, same-language AC-3 for TrueHD and additional languages. SRT includes mov_text. Nearby SRT is not language-filtered. Export has separate language defaults." = "Without All, audio keeps the first track, same-language AC-3 for TrueHD and additional languages. SRT includes mov_text. Nearby SRT is not language-filtered. Export has separate language defaults.";
+"Without All, audio keeps the first track, the first same-language AC-3 or E-AC-3 for TrueHD and additional languages. SRT includes mov_text. Nearby SRT is not language-filtered. Export has separate language defaults." = "Without All, audio keeps the first track, the first same-language AC-3 or E-AC-3 for TrueHD and additional languages. SRT includes mov_text. Nearby SRT is not language-filtered. Export has separate language defaults.";
 "Without L1/L2 transfer, Base and Donor must have compatible L1/L2. Compare them in Plots; similar plots alone do not prove full RPU compatibility." = "Without L1/L2 transfer, Base and Donor must have compatible L1/L2. Compare them in Plots; similar plots alone do not prove full RPU compatibility.";
 "Working" = "Working";
 "Working Base for synchronization and injection. Pinned at the top of this list." = "Working Base for synchronization and injection. Pinned at the top of this list.";
@@ -1734,6 +1768,7 @@
 "e.g. pl, en" = "e.g. pl, en";
 "ffprobe and mkvmerge report different attachment counts. Cannot safely match their IDs." = "ffprobe and mkvmerge report different attachment counts. Cannot safely match their IDs.";
 "ffprobe and mkvmerge report different track counts for %@. Cannot safely match their IDs." = "ffprobe and mkvmerge report different track counts for %@. Cannot safely match their IDs.";
+"frames" = "frames";
 "lossless audio" = "lossless audio";
 "mkvextract is unavailable; an original MKV title tag may still be present." = "mkvextract is unavailable; an original MKV title tag may still be present.";
 "out of range" = "out of range";
@@ -1744,3 +1779,6 @@
 "variable L5, %lld ranges" = "variable L5, %lld ranges";
 "video mastering display" = "video mastering display";
 "·" = "·";
+"—" = "—";
+"≠" = "≠";
+"✓" = "✓";

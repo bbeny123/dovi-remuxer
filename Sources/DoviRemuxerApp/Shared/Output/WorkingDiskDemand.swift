@@ -41,20 +41,18 @@ extension HybridModel {
 }
 
 extension RemuxWorkspace {
-    var workingLocations: [(source: URL, output: URL)] {
-        let plans = currentPlanning?.plans ?? [:]
+    func workingLocations(_ plans: [URL: RemuxPlan]) -> [(source: URL, output: URL)] {
         return items.filter(\.selected).compactMap { item in
             guard let plan = plans[item.url],
                   let video = plan.request.chosen.first(where: { $0.kind == .video }) else { return nil }
             return (video.source, plan.output.deletingLastPathComponent())
         }
     }
-    var workingKinds: [WorkingFileKind] {
+    func workingKinds(_ plans: [URL: RemuxPlan]) -> [WorkingFileKind] {
         guard items.contains(where: \.selected) else { return [] }
         let rules = rules
         if items.contains(where: { $0.selected && $0.effectiveRPU(rules: rules).enabled }) { return [.baseHEVC, .hybridHEVC, .muxMKV] }
         var kinds: Set<WorkingFileKind> = []
-        let plans = currentPlanning?.plans ?? [:]
         for source in items where source.selected {
             if let plan = plans[source.url] {
                 if plan.restoresMKVDV { kinds.insert(.baseHEVC) }

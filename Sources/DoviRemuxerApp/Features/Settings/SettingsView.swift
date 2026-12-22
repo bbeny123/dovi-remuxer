@@ -140,10 +140,10 @@ struct SettingsView: View {
                 SettingsToggle(localized("Pause Follow when scrolling up"), isOn: $model.configuration.pauseLogFollowOnScroll)
                 SettingsToggle(localized("Resume Follow at the bottom"), isOn: $model.configuration.resumeLogFollowAtBottom,
                     help: localized("Resumes following after a scroll pause. Follow stays off when you turn it off with the button."))
-                SettingsRow(title: localized("FFmpeg output")) {
-                    PopUpPicker(title: localized("FFmpeg output"), selection: $model.configuration.ffmpegLogOutput, labels: { $0.title }, values: FFmpegLogOutput.allCases)
+                SettingsRow(title: localized("Tool output")) {
+                    PopUpPicker(title: localized("Tool output"), selection: $model.configuration.ffmpegLogOutput, labels: { $0.title }, values: FFmpegLogOutput.allCases)
                 }
-                Text(localized("Compact shows progress and errors. Detailed also shows raw FFmpeg diagnostics and commands. Full commands remain in job archives. Applies immediately.")).foregroundStyle(.secondary)
+                Text(localized("Compact shows progress and errors. Detailed also shows raw FFmpeg diagnostics, commands and cm_analyze frame updates. Full commands remain in job archives. Applies immediately.")).foregroundStyle(.secondary)
                 Text(localized("Changes to log height and visibility in the main window last for the current session.")).foregroundStyle(.secondary)
             }
         }

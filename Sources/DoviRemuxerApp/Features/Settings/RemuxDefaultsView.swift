@@ -35,7 +35,7 @@ struct RemuxDefaultsView: View {
                 LanguageFilterField(localized("Audio"), languages: $defaults.audioLanguages, all: $defaults.audioAllLanguages)
                 LanguageFilterField(localized("SRT"), languages: $defaults.srtLanguages, all: $defaults.srtAllLanguages)
                 LanguageFilterField(localized("PGS"), languages: $defaults.pgsLanguages, all: $defaults.pgsAllLanguages)
-                Text(localized("Without All, audio keeps the first track, same-language AC-3 for TrueHD and additional languages. SRT includes mov_text. Nearby SRT is not language-filtered. Export has separate language defaults."))
+                Text(localized("Without All, audio keeps the first track, the first same-language AC-3 or E-AC-3 for TrueHD and additional languages. SRT includes mov_text. Nearby SRT is not language-filtered. Export has separate language defaults."))
                     .foregroundStyle(.secondary)
             }
             SettingsCard(localized("Fix RPU — startup defaults")) {

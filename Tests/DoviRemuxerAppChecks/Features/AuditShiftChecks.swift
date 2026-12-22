@@ -64,7 +64,7 @@ extension DoviRemuxerAppChecks {
         hybrid.setOperation(.base); hybrid.options.output = .rpu
         hybrid.options.fix.l5Mode = .manual; hybrid.options.fix.fixL6 = false
         hybrid.setSync(.auto, session: context.session)
-        hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context, queue: queue)
         try await waitUntil { !hybrid.analyzing }
         try expect(hybrid.prepared != nil && service.cachedExtraction(unused) == nil,
                    "Base-only preparation does not wait for or extract an unused Donor RPU")

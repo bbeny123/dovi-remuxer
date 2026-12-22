@@ -42,7 +42,7 @@ public enum CheckRule: String, CaseIterable, Codable, Sendable {
         case .dv: localized("Dolby Vision profile")
         case .cm: localized("CM version")
         case .lossless: localized("Lossless audio")
-        case .compatibility: localized("TrueHD — AC-3 compatibility track")
+        case .compatibility: localized("TrueHD — AC-3 or E-AC-3 compatibility track")
         case .internalSubtitles: localized("Embedded SRT / mov_text")
         case .externalSubtitles: localized("External SRT")
         case .filename: localized("Clean filenames")
@@ -228,13 +228,13 @@ public struct CheckFacts: Sendable {
                 add(.info, names.isEmpty ? localized("No lossless audio.") : names.joined(separator: " · "))
             case .compatibility:
                 let thd = audio.filter { ["truehd", "mlp"].contains($0.codec) }
-                let missing = thd.filter { track in !audio.contains { $0.codec == "ac3" && Language.canonical($0.language) == Language.canonical(track.language) } }
+                let missing = thd.filter { track in TrackSelection.compatibilityTrack(for: track, in: audio) == nil }
                 if thd.isEmpty {
                     add(.skipped, localized("No TrueHD."))
                 } else if missing.isEmpty {
-                    add(.ok, localized("Same-language AC-3 is present."))
+                    add(.ok, localized("Same-language AC-3 or E-AC-3 is present."))
                 } else {
-                    add(.error, localized("No AC-3 for: \(missing.map { "#\($0.index) \($0.language)" }.joined(separator: ", "))"))
+                    add(.error, localized("No AC-3 or E-AC-3 for: \(missing.map { "#\($0.index) \($0.language)" }.joined(separator: ", "))"))
                 }
             case .audioOrder:
                 let lossyFirst = audio.firstIndex(where: \.lossless).map { audio[..<$0].contains { !$0.lossless } } ?? false

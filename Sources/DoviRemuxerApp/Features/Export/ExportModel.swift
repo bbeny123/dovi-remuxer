@@ -111,6 +111,7 @@ import DoviRemuxerCore
     }
     func clear() {
         guard !busy || readingMetadata else { return }
+        error = nil; planning = nil
         session?.clear(types: ExportPlan.inputExtensions)
         items = []; roots = []; excluded = []; discovered = []
         status = sourceListStatus
@@ -359,13 +360,14 @@ import DoviRemuxerCore
         guard !jobs.isEmpty else { error = nil; status = localized("No outputs to export."); return }
         let publishesFullLayers = options.sampleSeconds == nil && options.kinds.contains(.hevc)
             && !options.layers.isDisjoint(with: [.base, .enhancement])
-        try queue.enqueue(prepared: jobs, tools: tools) { [weak context] job in
+        let entries = try queue.enqueue(prepared: jobs, tools: tools) { [weak context] job in
             if publishesFullLayers, job.input.pathExtension.lowercased() == "mkv",
                job.results.contains(where: { $0.pathExtension == "hevc" }) {
                 context?.exportedFELLayersRevision += 1
             }
         }
         if context.configuration.rememberOutputDirectory { directories.rememberOutput() }
-        error = nil; status = localized("Export jobs queued: \(jobs.count)")
+        error = nil; status = ""
+        queue.confirmSubmission(entries, in: .export, message: localized("Export jobs queued: \(jobs.count)"))
     }
 }

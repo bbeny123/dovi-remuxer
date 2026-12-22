@@ -32,7 +32,9 @@ private func hardLinkVolume(_ path: URL) -> URL? {
 }
 
 extension RemuxRequest {
-    var workingFileKey: String { get throws {
+    var workingFileKey: String { get throws { try workingFileKey(for: plan()) } }
+
+    func workingFileKey(for plan: RemuxPlan) throws -> String {
         struct Settings: Encodable {
             let version: Int
             let options: RemuxOptions
@@ -41,7 +43,6 @@ extension RemuxRequest {
             let inputs: [FileStamp]
             let fixesOnlyStartingConsecutiveCuts: Bool?
         }
-        let plan = try plan()
         // Normal muxing identifies track IDs later.
         let tracks = tracks.map { track in var value = track; if !plan.fixesRPU { value.mkvID = nil }; return value }
         let inputs = try plan.inputFiles.map(FileStamp.init), attachments = recoveryAttachments
@@ -49,14 +50,14 @@ extension RemuxRequest {
         let settings = Settings(version: plan.preparesVideo ? RemuxRPUJob.timestampVersion : 1, options: options.checkpointOptions,
                                 tracks: tracks, attachments: attachments, inputs: inputs, fixesOnlyStartingConsecutiveCuts: plan.fixesOnlyStartingConsecutiveCuts)
         return FileStamp.hash(String(decoding: try encoder.encode(settings), as: UTF8.self))
-    } }
-
-    public func cachedWorkingFiles(tools: Tools) throws -> [WorkingFileKind: FileStamp] {
-        try cachedWorkingFiles(includingMuxWith: tools)
     }
 
-    func cachedWorkingFiles(includingMuxWith tools: Tools?) throws -> [WorkingFileKind: FileStamp] {
-        let key = try workingFileKey
+    public func cachedWorkingFiles(tools: Tools) throws -> [WorkingFileKind: FileStamp] {
+        try plan().cachedWorkingFiles(tools: tools)
+    }
+
+    fileprivate func cachedWorkingFiles(includingMuxWith tools: Tools?, using plan: RemuxPlan) throws -> [WorkingFileKind: FileStamp] {
+        let key = try workingFileKey(for: plan)
         let source = try TemporaryStorage.sourceDirectory(asset.url, root: options.tempDirectory)
         let folders = (try? FileManager.default.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)) ?? []
         let sharingKey = dualTrackSharingKey
@@ -79,7 +80,7 @@ extension RemuxRequest {
             }
         }
         if found[.baseHEVC] == nil, !shared.isEmpty, let sharingKey, let video = chosen.first(where: { $0.dualTrackDV7 != nil }) {
-            let output = try plan().output.deletingLastPathComponent()
+            let output = plan.output.deletingLastPathComponent()
             let store = try WorkingFileStore(source: video.source, output: output, temp: options.tempDirectory, options: options.workingFiles)
             if let volume = try hardLinkVolume(store.directory(.baseHEVC)) {
                 found[.baseHEVC] = shared.first {
@@ -114,6 +115,10 @@ extension RemuxRequest {
 }
 
 extension RemuxPlan {
+    package func cachedWorkingFiles(tools: Tools?) throws -> [WorkingFileKind: FileStamp] {
+        try request.cachedWorkingFiles(includingMuxWith: tools, using: self)
+    }
+
     public func discardVideoWorkingFiles() throws {
         guard preparesVideo else { return }
         let (kind, _) = try RemuxRPUJob.operation(self)

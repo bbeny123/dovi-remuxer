@@ -114,19 +114,21 @@ struct HybridView: View {
                 }.padding([.horizontal, .bottom], 20).padding(.top, 8).disabled(hybrid.busy) }.frame(minWidth: 610, idealWidth: 740)
             }
         }.onAppear { hybrid.inherit(context) }
-        .task(id: hybrid.refreshKey(context)) {
+        .task(id: [hybrid.refreshKey(context), hybrid.outputSubfolder]) {
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-            hybrid.refresh(context: context, queue: queue)
+            await hybrid.refresh(context: context, queue: queue)
         }
-        .onChange(of: hybrid.options.remux.filename) {
+        .task(id: hybrid.options.remux.filename) {
             // Retry if an invalid destination prevented the initial preview.
-            if hybrid.lastAutomaticKey == nil { hybrid.refresh(context: context, queue: queue) }
+            guard hybrid.lastAutomaticKey == nil else { return }
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            if hybrid.lastAutomaticKey == nil { await hybrid.refresh(context: context, queue: queue) }
         }
         .task(id: context.exportedFELLayersRevision) {
-            if hybrid.workingKinds.contains(.felLayers) { hybrid.refreshWorkingFiles(context: context) }
+            if !hybrid.folderChanged, hybrid.workingKinds.contains(.felLayers) { await hybrid.refreshWorkingFiles(context: context) }
         }
-        .onChange(of: hybrid.busy) { if !hybrid.busy { hybrid.refresh(context: context, queue: queue) } }
-        .onChange(of: hybrid.analyzing) { if !hybrid.analyzing { hybrid.refresh(context: context, queue: queue) } }
+        .onChange(of: hybrid.busy) { if !hybrid.busy { Task { await hybrid.refresh(context: context, queue: queue) } } }
+        .onChange(of: hybrid.analyzing) { if !hybrid.analyzing { Task { await hybrid.refresh(context: context, queue: queue) } } }
         .contentShape(Rectangle()).dropDestination(for: URL.self) { urls, _ in hybrid.drop(urls, context: context) }
         .sheet(isPresented: Binding(get: { l5Review != nil }, set: { if !$0 { l5Review = nil } })) {
             if let review = l5Review {

@@ -56,7 +56,7 @@ struct InfoView: View {
         let source = info.inputs.indices.contains(side) ? info.inputs[side] : nil
         return AnalysisSourceField(title: side == 0 ? "A" : "B", url: source,
             session: context.session, types: InfoModel.types, choose: { info.choose(side: side, context: context) },
-            set: { info.setInput($0, side: side, session: context.session) },
+            set: { info.setInput($0, side: side, session: context.session) }, showsRemoveButton: true,
             dropInputs: { info.acceptDrop($0, session: context.session, side: side) }, selected: source != nil && source == info.analysisSelected,
             select: { if let source { info.selectAnalysisSource(source) } },
             donorRole: true, rpuState: source.flatMap { availability[$0] }, sampleSeconds: info.sampleSeconds,
@@ -67,7 +67,7 @@ struct InfoView: View {
     }
     @ViewBuilder private func content(_ availability: [URL: RPUAvailability]) -> some View {
         switch info.tab {
-        case .information, .plots, .cuts: InfoResultsView(info: info, context: context, queue: queue, availability: availability)
+        case .information, .plots, .cuts, .levels: InfoResultsView(info: info, context: context, queue: queue, availability: availability)
         case .check: CheckView(info: info, context: context, queue: queue)
         case .l5: L5AnalysisView(info: info, context: context, queue: queue)
         }
@@ -82,7 +82,7 @@ private struct InfoHeader: View {
 
     var body: some View {
         Picker(localized("Info tab"), selection: $info.tab) {
-            ForEach(InfoTab.allCases.filter { $0 != .check || context.configuration.check.isEnabled }, id: \.self) { Text($0.title).tag($0) }
+            ForEach(InfoTab.allCases.filter { $0 != .levels && ($0 != .check || context.configuration.check.isEnabled) }, id: \.self) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented).labelsHidden().controlSize(.large)
         .font(.system(size: 14, weight: .medium))

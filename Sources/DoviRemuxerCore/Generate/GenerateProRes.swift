@@ -116,7 +116,7 @@ extension GenerateJob {
                     args += ["-f", "hevc", raw.path]
                 }
                 if let timing { args += VideoTimestamps.frameCRCArguments(timing) }
-                _ = try runner.run(ToolCommand(tools["ffmpeg"], args), job: plan.source.lastPathComponent, stage: "ProRes", source: plan.source, log: log)
+                _ = try runner.run(ToolCommand(tools["ffmpeg"], args, progressFrames: prepared.frames > 0 ? prepared.frames : nil, progressDuration: prepared.video.duration), job: plan.source.lastPathComponent, stage: "ProRes", source: plan.source, log: log)
             }
             frames = try checked(ProResMovie.read(movie, tools: tools, runner: runner, log: log))
             if try MOVMasteringMinimum.repairInPlace(movie) > 0 { workspace.emit("MDL", .warning, localized("ProRes: minimum MDL repaired (0.0000 → 0.0001 nits). Video and maximum luminance are unchanged.")) }
@@ -291,7 +291,11 @@ extension GenerateJob {
             """
             try python.write(to: script, atomically: true, encoding: .utf8)
             let args = ["-v", "error", "-nostdin", "-stats", "-f", "rawvideo", "-pixel_format", "gbrp16le", "-colorspace", "rgb", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-color_range", "pc", "-field_order", "progressive", "-video_size", "\(prepared.video.width)x\(prepared.video.height)", "-r", rate, "-i", "-"]
-            _ = try runner.pipeline([ToolCommand(vspipe, [script.path, "-"]), ToolCommand(tools["ffmpeg"], args + encoding + [output.path])], job: plan.source.lastPathComponent, stage: "ProRes", source: plan.source, log: log)
+            if stamps.contains(where: { !FileManager.default.fileExists(atPath: index(for: $0, workspace: workspace).path) }) {
+                log(LogEvent(job: plan.source.lastPathComponent, stage: "ProRes", source: plan.source, level: .stage,
+                             message: localized("FFMS2 may need to index the BL and EL streams. Encoding progress may take several minutes to appear.")))
+            }
+            _ = try runner.pipeline([ToolCommand(vspipe, [script.path, "-"]), ToolCommand(tools["ffmpeg"], args + encoding + [output.path], progressFrames: prepared.frames > 0 ? prepared.frames : nil, progressDuration: prepared.video.duration)], job: plan.source.lastPathComponent, stage: "ProRes", source: plan.source, log: log)
             return stamps
         }
     }

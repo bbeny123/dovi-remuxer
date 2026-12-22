@@ -9,22 +9,35 @@ func checkDerivedNames(_ root: URL) throws {
     for file in [mkv, mp4] { try Data("fixture".utf8).write(to: file) }
     var options = ExportOptions(configuration: config)
     options.outputDirectory = folder.appendingPathComponent("export")
-    options.kinds = [.hevc, .rpu, .cuts, .l5, .srt, .mp3, .png]; options.pictureTimes = [.seconds(0)]
-    options.srtLanguages.all = true; options.audioLanguages.all = true
+    options.kinds = [.hevc, .rpu, .cuts, .l5, .srt, .topsubs, .mp3, .png]; options.pictureTimes = [.seconds(0)]
+    options.srtLanguages.all = true; options.topsubsLanguages.all = true; options.audioLanguages.all = true
     func asset(_ source: URL) -> MediaAsset {
-        MediaAsset(url: source, tracks: [Track(source: source, index: 0, kind: .video, codec: "hevc"),
+        var pgs = Track(source: source, index: 3, kind: .subtitles, codec: "hdmv_pgs_subtitle")
+        pgs.forced = true; pgs.language = "eng"
+        return MediaAsset(url: source, tracks: [Track(source: source, index: 0, kind: .video, codec: "hevc"),
                                         Track(source: source, index: 1, kind: .audio, codec: "aac"),
-                                        Track(source: source, index: 2, kind: .subtitles, codec: "subrip")])
+                                        Track(source: source, index: 2, kind: .subtitles, codec: "subrip"), pgs])
     }
+    var request = BatchRules(configuration: config).request(for: asset(mkv), subtitles: [])
+    request.options.createSubfolder = true
+    request.options.title = "Film: Part / Two"
+    let titled = try request.plan()
+    try expect(titled.output.deletingLastPathComponent().lastPathComponent == "Film Part Two"
+               && titled.request.options.title == "Film: Part / Two", "Folder sanitization preserves the metadata title")
+    request.options.title = "../:"
+    try expect(try request.plan().output.deletingLastPathComponent().lastPathComponent == "Film",
+               "An unusable folder title falls back to the source name")
     let first = try ExportPlan(input: mkv, asset: asset(mkv), options: options)
     let second = try ExportPlan(input: mp4, asset: asset(mp4), options: options)
     try expect(first.items.first { $0.kind == .rpu }?.output.lastPathComponent == "Film.2024.Release.mkv.Original.bin", "RPU export keeps the complete original input name")
-    try expect(first.items.first { $0.kind == .srt }?.output.lastPathComponent == "Film.und.track-2.srt", "SRT export keeps the clean title and track identity")
+    try expect(first.items.first { $0.kind == .srt }?.output.lastPathComponent == "Film.2024.Release.mkv.track-2.und.srt", "SRT keeps the complete source name and ends with the language")
+    try expect(first.items.first { $0.kind == .topsubs }?.output.lastPathComponent == "Film.2024.Release.mkv.track-3.forced.en.topsubs.sup",
+               "Topsubs keeps flags and language after the track number")
     for item in first.items {
-        try expect(item.output.lastPathComponent.hasPrefix(item.kind == .srt ? "Film." : "Film.2024.Release.mkv."), "only SRT export uses the clean title")
+        try expect(item.output.lastPathComponent.hasPrefix("Film.2024.Release.mkv."), "All exports preserve the source filename")
     }
-    let nonSRT = Set(first.items.filter { $0.kind != .srt }.map(\.output))
-    try expect(nonSRT.isDisjoint(with: second.items.filter { $0.kind != .srt }.map(\.output)), "different input containers cannot collide in derived exports")
+    let outputs = Set(first.outputs)
+    try expect(outputs.isDisjoint(with: second.outputs), "different input containers cannot collide in derived exports")
     var hybrid = HybridOptions(input: mkv, configuration: config); hybrid.output = .rpu
     try expect(try HybridPlan(base: mkv, options: hybrid).outputURL().lastPathComponent == "Film.2024.Release.mkv.Hybrid.bin", "Hybrid RPU retains input filename")
     hybrid.output = .hevc
@@ -62,5 +75,5 @@ func checkDerivedNames(_ root: URL) throws {
     let edited = try TaskWorkspace(input: intermediate, kind: "edit", root: root, runner: runner, log: { _ in }).artifact("RPU", settings: "second", extension: "bin")
     try expect(edited.lastPathComponent.hasPrefix("Film.2024.Release.mkv.RPU-") && !edited.lastPathComponent.contains(intermediate.lastPathComponent), "repeated edits preserve the original source prefix without accumulating suffixes")
     try expect(CheckFacts().evaluate(source: intermediate, options: CheckOptions(), languages: []).first { $0.rule == .filename }?.status == .skipped, "Check does not demand clean names from derived RPU")
-    print("✓ Source filenames in derived outputs, clean final containers/SRT, subtitle discovery and nested temporary artifacts passed.")
+    print("✓ Source filenames in derived outputs, clean final containers, subtitle discovery and nested temporary artifacts passed.")
 }

@@ -12,7 +12,7 @@ struct SharedLogPanel: View {
     @Binding var followMode: LogFollowMode
     @State private var scrollPosition = ScrollPosition(idType: UUID.self)
     @State private var visibleEntries = VisibleEntries()
-    @State private var archivedID: UUID?
+    @State private var archivedKey: String?
     @State private var archived: [LogEvent] = []
     @State private var readError: String?
 
@@ -71,14 +71,15 @@ struct SharedLogPanel: View {
         guard let job else { return "inspection" }
         // A fast attempt can begin and finish within a single view update.
         let last = job.status.active ? nil : job.events.last?.id
-        return "\(job.id)/\(job.status.rawValue)/\(job.logURL.path)/\(last?.uuidString ?? "")"
+        return "\(model.configuration.ffmpegLogOutput.rawValue)/\(job.id)/\(job.status.rawValue)/\(job.logURL.path)/\(last?.uuidString ?? "")"
     }
     var body: some View {
         let job = job
-        let archivedJobID = job.flatMap { !$0.status.active && archivedID == $0.id ? $0.id : nil }
+        let mode = model.configuration.ffmpegLogOutput
+        let key = archiveKey
+        let archivedJobID = archivedKey == key ? job?.id : nil
         let activeJobID = job.flatMap { $0.status.active ? $0.id : nil }
-        let events = archivedJobID == nil ? (job?.events ?? model.logs) : archived
-        let logs = events.filter(model.configuration.ffmpegLogOutput.includes)
+        let logs = archivedJobID == nil ? (job?.events(for: mode) ?? model.logs.filter(mode.includes)) : archived
         let firstEntry = logs.first?.id, lastEntry = logs.last?.id
         let start = LogStart(firstEntry: firstEntry, archivedJobID: archivedJobID)
         ZStack(alignment: .top) {
@@ -182,14 +183,15 @@ struct SharedLogPanel: View {
         .background(logBackground)
         .overlay(alignment: .top) { logBackground.frame(height: 4).allowsHitTesting(false) }
         .onChange(of: job?.id) { _, jobID in visibleEntries.selectJob(jobID) }
-        .task(id: archiveKey) {
-            archivedID = nil; archived = []; readError = nil
+        .task(id: key) {
+            archivedKey = nil; archived = []; readError = nil
             guard let job, job.hasLogHistory, !job.status.active, job.status != .waiting else { return }
             let url = job.logURL
-            let result = await Task.detached { Result { try JobLogArchive.tail(url) } }.value
+            let read = Task.detached { Result { try JobLogArchive.tail(url, mode: mode) } }
+            let result = await withTaskCancellationHandler { await read.value } onCancel: { read.cancel() }
             guard !Task.isCancelled else { return }
             switch result {
-            case .success(let events): archived = events; archivedID = job.id
+            case .success(let events): archived = events; archivedKey = key
             case .failure(let error): readError = localized("Cannot read log archive: \(error.localizedDescription)")
             }
         }

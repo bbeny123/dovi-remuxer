@@ -3,6 +3,32 @@ import Synchronization
 import DoviRemuxerCore
 
 func checkLogs() throws {
+    var estimate = ProgressEstimate()
+    try expect(estimate.update(0.1, at: 0)?.1 == nil, "ETA waits for a stable rate")
+    try expect(estimate.update(0.4, at: 6)?.1 == 12, "ETA estimates remaining work from observed throughput")
+    try expect(estimate.update(0.3, at: 7) == nil, "Stale progress cannot rewind a stage")
+    let overshoot = estimate.update(1.01, at: 8)
+    try expect(overshoot?.0 == 99 && overshoot?.1 == 0, "Estimated progress stays at 99% and zero ETA until process success")
+    var window = ProgressEstimate()
+    _ = window.update(0.01, at: 0)
+    _ = window.update(0.40, at: 10)
+    try expect(window.update(0.60, at: 30)?.1 == 40, "ETA forgets old bursts after 20 seconds")
+    let tick = StageProgress(stage: "Test", phase: nil, percent: 60, remaining: 40)
+    try expect(tick.remainingSeconds(at: tick.measuredAt + 3) == 37 && tick.remainingSeconds(at: tick.measuredAt + 45) == 0,
+               "ETA counts down between updates and stops at zero")
+    let progress = Mutex<[Int]>([])
+    func sample(_ tool: String, _ args: [String], _ line: String) -> Bool {
+        let tracker = PipelineProgress(commands: [ToolCommand(URL(fileURLWithPath: "/bin/" + tool), args)], stage: "Test", duration: 100) { value in
+            if let percent = value?.percent { progress.withLock { $0.append(percent) } }
+        }
+        defer { tracker.finish() }
+        return tracker.consume(tool: tool, message: line)
+    }
+    try expect(sample("cm_analyze", ["-f", "20-39"], "Frame 29 complete. Last frame: 0.008 seconds. ETA: 0:00:00.114"), "Consume transient absolute CM frame counters")
+    try expect(!sample("cm_analyze", ["-f", "20-39"], "Frame 29 failed"), "Keep CM errors")
+    try expect(!sample("ffmpeg", [], "out_time_us=25000000"), "Keep FFmpeg verification records")
+    _ = sample("mkvmerge", [], "Progress: 72%")
+    try expect(progress.withLock { $0 } == [50, 25, 72], "Stage progress uses frame ranges, output time and native mux percentages")
     let a = URL(fileURLWithPath: "/a/Movie.mkv"), b = URL(fileURLWithPath: "/b/Movie.mkv")
     let events = [
         LogEvent(job: "Movie.mkv", stage: LogStage.metadata, source: a, level: .command,
@@ -75,6 +101,46 @@ func checkLogs() throws {
     config.ffmpegLogOutput = .detailed
     config.resumeLogFollowAtBottom = false
     try config.save(to: configURL)
+    let script = folder.appendingPathComponent("custom-tool")
+    try "#!/bin/sh\necho 'Frame 29 complete'\necho '[info] details'\n".write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    for role in ["cm_analyze", "ffmpeg"] {
+        let customRunner = ToolRunner(duration: nil, toolPaths: [role: script]) { _ in }
+        let records = Mutex<[LogEvent]>([])
+        _ = try customRunner.run(ToolCommand(script, ["-f", "20-39"]), job: "Test", stage: "Test") { event in
+            records.withLock { $0.append(event) }
+        }
+        let raw = records.withLock { $0 }
+        let detail = role == "cm_analyze" ? "Frame 29 complete" : "[info] details"
+        try expect(raw.filter(FFmpegLogOutput.detailed.includes).contains { $0.message == detail }
+                   && !raw.filter(FFmpegLogOutput.compact.includes).contains { $0.message == detail || role == "ffmpeg" && $0.level == .command },
+                   "Detailed retains frame output and Compact recognizes custom executable names")
+    }
+    let custom = folder.appendingPathComponent("custom-injector")
+    let input = folder.appendingPathComponent("test.hevc"), output = folder.appendingPathComponent("result.hevc")
+    try Data(repeating: 0, count: 100).write(to: input)
+    try """
+    #!/bin/sh
+    exec 4<"$4"
+    dd bs=1 count=25 <&4 >/dev/null 2>/dev/null
+    echo "Processing input video for frame order info..."
+    sleep 1
+    head -c 50 "$4" > "$3"
+    echo "Rewriting file with interleaved RPU NALs..."
+    sleep 1
+    head -c 25 "$4" >> "$3"
+    sleep 3
+    """.write(to: custom, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: custom.path)
+    let updates = Mutex<[StageProgress?]>([])
+    let injection = ToolRunner(timeout: 10, duration: nil, toolPaths: ["dovi_tool": custom]) { value in
+        updates.withLock { $0.append(value) }
+    }
+    _ = try injection.run(ToolCommand(custom, ["inject-rpu", "-o", output.path, input.path]), job: "Test", stage: "Inject")
+    let phases = updates.withLock { $0 }
+    try expect(phases.contains { $0?.phase == "1/2" && $0?.percent == 25 }
+               && phases.contains { $0?.phase == "2/2" && $0?.percent == 50 } && phases.contains { $0?.phase == "2/2" && $0?.percent == 75 } && phases.last! == nil,
+               "Custom injector reports both phases, estimates output growth and clears progress")
     let restoredConfig = try Configuration.load(from: configURL)
     try expect(restoredConfig.ffmpegLogOutput == .detailed, "The FFmpeg log mode persists in JSON")
     try expect(restoredConfig.pauseLogFollowOnScroll && !restoredConfig.resumeLogFollowAtBottom,

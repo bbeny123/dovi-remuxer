@@ -99,6 +99,7 @@ struct InfoRead: Sendable {
         let value = try readUncached(service, runner: runner, log: log)
         try validateSources()
         if case .plots(let result) = value, result.error != nil { return value }
+        if case .levels(_, let errors) = value, !errors.isEmpty { return value }
         if action != .report, try cacheKey(service, sources: inputs) == key {
             cache[key] = value
         }
@@ -152,6 +153,23 @@ struct InfoRead: Sendable {
             return .cuts(cuts, shift)
         case .plots:
             return .plots(try readPlots(rpus(), service: service, runner: runner, log: log))
+        case .levels:
+            var exports: [URL: [Int: RPUComparisonLevel]] = [:]
+            var errors: [URL: String] = [:]
+            try runner.clearTimeout()
+            for (source, rpu) in try zip(inputs, rpus()) {
+                do {
+                    exports[source] = try runner.withChildRunner(timeout: 60) { child in
+                        try service.comparisonLevels(rpu, runner: child, log: log)
+                    }
+                } catch {
+                    try runner.checkCancellation()
+                    try Task.checkCancellation()
+                    if error is CancellationError { throw error }
+                    errors[source] = error.localizedDescription
+                }
+            }
+            return .levels(exports, errors)
         case .checksums:
             let result: [RPUComparisonItem]
             if case .comparison(let values, _, _, _) = cache[try cacheKey(service, sources: inputs)] { result = values }
@@ -296,6 +314,7 @@ struct InfoPlots: Sendable {
 }
 
 enum InfoResult: Sendable {
+    case levels([URL: [Int: RPUComparisonLevel]], [URL: String])
     case reports([String]), frames([String?], SceneCuts.Alignment)
     case cuts([InfoCuts], SceneCuts.Alignment?), plots(InfoPlots)
     case comparison([RPUComparisonItem], Int, URL, URL), capture(CapturedFrame, ActiveArea?, String?)
@@ -312,6 +331,7 @@ final class InfoCache: @unchecked Sendable {
         get {
             lock.lock(); defer { lock.unlock() }
             let value = values[key]
+            if case .levels(let exports, _) = value, !exports.values.allSatisfy({ $0.values.allSatisfy(\.isCurrent) }) { values[key] = nil; return nil }
             if case .plots(let result) = value, !result.files.compactMap({ $0 }).allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) { values[key] = nil; return nil }
             if case .capture(let frame, _, _) = value, !FileManager.default.fileExists(atPath: frame.image.path) { values[key] = nil; return nil }
             if case .l5Detection(let result) = value,

@@ -95,6 +95,7 @@ import DoviRemuxerCore
             return
         }
         if CommandLine.arguments.contains("--queue-only") {
+            try checkArchive(root, input: a, tools: model.tools!)
             try await checkScopedCancellation(context: model, root: root, sources: [a, b, c])
             try await checkExtractionCancellation(context: model, root: root, sources: [a, b, c])
             try await checkCancellationInterface(context: model, root: root, source: a)
@@ -224,7 +225,7 @@ import DoviRemuxerCore
         try await checkGenerate(hybrid, context: model, queue: queue, root: root, window: window, navigation: navigation)
         try await checkWatcher(watcher, context: model, root: root, a: a, window: window, navigation: navigation)
         try await checkSubtitles(subtitles, context: model, root: root, window: window, navigation: navigation)
-        try checkArchive(root)
+        try checkArchive(root, input: a, tools: model.tools!)
         try await checkTemporaryCleanup(context: model, queue: queue, root: root, window: window, navigation: navigation)
         window.close()
         print("PASS: native navigation and log resizing, preserved forms, smart drops, real remux, sequential queue, snapshots, concurrent inspection, stop/remove/resume, failure continuation and archived logs")

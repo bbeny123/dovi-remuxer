@@ -48,6 +48,10 @@ extension RPUService {
     /// Base frame N corresponds to donor frame N + shift. Only missing edge metadata is padded.
     public func sync(_ donor: URL, baseFrames: Int, shift: Int, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> URL {
         let count = try summary(donor, runner: runner, log: log).frames
+        return try sync(donor, donorFrames: count, baseFrames: baseFrames, shift: shift, runner: runner, log: log)
+    }
+
+    func sync(_ donor: URL, donorFrames count: Int, baseFrames: Int, shift: Int, runner: ToolRunner, log: @escaping LogSink) throws -> URL {
         let common = try SceneCuts.commonRange(baseFrames: baseFrames, donorFrames: count, shift: shift, trim: 0)
         let first = common.lowerBound + shift, last = common.upperBound + shift
         var output = donor, remove: [String] = []

@@ -414,6 +414,24 @@ extension DoviRemuxerAppChecks {
         view.layoutSubtreeIfNeeded()
         view.navigate(DiffNavigationRequest(forward: true))
         try expect(view.scrollViews.allSatisfy { $0.contentView.bounds.minY == 0 }, "Equal reports have no navigation targets")
+        var destination: Int?
+        let blocks = [8, 70, 101, 150]
+        let first = DiffPage(start: 0, blocks: blocks, destination: nil) { destination = $0 }
+        view.update(rows: Array(rows.prefix(65)), columns: 2, wraps: false)
+        view.layoutSubtreeIfNeeded()
+        view.scrollViews[0].contentView.scroll(to: .zero)
+        view.navigate(DiffNavigationRequest(forward: true), page: first)
+        view.navigate(DiffNavigationRequest(forward: true), page: first)
+        try expect(destination == 70, "Next difference crosses the page boundary")
+        let second = DiffPage(start: 65, blocks: blocks, destination: destination) { destination = $0 }
+        view.update(rows: Array(rows[65..<100]), columns: 2, wraps: false)
+        view.navigate(DiffNavigationRequest(forward: true), page: second)
+        view.layoutSubtreeIfNeeded()
+        try expect(abs(view.scrollViews[0].contentView.bounds.minY - view.textViews[0].lines[5].rect.minY) < 0.1,
+                   "The new page opens at the requested block")
+        let previous = DiffPage(start: 65, blocks: blocks, destination: nil) { destination = $0 }
+        view.navigate(DiffNavigationRequest(forward: false), page: previous)
+        try expect(destination == 8, "Previous difference returns to the preceding page")
         print("PASS: diff block navigation, added/deleted rows, both directions, end wrapping, manual scroll and differences-only filtering")
     }
 

@@ -60,7 +60,6 @@ struct DiskSpaceIndicator: View {
     }
     private func refresh() async {
         let files = allocations, paths = directories
-        reports = [:]
         let values = await DiskCapacityCache.shared.reports(files, directories: paths)
         guard !Task.isCancelled else { return }
         let selected = paths.map(Set.init)

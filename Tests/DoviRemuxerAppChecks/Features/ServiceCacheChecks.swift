@@ -63,14 +63,14 @@ extension DoviRemuxerAppChecks {
         hybrid.options.fix.l5Mode = .keep; hybrid.options.fix.fixL6 = false
         hybrid.options.fix.firstCut = false; hybrid.options.fix.edgeCuts = false
         hybrid.tempPath = temp.path; hybrid.outputPath = output.path
-        hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context, queue: queue)
         try await waitUntil { !hybrid.analyzing }
         try expect(hybrid.prepared == nil, "A hidden Original RPU cannot prepare the Base without extraction")
         context.configuration.findRPUAtSource = true
         let besideSource = context.rpuServiceFor(tools, temp: temp)
         let found = try await Task.detached { try besideSource.existingOriginal(source, runner: ToolRunner(timeout: 30)) }.value
         try expect(found?.path == original.path, "Changing source search settings applies without Save")
-        hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context, queue: queue)
         try await waitUntil { !hybrid.analyzing }
         try expect(hybrid.prepared != nil && hybrid.error == nil && queue.jobs.isEmpty,
                    "Changed RPU search settings retire an old Hybrid preparation without extraction or a recipe edit: \(hybrid.error ?? hybrid.status)")

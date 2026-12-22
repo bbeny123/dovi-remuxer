@@ -50,7 +50,7 @@ struct InfoSourcesView: View {
                     .accessibilityValue(reference ? localized("Selected") : localized("Not selected"))
                 SourceSelectionButton(selected: selected, select: select) {
                     Text(source.lastPathComponent).font(.callout.weight(.semibold))
-                        .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                        .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if context.analysis.reads[source]?.status == .reading { ActivityIndicator(active: true) }
                 HybridDonorBadge(source: source, session: session)

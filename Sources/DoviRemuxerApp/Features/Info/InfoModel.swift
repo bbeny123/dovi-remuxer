@@ -3,18 +3,19 @@ import Observation
 import DoviRemuxerCore
 
 enum InfoTab: String, CaseIterable {
-    case information = "Report", plots = "Plots", cuts = "Cuts", l5 = "L5", check = "Check"
+    case information = "Report", plots = "Plots", cuts = "Cuts", levels = "Levels", l5 = "L5", check = "Check"
     var title: String {
         switch self {
         case .information: localized("Report")
         case .plots: localized("Plots")
         case .cuts: localized("Cuts")
+        case .levels: localized("Levels")
         case .l5: localized("L5")
         case .check: localized("Check")
         }
     }
 }
-enum InfoAction: Sendable { case report, frame, cuts, plots, checksums, capture, detectL5 }
+enum InfoAction: Sendable { case report, frame, cuts, plots, levels, checksums, capture, detectL5 }
 
 struct InfoRPUAvailabilityRequest: Equatable {
     struct Scope: Equatable {
@@ -103,6 +104,9 @@ struct InfoRPUAvailabilityRequest: Equatable {
         }
     }
     var plotTarget = 100 { didSet { if oldValue != plotTarget { invalidatePlots() } } }
+    var selectedLevel = 1
+    var levelErrors: [URL: String] = [:]
+    var levelExports: [URL: [Int: RPUComparisonLevel]] = [:]
     var reports: [String] = []
     var showingFrame: Bool
     var frameReports: [String?] = []
@@ -125,7 +129,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
     var visiblePlot = 0
     var visibleWarnings: [String] {
         if isComparison { return comparison.filter(\.shiftFallback).map { $0.source.lastPathComponent + localized(": could not determine shift — using 0") } }
-        return [.information, .cuts, .plots].contains(tab) ? warnings : []
+        return [.information, .cuts, .plots, .levels].contains(tab) ? warnings : []
     }
     private var processedComparison: [RPUComparisonItem] = []
     private var originalComparison: [RPUComparisonItem] = []
@@ -430,6 +434,8 @@ struct InfoRPUAvailabilityRequest: Equatable {
         lastAutomaticKey = nil
         alignmentFailure = nil
         reports = []
+        levelExports = [:]
+        levelErrors = [:]
         frameReports = []
         cutResults = []
         plots = []
@@ -453,6 +459,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
             if let donor = session.donor, Self.types.contains(donor.pathExtension.lowercased()) { session.setDonor(nil) }
             inherit(session)
         }
+        error = nil; status = localized("Choose a source to inspect")
     }
     func chooseComparisonInputs(_ session: SourceSession) {
         guard !scanning else { return }
@@ -558,6 +565,8 @@ struct InfoRPUAvailabilityRequest: Equatable {
         comparisonGeneration += 1
         analysisCache.clear()
         generation += 1
+        levelExports = [:]
+        levelErrors = [:]
         plots = []
         plotSummaries = []
         processedComparison = []
@@ -640,7 +649,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
         automaticKey + "|\(context.rpuRevision)|\(context.tempCleanupGeneration)|\(context.directories.info.outputPath)|\(context.directories.info.workingPath)|\(context.configuration.comparisonAutoShiftFallback)"
     }
     private func refreshKey(_ context: RemuxModel) -> AutomaticReadKey {
-        let sources = extractionSources.map { (try? FileStamp($0).key) ?? $0.path + "|missing" }
+        let sources = (tab == .levels ? comparisonSources : extractionSources).map { (try? FileStamp($0).key) ?? $0.path + "|missing" }
         return AutomaticReadKey(settings: automaticSettingsKey(context), sources: sources)
     }
     private func discardDisallowedFallback(context: RemuxModel) {
@@ -653,7 +662,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
         discardDisallowedFallback(context: context)
         if isComparison { discardStaleComparisons(context: context) }
         guard !busy, !scanning, (!isComparison || !processing), tab != .l5 && tab != .check else { return }
-        if isComparison, !reports.isEmpty || !frameReports.isEmpty || !cutResults.isEmpty || !plots.isEmpty,
+        if isComparison, !reports.isEmpty || !frameReports.isEmpty || !cutResults.isEmpty || !plots.isEmpty || !levelExports.isEmpty,
            previewFiles == nil { clearAnalysis() }
         let key = refreshKey(context)
         guard key != lastAutomaticKey else { return }
@@ -668,6 +677,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
         case .information: action = showingFrame ? .frame : .report
         case .plots: action = .plots
         case .cuts: action = .cuts
+        case .levels: action = .levels
         default: return
         }
         if isComparison && comparisonSources.isEmpty { return }
@@ -676,7 +686,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
             guard extractionSources.allSatisfy({ availability[$0] == .available }) else { return }
         }
         if isComparison {
-            let needed = comparisonWorkSources(all: false)
+            let needed = comparisonReadSources(context: context, queue: queue)
             if !needed.allSatisfy({ comparisonItem($0) != nil }) {
                 let stopped = !originals && !cancelledComparisonWork.isEmpty && ((try? comparisonWorkKeys(comparisonRequests(needed), context: context)
                     .contains { cancelledComparisonWork.contains($0) }) == true)
@@ -694,6 +704,14 @@ struct InfoRPUAvailabilityRequest: Equatable {
     private var processingJobIDs = Set<UUID>()
     var processing: Bool {
         processingQueue?.jobs.contains { processingJobIDs.contains($0.id) && ($0.status.active || $0.status == .waiting) } == true
+    }
+    private func comparisonReadSources(context: RemuxModel, queue: JobQueue) -> [URL] {
+        guard tab == .levels else { return comparisonWorkSources(all: false) }
+        let available = rpuAvailability(context: context, queue: queue)
+        let pair = comparisonWorkSources(all: false)
+        return comparisonWorkSources(all: true).filter {
+            available[$0] == .available && (originals || pair.contains($0) || comparisonItem($0) != nil)
+        }
     }
     private func comparisonWorkSources(all: Bool) -> [URL] {
         let reference = comparisonReference ?? comparisonSources.first
@@ -878,7 +896,13 @@ struct InfoRPUAvailabilityRequest: Equatable {
         let comparisonInputs = try comparisonRequests(action == .checksums ? sources : [])
         let levels = comparisonInputs.contains(where: \.inject) ? try comparisonLevels() : []
         let detectedShift = usesShift && shiftText.isEmpty ? comparisonSession?.shift(sources[0], sources[1]) : nil
-        let files = action == .checksums ? nil : previewFiles
+        let files: [URL]?
+        if action == .levels {
+            files = try sources.map { source in
+                guard let item = comparisonItem(source) else { throw DoviRemuxerError(localized("RPU changed during comparison.")) }
+                return item.normalized
+            }
+        } else { files = action == .checksums ? nil : previewFiles }
         let request = InfoRead(action: action, inputs: sources, sourceStamps: try sources.map(FileStamp.init), comparisonInputs: comparisonInputs, sample: sample, overrideFPS: overrideFPS,
                                shift: Int(shiftText), detectedShift: detectedShift, frame: frameIndex, comparisonTrim: comparisonTrim, plotTrim: plotTrim, plot: plotType, target: plotTarget,
                                comparisonReference: comparisonReference, comparedSource: comparedSource, injectLevels: levels,
@@ -906,7 +930,8 @@ struct InfoRPUAvailabilityRequest: Equatable {
         if action == .detectL5 && addingL5Samples && l5Detection?.hasSampleCapacity == false { return }
         do {
             let sources: [URL]
-            if action == .checksums { sources = comparisonWorkSources(all: allComparisons) }
+            if action == .levels || action == .checksums && !allComparisons { sources = comparisonReadSources(context: context, queue: queue) }
+            else if action == .checksums { sources = comparisonWorkSources(all: true) }
             else if action == .capture || action == .detectL5 { sources = captureSource.map { [$0] } ?? [] }
             else { sources = analyzeAll ? comparisonSources : analysisInputs }
             guard !sources.isEmpty else { return }
@@ -970,6 +995,13 @@ struct InfoRPUAvailabilityRequest: Equatable {
             status = sampleSeconds.map { localized("Ready · sample \($0.formatted()) s") } ?? localized("Ready · full range")
             var pairShift: SceneCuts.Alignment?
             switch value {
+            case .levels(let values, let errors):
+                levelExports = values
+                levelErrors = errors
+                error = analysisInputs.compactMap { source in
+                    errors[source].map { "\(source.lastPathComponent): \($0)" }
+                }.first
+                if error != nil { status = localized("Analysis failed") }
             case .reports(let text): reports = text
             case .frames(let text, let shift): frameReports = text; resolvedAlignment = shift; pairShift = shift; status = localized("Ready · selected RPU frame")
             case .cuts(let cuts, let shift): cutResults = cuts; resolvedAlignment = shift; pairShift = shift

@@ -33,7 +33,9 @@ import DoviRemuxerCore
     @ObservationIgnored private var shifts = LRUCache<String, (value: Int, manual: Bool)>(capacity: 10_000)
 
     func availableHistory(excluding inputs: [URL], types: Set<String>) -> [Source] {
-        let paths = Set(inputs.map { $0.resolvingSymlinksInPath().path })
+        guard !history.isEmpty else { return [] }
+        let known = Set(history.map { $0.url.path })
+        let paths = Set(inputs.map { known.contains($0.path) ? $0.path : $0.resolvingSymlinksInPath().path })
         return history.filter { types.contains($0.url.pathExtension.lowercased()) && !paths.contains($0.url.path) }
     }
 

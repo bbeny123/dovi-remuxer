@@ -173,3 +173,47 @@ private func checkComparisonInjection(service: RPUService, source: URL, runner: 
         try expect(rejected, "Invalid custom levels are rejected before processing")
     }
 }
+
+func checkLevelComparison(service: RPUService, source: URL) throws {
+    let runner = ToolRunner(timeout: 30)
+    let levels = try service.comparisonLevels(source, runner: runner)
+    try expect(levels.keys.sorted() == [1, 2, 3, 4, 8, 9, 10, 11] && levels[1]?.text().hasPrefix("frame,") == true,
+               "Comparison exports the eight selected CSV levels")
+    try expect(try service.comparisonLevels(source, runner: runner) == levels, "Cached CSV files include empty levels")
+    let other = try service.comparisonLevels(RPUFixtures.file("profile8.bin"), runner: runner)
+    try expect(other[8]!.match(other[8]!) == .absent && levels[8]!.match(other[8]!) == .different && levels[1]!.match(levels[1]!) == .same,
+               "Missing on both sides is distinct from a level present on only one side")
+    let mixed = service.temp.appendingPathComponent("mixed CM4.bin")
+    try (Data(contentsOf: source) + Data(contentsOf: RPUFixtures.file("cmv4_0_2_custom_displays_xml_rpu.bin"))).write(to: mixed)
+    let messages = Mutex<[String]>([])
+    let variable = try service.comparisonLevels(mixed, runner: runner) { event in
+        messages.withLock { $0.append(event.message) }
+    }
+    try expect(!messages.withLock { $0.contains { $0.contains("CSV error: found record with") } },
+               "A recovered variable-width level export does not report a CSV failure")
+    for (number, width) in [(8, 23), (10, 14)] {
+        let lines = try variable[number]!.text().split(separator: "\n")
+        try expect(lines.count > 2 && lines.allSatisfy { $0.split(separator: ",", omittingEmptySubsequences: false).count == width }
+                   && lines[1].hasSuffix(",") && !lines[2].hasSuffix(","),
+                   "Variable L\(number) keeps all fields and aligns shorter records")
+    }
+    try expect(try variable[8]!.text().contains("hue_vector_field5") && variable[8]!.text().contains(",128,160,128,128,128,128\n")
+               && variable[1]!.text().hasPrefix("frame,min_pq") && service.comparisonLevels(mixed, runner: runner) == variable,
+               "Mixed CM4 preserves long trim vectors, regular levels and cache reuse")
+    let mixedIndex = try RPUComparisonLevel.Index(levels[8]!.text(), variable[8]!.text(), level: 8)
+    try expect(!mixedIndex.rows(1..<2, differencesOnly: false)[0].different,
+               "Extra optional columns do not mark the unchanged first frame as different")
+    let index = try RPUComparisonLevel.Index("frame,target,value\n0,10,5\n0,20,7\n1,10,3", "frame,target,value\n0,20,7\n1,10,4", level: 2)
+    let rows = index.rows(0..<4, differencesOnly: false)
+    try expect(index.changedPage(from: 0, size: 2, forward: true) == 2 &&
+               index.changedPage(from: 2, size: 2, forward: false) == 0 &&
+               index.changedPage(from: 1, size: 1, forward: true) == 3 &&
+               index.changedPage(from: 3, size: 1, forward: true) == nil,
+               "Page jumps skip unchanged pages and stop at the edge")
+    try expect(index.blocks == [1, 3] && index.filteredBlocks == [0, 1] && index.added == 1 && index.removed == 2,
+               "Level navigation keeps separated blocks in the full and filtered views")
+    try expect(index.rows(1..<2, differencesOnly: true).first == rows[3] && !rows[3].left!.changed.isEmpty,
+               "A filtered page retains the original line numbers and highlights")
+    try expect(rows.count == 4 && rows[1].right == nil && !rows[2].different && rows[3].different,
+               "Missing targets do not offset subsequent CSV rows")
+}

@@ -10,8 +10,13 @@ extension DoviRemuxerAppChecks {
         }
         let model = SubtitleModel()
         try expect(model.acceptDrop(files, session: context.session), "Grouping accepts four real SRT sources")
-        try await waitUntil { !model.anyLoading && model.sources.dropFirst().allSatisfy { $0.groupMatch?.sameText == true } }
+        try await waitUntil { !model.anyLoading && model.sources.filter { $0.groupMatch?.sameText == true }.count == 3 }
         let sources = model.sources
+        try expect(model.target === sources[0] && sources[1].groupMatch?.reference == sources[0].url,
+                   "Initial percentages use the automatically selected Target")
+        model.select(sources[3])
+        try expect(!model.isGrouping && sources[3].groupMatch?.reference == sources[0].url,
+                   "Choosing a Reference leaves group scores unchanged")
         let groupBeforeEdit = sources[0].group
         model.setShift("1000", for: sources[0]); sources[0].fps = "25"
         try expect(sources.dropFirst().allSatisfy { $0.groupMatch?.sameText == true }, "Timing changes preserve text-only grouping comparisons")
@@ -33,13 +38,33 @@ extension DoviRemuxerAppChecks {
         let extra = root.appendingPathComponent("Grouping-extra.srt")
         try FileManager.default.copyItem(at: files[1], to: extra)
         try expect(model.acceptDrop([extra], session: context.session), "Adding another subtitle groups it with a matching representative")
-        try await waitUntil { model.sources.last?.group == 3 && model.sources.last?.groupMatch?.sameText == true }
+        try await waitUntil { model.sources.last?.group == 3 && model.sources.last?.groupMatch?.reference == sources[1].url && model.sources.last?.groupMatch?.sameText == true }
         try expect(sources[2].group == groupBeforeEdit && sources[3].group == groupBeforeEdit,
                    "A newly imported match joins an existing group without rearranging files")
 
+        let otherMatch = model.sources.last?.groupMatch
+        let previousMatch = sources[2].groupMatch
+        model.setTarget(sources[3])
+        try expect(previousMatch != nil && sources[2].groupMatch == previousMatch && model.isUpdatingMatch(for: sources[2])
+                   && !model.isUpdatingMatch(for: sources[3]) && !model.isUpdatingMatch(for: model.sources.last!),
+                   "Changing Target keeps the previous score while only its peers await new scores")
+        model.cancel()
+        try expect(sources[2].groupMatch == nil && sources[3].groupMatch == nil && !model.isUpdatingMatch(for: sources[2])
+                   && model.sources.last?.groupMatch == otherMatch, "Cancelling clears only the pending group's obsolete scores")
+        model.setTarget(sources[3])
+        try await waitUntil { sources[2].groupMatch?.reference == sources[3].url }
+        try expect(sources[3].groupMatch == nil && sources[0].groupMatch?.percentage == 0 && !model.isUpdatingMatch(for: sources[2])
+                   && model.sources.last?.groupMatch == otherMatch, "Changing Target updates percentages only in its group")
+        try expect(model.acceptDrop([files[2]], session: context.session, asTarget: true),
+                   "Dropping an already loaded file can change Target without another import")
+        try await waitUntil { sources[3].groupMatch?.reference == sources[2].url }
+        model.remove(sources[2])
+        try await waitUntil { !model.isGrouping }
+        try expect(model.target === sources[0] && sources[3].groupMatch?.reference == sources[0].url,
+                   "Removing Target follows the new automatic selection")
         model.remove(sources[0])
-        try await waitUntil { sources[3].groupMatch?.reference == sources[2].url && sources[3].groupMatch?.sameText == true }
-        try expect(sources[2].groupMatch == nil && sources[2].group == groupBeforeEdit && sources[3].group == groupBeforeEdit,
+        try await waitUntil { !model.isGrouping }
+        try expect(sources[3].groupMatch == nil && sources[3].group == groupBeforeEdit,
                    "Removing a representative promotes a remaining source in the same group")
 
         let many = SubtitleModel()

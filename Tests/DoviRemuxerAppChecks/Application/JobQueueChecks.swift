@@ -177,7 +177,18 @@ extension DoviRemuxerAppChecks {
         request.options.filename = name; request.options.outputDirectory = root.appendingPathComponent("queue-output")
         return try request.plan()
     }
-    static func checkArchive(_ root: URL) throws {
+    @MainActor static func checkArchive(_ root: URL, input: URL, tools: Tools) throws {
+        let task = try JobTask(kind: "Analyze", input: input, sources: [input], outputs: [], temp: root) { _, _ in [] }
+        let live = QueuedJob(task: task, tools: tools, batchID: nil, logDirectory: root)
+        live.status = .running
+        let start = LogEvent(job: "input", stage: "Analyze", level: .stage, message: "Starting")
+        live.append([start])
+        live.append((0...RemuxModel.logLimit).map {
+            LogEvent(job: "input", stage: "Analyze", level: .tool, message: "Frame \($0)", tool: "cm_analyze", detailedOnly: true)
+        })
+        try expect(live.events(for: .compact).map(\.id) == [start.id] && live.events(for: .detailed).count == RemuxModel.logLimit,
+                   "Switching live log modes preserves Compact history during long analysis")
+
         let url = root.appendingPathComponent("archive-check/events.jsonl")
         let archive = try JobLogArchive(url)
         let events = (0..<12_030).map { LogEvent(job: "input.mkv", stage: "mux", level: .command, message: "full command \($0)", tool: "mkvmerge", displayMessage: "short \($0)") }
@@ -187,5 +198,13 @@ extension DoviRemuxerAppChecks {
         guard tail.map(\.id) == events.suffix(137).map(\.id), tail.last?.time == events.last?.time,
               tail.last?.displayMessage == "short 12029", tail.last?.message == "full command 12029",
               try JobLogArchive.tail(url).count == 10_000 else { throw DoviRemuxerError("Archive tail must preserve full events and enforce the display limit") }
+        let hidden = LogEvent(job: "input.mkv", stage: "Analyze", level: .tool, message: String(repeating: "x", count: 70_000), tool: "cm_analyze", detailedOnly: true)
+        let quoted = LogEvent(job: "input.mkv", stage: "Analyze", level: .warning, message: #"Literal "detailedOnly":true"#)
+        archive.append(quoted)
+        archive.append(hidden)
+        try archive.checkWriting()
+        let compact = try JobLogArchive.tail(url, limit: 138, mode: .compact)
+        try expect(compact.map(\.id) == tail.map(\.id) + [quoted.id] && (try JobLogArchive.tail(url, limit: 1)).last?.id == hidden.id,
+                   "Detailed records spanning chunks must not displace Compact history")
     }
 }

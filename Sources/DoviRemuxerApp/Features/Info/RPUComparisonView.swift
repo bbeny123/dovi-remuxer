@@ -80,24 +80,24 @@ struct RPUComparisonView: View {
 
     private var comparisonHeader: some View {
         Picker(localized("RPU Compare tab"), selection: $info.tab) {
-            ForEach([InfoTab.information, .plots, .cuts], id: \.self) { Text($0.title).tag($0) }
+            ForEach([InfoTab.information, .plots, .cuts, .levels], id: \.self) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented).labelsHidden().controlSize(.large)
         .font(.system(size: 14, weight: .medium))
-        .frame(width: 310).frame(maxWidth: .infinity)
+        .frame(width: 370).frame(maxWidth: .infinity)
         .overlay(alignment: .leading) {
             HStack(spacing: 8) {
                 Toggle(localized("Original RPU"), isOn: $info.originals).toggleStyle(.checkbox)
                     .help(localized("Show original RPU without shift, injection, trimming or normalization. Checksums also use the originals."))
                 Text("·").foregroundStyle(.tertiary).accessibilityHidden(true)
-                FrameTrimControl(help: localized("Remove this many frames from both ends of normalized RPU copies. Applies to their reports, plots and cuts. Original RPU is unchanged.")) {
+                FrameTrimControl(help: localized("Remove this many frames from both ends of normalized RPU copies. Applies to their reports, plots, cuts and levels. Original RPU is unchanged.")) {
                     AnalysisTextField("100", value: $info.comparisonTrim).accessibilityLabel(localized("RPU comparison trim"))
                 }.disabled(info.originals)
             }.fixedSize().font(.callout).controlSize(.small)
         }
         .overlay(alignment: .trailing) {
             SampleControl(seconds: $info.sampleSeconds, sampleLength: $info.sampleLength,
-                          tip: localized("Limit RPU extraction, reports, frames, plots and cuts to the selected duration from the start."))
+                          tip: localized("Limit RPU extraction, reports, frames, plots, cuts and levels to the selected duration from the start."))
                 .fixedSize().font(.callout).controlSize(.small)
         }
     }
@@ -134,8 +134,20 @@ struct RPUComparisonView: View {
         let showsControls = !isBase && !info.originals
         let status: (title: String, detail: String, color: Color)?
         if rpuAvailable, let item, let reference {
-            if isReference { status = (localized("Ref"), localized("Comparison reference"), .accentColor) }
-            else if item.checksum == reference.checksum { status = (localized("Match"), localized("Matches reference"), .green) }
+            if info.tab == .levels, let error = info.levelErrors[source] {
+                status = (localized("Error"), error, .red)
+            } else if isReference { status = (localized("Ref"), localized("Comparison reference"), .accentColor) }
+            else if info.tab == .levels {
+                let number = info.selectedLevel
+                let prefix = "L\(number) · "
+                if let a = info.levelExports[reference.source]?[number], let b = info.levelExports[source]?[number] {
+                    switch a.match(b) {
+                    case .same: status = (localized("Match"), prefix + localized("Matches reference"), .green)
+                    case .different: status = (localized("Diff"), prefix + localized("Differs from reference"), .orange)
+                    case .absent: status = (localized("N/A"), prefix + localized("Absent from both RPUs"), .secondary)
+                    }
+                } else { status = nil }
+            } else if item.checksum == reference.checksum { status = (localized("Match"), localized("Matches reference"), .green) }
             else { status = (localized("Diff"), localized("Differs from reference"), .orange) }
         } else { status = nil }
         let badges = HStack(spacing: 8) {
@@ -144,11 +156,11 @@ struct RPUComparisonView: View {
                     ? localized("Processed RPU after injection into Base")
                     : localized("Processed RPU after synchronization, trimming and L5/L6 normalization")
                 SourceBadge(status.title, color: status.color, width: badgeWidth)
-                    .fastHelp("\(status.detail)\n\(scope)\nSHA-256: \(item.checksum)") {
+                    .fastHelp("\(status.detail)\n\(scope)\nRPU SHA-256: \(item.checksum)") {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(status.detail)
                             Text(scope).foregroundStyle(.secondary)
-                            Text("SHA-256").font(.caption).foregroundStyle(.secondary)
+                            Text("RPU SHA-256").font(.caption).foregroundStyle(.secondary)
                             Text(item.checksum).font(.caption.monospaced()).fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -193,7 +205,7 @@ struct RPUComparisonView: View {
                             .accessibilityValue(isCompared ? localized("Selected") : localized("Not selected"))
                     }
                 }
-                .font(.callout.weight(.semibold)).lineLimit(1).truncationMode(.middle).foregroundStyle(.primary)
+                .font(.callout.weight(.semibold)).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.leading).foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading).help(source.path)
                 HStack(spacing: 3) {
                     badges

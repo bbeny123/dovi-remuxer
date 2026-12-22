@@ -177,6 +177,8 @@ struct RemuxRPUJob {
         }
         let rpu = URL(fileURLWithPath: rpuFile.path)
         try workspace.requireInputs([rpuFile])
+        let options = request.options.appliedRPU
+        var prepared = rpu
         if request.options.sampleSeconds == nil || video.dvProfile != nil {
             let summary = try service.summary(rpu, runner: runner, log: log)
             if let expected = video.dvProfile, summary.profile != expected {
@@ -190,16 +192,24 @@ struct RemuxRPUJob {
                     // This check uses header or cached counts only.
                 }
             }
+            if let offset = options.offset {
+                let count = summary.frames
+                guard offset > -count, offset < count else {
+                    throw DoviRemuxerError(localized("RPU offset must be smaller than the frame count (\(count))."))
+                }
+                workspace.emit("Fix RPU", .stage, options.offsetDescription)
+                // sync maps output N to input N + shift. A positive offset delays metadata.
+                prepared = try service.sync(rpu, donorFrames: count, baseFrames: count, shift: -offset, runner: runner, log: log)
+            }
         }
-        let options = request.options.appliedRPU
         var fix = RPUFixOptions()
-        fix.l5Mode = .keep; fix.fixL6 = options.fixL6; fix.firstCut = options.firstCut; fix.edgeCuts = options.edgeCuts; fix.lastCut = options.lastCut
+        fix.l5Mode = .keep; fix.fixL6 = options.fixL6; fix.firstCut = options.firstCut || options.offset != nil; fix.edgeCuts = options.edgeCuts; fix.lastCut = options.lastCut
         switch options.l5 {
         case .keep: break
         case .constant: fix.l5Mode = .manual; fix.area = options.area
         case .file: fix.l5Mode = .file; fix.l5File = options.l5File
         }
-        let fixed = try service.fixed(rpu, base: rpu, donor: nil, baseVideo: video.source, options: fix,
+        let fixed = try service.fixed(prepared, base: prepared, donor: nil, baseVideo: video.source, options: fix,
                                       includeConsecutiveEndCuts: request.options.sampleSeconds == nil,
                                       runner: runner, log: log)
         try workspace.requireInputs([fixed.file])
@@ -231,7 +241,7 @@ struct RemuxRPUJob {
         let stageOutputs = [injected, originalTiming]
         let offset = timeline.extractionOrigin - timeline.muxOrigin
         let hasPrepared = try plan.format == .mp4 && workspace.completed("DV configuration", inputs: stageInputs, outputs: [prepared])
-        let workingKey = try request.workingFileKey
+        let workingKey = try request.workingFileKey(for: plan)
         let injectedFiles = try hasPrepared
             ? workspace.recordedFiles(stage, inputs: stageInputs, settings: scope, outputs: stageOutputs)
             : workspace.stage(stage, inputs: stageInputs, settings: scope, outputs: stageOutputs, workingFile: (.hybridHEVC, workingKey, [])) { files in

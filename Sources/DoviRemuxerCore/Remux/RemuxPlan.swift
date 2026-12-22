@@ -26,13 +26,17 @@ public struct RemuxOptions: Hashable, Sendable, Codable {
     var chapterTimestampOffset: Double?
     public var appliedRPU: RemuxRPUOptions {
         var rules = rpu
+        if !rules.enabled || sampleSeconds != nil || rules.offset == 0 { rules.offset = nil }
         if sampleSeconds != nil { rules.lastCut = false }
         return rules
     }
+    init(title: String, filename: String, outputDirectory: URL, tempDirectory: URL) {
+        self.title = title; self.filename = filename
+        self.outputDirectory = outputDirectory; self.tempDirectory = tempDirectory
+    }
     public init(input: URL, configuration: Configuration) {
-        title = MediaName(input).title; filename = title
-        outputDirectory = input.deletingLastPathComponent()
-        tempDirectory = configuration.tempURL
+        let title = MediaName(input).title
+        self.init(title: title, filename: title, outputDirectory: input.deletingLastPathComponent(), tempDirectory: configuration.tempURL)
         createSubfolder = configuration.createSubfolder
         copyExternalSRT = configuration.copyExternalSRT
         workingFiles = configuration.workingFiles
@@ -119,8 +123,7 @@ public struct RemuxRequest: Hashable, Sendable {
         // Keep the planned path stable before and after the output directory exists.
         var directory = options.outputDirectory.standardized
         if options.createSubfolder {
-            directory.appendPathComponent(try MediaName.safeComponent(MediaName(asset.url).episode ?? (hasTitleWarning ? MediaName(asset.url).title : options.title)),
-                                          isDirectory: true)
+            directory.appendPathComponent(try MediaName(asset.url).subfolder(title: options.title), isDirectory: true)
         }
         let output = directory.appendingPathComponent(filename + "." + resolvedFormat.rawValue)
         let inputs = Set((assets.map(\.url) + tracks.map(\.source)).map { $0.resolvingSymlinksInPath() })
@@ -175,6 +178,15 @@ public struct RemuxPlan: Sendable {
     public let output: URL
     public let subtitles: [SubtitleCopy]
     public var format: OutputFormat { request.resolvedFormat }
+    package func updatingPreviewTitle(_ title: String) -> Self? {
+        if request.options.createSubfolder {
+            guard let folder = try? MediaName(request.asset.url).subfolder(title: title),
+                  folder == output.deletingLastPathComponent().lastPathComponent else { return nil }
+        }
+        var updated = request
+        updated.options.title = title
+        return Self(request: updated, output: output, subtitles: subtitles)
+    }
     package var joinsDV7: Bool { request.chosen.contains { $0.dualTrackDV7 != nil } }
     package var rebuildsMKVVideo: Bool { joinsDV7 || restoresMKVDV }
     var preparesVideo: Bool { fixesRPU || rebuildsMKVVideo }

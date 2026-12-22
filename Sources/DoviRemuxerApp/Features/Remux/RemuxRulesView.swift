@@ -7,12 +7,18 @@ struct RemuxRulesView: View {
     var detectL5: () -> Void = {}
     var cleanupGeneration = 0
     var tools: Tools?
-    @State private var workingStatuses: [WorkingFileKind: WorkingFileStatus] = [:]
-    private struct WorkingRequest: Hashable {
+    var display: RemuxWorkspace.DisplayPlanning?
+    @State private var working: (revision: WorkingRevision, result: RemuxWorkingFileStatus)?
+    private struct WorkingRevision: Equatable {
+        let cleanup: Int
+        let planning: Int
+        let jobs: [UUID: JobStatus]
+        let toolPaths: [String: URL]
+    }
+    private struct WorkingRequest: Equatable {
         let requests: [RemuxRequest]
         let pending: Int
-        let revision: String
-        let toolPaths: [String: URL]
+        let revision: WorkingRevision
     }
     private enum L5Rule { case keep, constant, detection }
     private var l5Rule: Binding<L5Rule> {
@@ -23,14 +29,19 @@ struct RemuxRulesView: View {
         })
     }
     var body: some View {
-        let allocations = remux.diskAllocations
-        let kinds = remux.workingKinds
-        let workingDirectory = try? remux.directories.workingDirectory
+        let snapshot = display ?? remux.displayPlanning
+        let planning = snapshot.result
+        let currentRules = snapshot.rules
+        let allocations = planning?.allocations ?? []
+        let workingDirectory = snapshot.workingDirectory
         let selected = remux.items.filter(\.selected)
-        let plans = remux.currentPlanning?.plans ?? [:]
-        let requests = selected.compactMap { plans[$0.url]?.request }
-        let workingRequest = WorkingRequest(requests: requests, pending: selected.count - requests.count,
-            revision: String(cleanupGeneration) + (remux.queue?.jobs.map { $0.id.uuidString + $0.status.rawValue }.joined() ?? ""), toolPaths: tools?.paths ?? [:])
+        let plans = planning?.plans ?? [:]
+        let kinds = remux.workingKinds(plans)
+        let selectedPlans = selected.compactMap { plans[$0.url] }
+        let requests = selectedPlans.map(\.request)
+        let revision = WorkingRevision(cleanup: cleanupGeneration, planning: remux.planningRevision,
+                                       jobs: snapshot.input?.jobs ?? [:], toolPaths: tools?.paths ?? [:])
+        let workingRequest = WorkingRequest(requests: requests, pending: selected.count - requests.count, revision: revision)
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text(localized("Shared rules")).font(.headline)
@@ -97,9 +108,9 @@ struct RemuxRulesView: View {
                         }.labelsHidden().frame(width: 110)
                         Button(localized("Detect"), action: detectL5).controlSize(.regular).fixedSize()
                             .disabled(!remux.items.contains { item in
-                                item.selected && item.canDetectL5(rules: remux.rules, preservingManual: true)
+                                item.selected && item.canDetectL5(rules: currentRules, preservingManual: true)
                             }).help(localized("Analyse selected sources once. Constant values and JSON overrides are preserved."))
-                        detectionBadge
+                        detectionBadge(rules: currentRules)
                         Spacer(minLength: 0)
                     }
                     if !remux.useDetectedL5, remux.rpu.l5 == .constant { RemuxL5Fields(area: $remux.rpu.area) }
@@ -131,21 +142,23 @@ struct RemuxRulesView: View {
             directory(localized("Base directory"), path: $remux.outputPath, temp: false, allocations: allocations)
             directory(localized("Working directory"), path: $remux.tempPath, temp: true, allocations: allocations, capacityDirectory: workingDirectory)
             if !kinds.isEmpty {
-                let locations = remux.workingLocations
+                let locations = remux.workingLocations(plans)
                 Text(localized("Working files")).font(.headline)
                 WorkingFilesView(options: $remux.workingFiles, kinds: kinds, locations: locations,
                     temp: workingDirectory,
-                    pendingSources: locations.count != remux.items.filter(\.selected).count, statuses: workingStatuses, allocations: allocations)
+                    pendingSources: locations.count != remux.items.filter(\.selected).count, statuses: working?.result.statuses ?? [:], allocations: allocations)
             }
         }.textFieldStyle(.roundedBorder)
             .task(id: workingRequest) {
-                workingStatuses = [:]
-                guard let tools else { return }
-                let result = await Task.detached {
-                    WorkingFileStatus.remux(workingRequest.requests, pendingSources: workingRequest.pending, tools: tools)
-                }.value
-                if !Task.isCancelled { workingStatuses = result }
+                guard let tools, !workingRequest.requests.isEmpty else { working = nil; return }
+                let previous = working?.revision == revision ? working?.result : nil
+                let result = await Self.checkWorkingFiles(selectedPlans, pending: workingRequest.pending, tools: tools, previous: previous)
+                if !Task.isCancelled { working = (revision, result) }
             }
+    }
+    @concurrent private static func checkWorkingFiles(_ plans: [RemuxPlan], pending: Int, tools: Tools,
+                                                     previous: RemuxWorkingFileStatus?) async -> RemuxWorkingFileStatus {
+        RemuxWorkingFileStatus(plans, pendingSources: pending, previous: previous) { try $0.cachedWorkingFiles(tools: tools) }
     }
     private func languages(_ title: String, text: Binding<String>, all: Binding<Bool>) -> some View {
         HStack(spacing: 8) {
@@ -155,8 +168,7 @@ struct RemuxRulesView: View {
             Toggle(localized("All"), isOn: all).fixedSize().accessibilityLabel(localized("All languages: \(title)"))
         }.frame(minHeight: 24)
     }
-    @ViewBuilder private var detectionBadge: some View {
-        let rules = remux.rules
+    @ViewBuilder private func detectionBadge(rules: BatchRules) -> some View {
         let analysed = remux.items.filter { $0.selected && !$0.customRules.contains(.l5) && $0.effectiveRPU(rules: rules).enabled && $0.canDetectL5(rules: rules, preservingManual: true) }
         if remux.useDetectedL5, !analysed.isEmpty {
             let usable = analysed.filter { $0.detectedL5Area != nil }.count
@@ -190,7 +202,7 @@ struct RemuxRulesView: View {
             Text(rule.title).font(.subheadline.weight(.semibold))
             apply(rule)
             if rule == .container { InfoTip(text: localized("Auto: MP4 for DV 5/8 without lossless audio, bitmap subtitles or attachments; otherwise MKV.")) }
-            if rule == .audio { InfoTip(text: localized("Keeps the first audio track, plus same-language AC-3 for TrueHD. Additional languages keep all matching tracks. Track order follows the source unless edited.")) }
+            if rule == .audio { InfoTip(text: localized("Keeps the first audio track, plus the first same-language AC-3 or E-AC-3 for TrueHD. Additional languages keep all matching tracks. Track order follows the source unless edited.")) }
             Spacer()
         }
     }

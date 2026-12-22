@@ -26,6 +26,16 @@ public struct MediaName: Sendable {
         return String(text[..<range.lowerBound])
     }
     private static func spaces(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    private static func cleaned(_ text: String) -> String {
+        let parts = text.components(separatedBy: CharacterSet(charactersIn: "/:\0"))
+        return parts.count == 1 ? text.trimmingCharacters(in: .whitespacesAndNewlines) : spaces(parts.joined())
+    }
+    var filesystemTitle: String { Self.cleaned(title) }
+    package func subfolder(title metadata: String = "") throws -> String {
+        if let episode { return episode }
+        let name = Self.cleaned(metadata)
+        return try Self.safeComponent(name.isEmpty || name == "." || name == ".." ? filesystemTitle : name)
+    }
     public static func safeComponent(_ text: String) throws -> String {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value != ".", value != "..", !value.contains("/"), !value.contains(":"), !value.contains("\0") else {

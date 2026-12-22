@@ -39,7 +39,7 @@ struct SubtitleSourceCard: View {
                 groupMenu
                 SourceSelectionButton(selected: selected, select: select) {
                     HStack(spacing: 5) {
-                        Text(title).font(.callout.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                        Text(title).font(.callout.weight(.semibold)).lineLimit(targetSlot == nil ? 2 : 1).truncationMode(.middle).multilineTextAlignment(.leading)
                         if source.modified {
                             Circle().fill(Color.secondary).frame(width: 5, height: 5)
                                 .help(localized("Edited in this session"))
@@ -53,14 +53,10 @@ struct SubtitleSourceCard: View {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                             .fastHelp(failure).accessibilityLabel(failure)
                     }
-                    if !source.loading, let match = source.groupMatch {
-                        similarity(match).padding(.horizontal, 2)
+                    if !source.loading, source.group != nil, source.document != nil {
+                        similaritySlot.padding(.horizontal, 2)
                     }
-                    Button { model.remove(source) } label: {
-                        Image(systemName: "xmark").offset(y: -1).frame(width: 20, height: 20).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).iconHover(.secondary)
-                    .help(localized("Remove source")).accessibilityLabel(localized("Remove \(source.url.lastPathComponent)"))
+                    RemoveSourceButton(url: source.url, color: .secondary, yOffset: -1) { model.remove(source) }
                 }.fixedSize()
             }
             HStack(spacing: 0) {
@@ -119,12 +115,23 @@ struct SubtitleSourceCard: View {
               : localized("Text group; grouping ignores timing and formatting tags."))
     }
 
+    private var similaritySlot: some View {
+        Text("100%").hidden()
+            .overlay {
+                DelayedActivity(active: model.isUpdatingMatch(for: source)) { visible in
+                    if visible { ProgressView().controlSize(.small) }
+                    else if let match = source.groupMatch { similarity(match) }
+                }
+            }
+            .font(.caption.weight(.medium)).monospacedDigit().fixedSize()
+    }
+
     private func similarity(_ match: SubtitleSource.GroupMatch) -> some View {
         let reference = match.reference.lastPathComponent
         let percentage = match.percentage
         let color: Color = match.sameText ? .green : percentage >= SubtitleModel.groupThreshold ? .yellow : .red.opacity(0.85)
         return Text("\(percentage)%")
-            .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(color).fixedSize()
+            .foregroundStyle(color)
             .help(match.sameText ? localized("100% text match with \(reference), ignoring timing and formatting tags.")
                   : localized("\(percentage)% similar to \(reference), ignoring timing and formatting tags."))
     }

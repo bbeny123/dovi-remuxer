@@ -9,6 +9,14 @@ func runFocusedChecks(_ arguments: [String]) throws -> Bool {
     }
     let keep = ProcessInfo.processInfo.environment["DOVI_REMUXER_KEEP_CHECKS"] == "1"
     switch arguments.dropFirst().first {
+    case "--watcher-sdr":
+        try withFixture("watcher-sdr-") { root in
+            let source = URL(fileURLWithPath: arguments[3])
+            let result = try Watcher.probe(source, options: WatcherOptions(), temp: root,
+                                           tools: Tools(configuration: Configuration()), runner: ToolRunner(timeout: 5))
+            try expect(result.complete && result.summary == nil && result.videoFrames == 0, "SDR should finish as No DV without a video sample")
+            print("PASS: SDR — No DV")
+        }
     case "--hevc-export-checks":
         try withFixture("hevc-export-check-", keep: keep) { root in
             let source = URL(fileURLWithPath: arguments[3]), runner = ToolRunner()
@@ -86,6 +94,7 @@ func runFocusedChecks(_ arguments: [String]) throws -> Bool {
             let tools = try Tools(configuration: Configuration())
             let fixture = try RPUFixtures.file("cmv40_full_rpu.bin")
             try checkRPUSummaryCache(root, tools: tools, rpu: fixture)
+            try checkLevelComparison(service: RPUService(tools: tools, temp: root), source: fixture)
         }
     case "--generate-checks":
         try withFixture("generate-check-") { root in

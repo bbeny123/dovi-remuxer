@@ -53,7 +53,7 @@ struct QueueView: View {
                         Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                             .frame(width: 14).foregroundStyle(hoveredJob == job.id ? .primary : .secondary)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(job.task.kind) · \(job.input.lastPathComponent)").font(.callout.bold()).lineLimit(1)
+                            Text("\(job.task.kind) · \(job.input.lastPathComponent)").font(.callout.bold()).lineLimit(1).truncationMode(.middle)
                                 .foregroundStyle(Color.primary.opacity(hoveredJob == job.id ? 1 : 0.85))
                             HStack(alignment: .firstTextBaseline, spacing: 5) {
                                 Text(job.status.active ? job.stage : job.added.formatted(date: .omitted, time: .standard))

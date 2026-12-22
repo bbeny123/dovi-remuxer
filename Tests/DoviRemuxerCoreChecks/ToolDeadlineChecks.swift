@@ -24,6 +24,21 @@ func checkToolDeadlines() throws {
     try sleep("0.2", runner: healthy)
     try healthy.checkCancellation()
 
+    do {
+        try healthy.withChildRunner(timeout: 0.15) { try sleep("5", runner: $0) }
+        throw DoviRemuxerError("Child deadline did not stop the process")
+    } catch let error as DoviRemuxerError {
+        try expect(error.message == "Analysis timed out.", "Only the slow item times out")
+    }
+    try healthy.withChildRunner(timeout: 2) { try sleep("0.1", runner: $0) }
+    do {
+        try healthy.withChildRunner(timeout: 2) { child in
+            healthy.cancel()
+            try child.checkCancellation()
+            throw DoviRemuxerError("Stop did not reach the active item")
+        }
+    } catch is CancellationError {}
+
     let expired = ToolRunner(timeout: 5), start = Date()
     try expired.renewTimeout(0.15)
     do { try sleep("5", runner: expired); throw DoviRemuxerError("Renewed deadline did not stop the process") }

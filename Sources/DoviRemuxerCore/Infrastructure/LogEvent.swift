@@ -21,10 +21,14 @@ public struct LogEvent: Sendable, Identifiable, Codable {
     public let message: String
     public let displayMessage: String
     public let tool: String?
-    public init(job: String, stage: String, source: URL? = nil, level: LogLevel, message: String, tool: String? = nil, displayMessage: String? = nil) {
+    let toolRole: String?
+    let detailedOnly: Bool?
+    public init(job: String, stage: String, source: URL? = nil, level: LogLevel, message: String, tool: String? = nil, displayMessage: String? = nil, toolRole: String? = nil, detailedOnly: Bool = false) {
         id = UUID(); time = Date()
         self.job = job; self.stage = stage; self.source = source; self.level = level; self.message = message; self.tool = tool
         self.displayMessage = displayMessage ?? message
+        self.toolRole = toolRole == tool ? nil : toolRole
+        self.detailedOnly = detailedOnly ? true : nil
     }
     public var text: String { "[\(job) / \(stage)\(tool.map { " / " + $0 } ?? "")] \(message)" }
 }
@@ -42,10 +46,12 @@ public enum FFmpegLogOutput: String, CaseIterable, Codable, Sendable {
 
     public func includes(_ event: LogEvent) -> Bool {
         guard self == .compact else { return true }
+        if event.detailedOnly == true { return false }
+        let role = event.toolRole ?? event.tool
         if event.level == .command {
-            return event.tool?.components(separatedBy: " | ").contains("ffmpeg") != true
+            return role?.components(separatedBy: " | ").contains("ffmpeg") != true
         }
-        guard event.level == .tool, event.tool == "ffmpeg" else { return true }
+        guard event.level == .tool, role == "ffmpeg" else { return true }
         // Stats are written independently of log level, including at info level for L5 timing.
         if event.message.contains("time="), event.message.contains("frame=") || event.message.contains("size=") { return true }
         var line = event.message.trimmingCharacters(in: .whitespaces)[...]

@@ -10,6 +10,7 @@ struct AnalysisSourceField: View {
     let types: Set<String>
     let choose: () -> Void
     let set: (URL?) -> Void
+    var showsRemoveButton = false
     var compact = false
     var showsTitle = true
     var dropInputs: (([URL]) -> Bool)? = nil
@@ -49,10 +50,14 @@ struct AnalysisSourceField: View {
             }
             if donorRole, let url { HybridDonorBadge(source: url, session: session, compact: false) }
             RPUAvailabilityBadge(state: rpuState, sampleSeconds: sampleSeconds, sampleFrames: sampleFrames, extract: extractRPU, compact: false)
-            inputControl
-                .frame(width: 24, height: 20).iconHover()
-                .help(localized("Input menu")).accessibilityLabel(localized("Input menu \(title)"))
-                .font(.system(size: 17)).foregroundStyle(.primary).buttonStyle(.plain)
+            if showsRemoveButton, let url {
+                RemoveSourceButton(url: url) { set(nil) }
+            } else {
+                inputControl
+                    .frame(width: 24, height: 20).iconHover()
+                    .help(localized("Input menu")).accessibilityLabel(localized("Input menu \(title)"))
+                    .font(.system(size: 17)).foregroundStyle(.primary).buttonStyle(.plain)
+            }
         }
         .padding(.leading, 12).padding(.trailing, compact ? 9 : 12)
         .frame(maxWidth: .infinity, minHeight: compact ? 44 : Self.standardHeight)
@@ -109,6 +114,21 @@ struct AnalysisSourceField: View {
         if let dropInputs { return dropInputs(urls) }
         guard urls.count == 1, urls[0].isFileURL, types.contains(urls[0].pathExtension.lowercased()) else { return false }
         set(urls[0]); return true
+    }
+}
+
+struct RemoveSourceButton: View {
+    let url: URL
+    var color: Color = .primary
+    var yOffset: CGFloat = 0
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark").offset(y: yOffset).frame(width: 20, height: 20).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).iconHover(color)
+        .help(localized("Remove source")).accessibilityLabel(localized("Remove \(url.lastPathComponent)"))
     }
 }
 

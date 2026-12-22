@@ -107,6 +107,14 @@ extension GeneratePlan {
         return movie
     }
 
+    package func proResFiles(in directory: URL) -> [URL] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return files.filter {
+            $0.pathExtension.lowercased() == "mov" && ($0.lastPathComponent == source.lastPathComponent + ".ProRes.mov"
+                || $0.lastPathComponent.hasPrefix(source.lastPathComponent + ".ProRes-"))
+        }.sorted { $0.path < $1.path }
+    }
+
     /// Header-only discovery; does not extract RPU or acquire the job's exclusive workspace lock.
     public func availableProRes(service: RPUService, runner: ToolRunner,
                                 log: @escaping LogSink = { _ in }) throws -> [ProResMovie] {
@@ -136,11 +144,7 @@ extension GeneratePlan {
         }
         var seenDirectories: Set<String> = []
         for directory in directories where seenDirectories.insert(directory.resolvingSymlinksInPath().path).inserted {
-            let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-            candidates += files.filter {
-                $0.pathExtension.lowercased() == "mov" && ($0.lastPathComponent == source.lastPathComponent + ".ProRes.mov"
-                    || $0.lastPathComponent.hasPrefix(source.lastPathComponent + ".ProRes-"))
-            }.sorted { $0.path < $1.path }
+            candidates += proResFiles(in: directory)
         }
         guard !candidates.isEmpty else { return [] }
         let video = try service.videoDetails(source, runner: runner, log: log)

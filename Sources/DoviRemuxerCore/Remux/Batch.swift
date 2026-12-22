@@ -45,14 +45,18 @@ public struct BatchRules: Equatable, Sendable {
         let tracks = TrackSelection.apply(to: asset.tracks + (autoSubtitles ? subtitles : []),
                                           audioLanguages: audioLanguages, srtLanguages: srtLanguages, pgsLanguages: pgsLanguages,
                                           audioAllLanguages: audioAllLanguages, srtAllLanguages: srtAllLanguages, pgsAllLanguages: pgsAllLanguages)
-        var options = RemuxOptions(input: asset.url, configuration: Configuration())
-        options.format = format; options.tempDirectory = tempDirectory
+        let title = MediaName(asset.url).title
+        return RemuxRequest(asset: asset, tracks: tracks, options: options(for: asset.url, title: title, filename: title))
+    }
+    package func options(for input: URL, title: String, filename: String) -> RemuxOptions {
+        var options = RemuxOptions(title: title, filename: filename,
+                                   outputDirectory: outputDirectory ?? input.deletingLastPathComponent(), tempDirectory: tempDirectory)
+        options.format = format
         options.createSubfolder = createSubfolder; options.keepChapters = keepChapters
         options.sampleSeconds = sampleSeconds
         options.rpu = rpu; options.workingFiles = workingFiles
         options.copyExternalSRT = copyExternalSRT
-        if let outputDirectory { options.outputDirectory = outputDirectory }
-        return RemuxRequest(asset: asset, tracks: tracks, options: options)
+        return options
     }
 }
 

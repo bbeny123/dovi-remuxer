@@ -18,9 +18,45 @@ struct InfoResultsView: View {
         case .information: report
         case .plots: plots
         case .cuts: cuts
+        case .levels: levels
         default: EmptyView()
         }
     }
+    @ViewBuilder private var levels: some View {
+        let exports = info.analysisInputs.compactMap { info.levelExports[$0] }
+        if exports.isEmpty || exports.count != info.analysisInputs.count {
+            placeholder(localized("Read levels"), symbol: "tablecells", action: .levels)
+        } else {
+            let selector = HStack(spacing: 3) {
+                ForEach(RPUComparisonLevel.numbers, id: \.self) { number in
+                    let files = exports.compactMap { $0[number] }
+                    Button { info.selectedLevel = number } label: {
+                        HStack(spacing: 2) {
+                            Text("L\(number)")
+                            if files.count == 2 {
+                                switch files[0].match(files[1]) {
+                                case .same: Text("✓").foregroundStyle(.green).accessibilityLabel(localized("Matches reference"))
+                                case .different: Text("≠").foregroundStyle(.orange).accessibilityLabel(localized("Differs from reference"))
+                                case .absent: Text("—").foregroundStyle(.secondary).accessibilityLabel(localized("Absent from both RPUs"))
+                                }
+                            }
+                        }.lineLimit(1).minimumScaleFactor(0.85)
+                        .frame(minWidth: 30, maxWidth: 39, minHeight: 24)
+                        .background(info.selectedLevel == number ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.08),
+                                    in: RoundedRectangle(cornerRadius: 5))
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    .accessibilityAddTraits(info.selectedLevel == number ? .isSelected : [])
+                }
+            }.font(.callout).controlSize(.small).frame(height: 28)
+            let files = exports.compactMap { $0[info.selectedLevel] }
+            LevelDiff(files: files, level: info.selectedLevel, titles: titles, context: context, selector: selector) {
+                info.levelExports = [:]
+                info.perform(.levels, context: context, queue: queue)
+            }.id(files.map(\.file))
+        }
+    }
+
     private var report: some View {
         let frame = info.showingFrame
         let texts = frame ? info.frameReports.map { $0 ?? localized("No matching frame in this source.") } : info.reports
@@ -253,5 +289,44 @@ struct InfoShiftControl: View {
                 }
             }
         }
+    }
+}
+
+private struct LevelDiff<Selector: View>: View {
+    let files: [RPUComparisonLevel]
+    let level: Int
+    let titles: [String]
+    let context: RemuxModel
+    let selector: Selector
+    let retry: () -> Void
+    @State private var texts: [String] = []
+    @State private var error: String?
+
+    var body: some View {
+        if texts.isEmpty {
+            VStack(spacing: 6) {
+                selector.frame(maxWidth: .infinity, alignment: .leading)
+                if let error {
+                    AnalysisPlaceholder(title: error, symbol: "exclamationmark.triangle", actionTitle: localized("Retry"), action: retry)
+                } else if files.allSatisfy({ $0.file.size == 0 }) {
+                    AnalysisPlaceholder(title: localized("No data for this level"), symbol: "tablecells")
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .task {
+                            do {
+                                let values = try await Self.read(files)
+                                if !Task.isCancelled { texts = values }
+                            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+                        }
+                }
+            }
+        } else {
+            TextDiffView(texts: texts, preferences: context.textDisplay, titles: titles,
+                         appearance: context.configuration.diff, level: level) { selector }
+        }
+    }
+
+    @concurrent private static func read(_ files: [RPUComparisonLevel]) async throws -> [String] {
+        try files.map { try Task.checkCancellation(); return try $0.text() }
     }
 }

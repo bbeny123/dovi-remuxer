@@ -64,7 +64,10 @@ func checkTemporaryStorage(_ root: URL) throws {
         try bytes.write(to: marker)
         if case .success = admitted { throw DoviRemuxerError("A working input was admitted while its owner was being cleaned") }
     }
+    let releasedLock = TemporaryStorage.namespace(active).appendingPathComponent(".locks/\(owner.lastPathComponent).lock")
+    try expect(manager.fileExists(atPath: releasedLock.path), "Active owner lock survives cleanup")
     try expect(try TemporaryStorage.clean(active).removed == 1 && !manager.fileExists(atPath: owner.path), "unleased source storage can be cleaned")
+    try expect(!manager.fileExists(atPath: releasedLock.path), "Manual cleanup removes an unused working lock")
     try expect(manager.fileExists(atPath: foreign.path) && manager.fileExists(atPath: outside.path), "cleanup preserves foreign files and external expensive checkpoints")
     try Data("replacement".utf8).write(to: input, options: .atomic)
     try expect(try TemporaryStorage.sourceDirectory(input, root: active).path != owner.path, "changed input receives a separate source folder")

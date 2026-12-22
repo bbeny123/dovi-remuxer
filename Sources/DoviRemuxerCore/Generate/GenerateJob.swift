@@ -71,6 +71,13 @@ public struct GenerateJob: Sendable {
                 throw DoviRemuxerError(localized("The cached working file is no longer available. Review Working files and start again."))
             }
         }
+        if configuration.generateXMLInOutput {
+            let xml = try plan.xmlOutput()
+            if FileManager.default.fileExists(atPath: xml.path),
+               try !workspace.completed("Generate XML", inputs: [plan.source], settings: recipe, outputs: [xml]) {
+                throw DoviRemuxerError(localized("Stage \("Generate XML") would overwrite an existing file: \(xml.path)"))
+            }
+        }
         return nil
     }
     public func run() throws -> [URL] {

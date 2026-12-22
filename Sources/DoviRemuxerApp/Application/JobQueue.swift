@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Synchronization
 import DoviRemuxerCore
 
 enum JobStatus: String {
@@ -28,12 +29,17 @@ enum JobStatus: String {
     let added = Date()
     var logDirectory: URL
     var status = JobStatus.waiting
+    var progress: StageProgress?
     var stage = localized("Waiting to start")
     var error: String?
-    var events: [LogEvent] = []
+    private(set) var events: [LogEvent] = []
+    private var compactEvents: [LogEvent] = []
+    func events(for mode: FFmpegLogOutput) -> [LogEvent] {
+        mode == .compact ? compactEvents : events
+    }
     var logURL: URL { logDirectory.appendingPathComponent("\(id.uuidString).jsonl") }
     // Events arrive after the archive opens, and completed jobs retain a tail.
-    var hasLogHistory: Bool { !events.isEmpty }
+    var hasLogHistory: Bool { !compactEvents.isEmpty || !events.isEmpty }
     var value: RemuxPlan? { task.remux }
     var results: [URL] = []
     var rpuExtractionKeys: Set<String> = []
@@ -44,15 +50,24 @@ enum JobStatus: String {
         self.task = task; self.tools = tools
         self.batchID = batchID; self.logDirectory = logDirectory
     }
-    func append(_ event: LogEvent) {
-        let limit = status.active ? RemuxModel.logLimit : 200
-        if events.count >= limit { events.removeFirst(max(1, events.count - limit + limit / 4)) }
-        events.append(event); stage = event.stage
+    func append(_ batch: [LogEvent]) {
+        guard let last = batch.last else { return }
+        func add(_ incoming: [LogEvent], to tail: inout [LogEvent]) {
+            let limit = RemuxModel.logLimit
+            let excess = tail.count + incoming.count - limit
+            if excess > 0 { tail.removeFirst(min(tail.count, max(excess, limit / 4))) }
+            tail.append(contentsOf: incoming.suffix(limit))
+        }
+        add(batch, to: &events)
+        let visible = batch.filter(FFmpegLogOutput.compact.includes)
+        if !visible.isEmpty { add(visible, to: &compactEvents) }
+        if stage != last.stage { stage = last.stage }
     }
     func finish(_ status: JobStatus, error: String? = nil) {
-        self.status = status; self.error = error; leases = nil
+        self.status = status; self.error = error; leases = nil; progress = nil
         // Full history is on disk; inactive jobs only retain a small tail in memory.
-        if events.count > 200 { events.removeFirst(events.count - 200) }
+        if events.count > 200 { events = Array(events.suffix(200)) }
+        if compactEvents.count > 200 { compactEvents = Array(compactEvents.suffix(200)) }
     }
 }
 
@@ -76,6 +91,21 @@ fileprivate struct JobLeases: Sendable {
             self.task = task
             leases = try JobLeases(task)
         }
+    }
+
+    private var confirmation: (section: AppSection, job: QueuedJob, message: String)?
+    func confirmSubmission(_ entries: [QueuedJob], in section: AppSection, message: String) {
+        confirmation = nil
+        guard let job = entries.first, job.status == .waiting else { return }
+        confirmation = (section, job, message)
+        Task { [weak self, weak job] in
+            try? await Task.sleep(for: .milliseconds(2500))
+            if self?.confirmation?.job === job { self?.confirmation = nil }
+        }
+    }
+    func submissionMessage(in section: AppSection) -> String? {
+        guard let confirmation, confirmation.section == section, confirmation.job.status == .waiting else { return nil }
+        return confirmation.message
     }
 
     weak var session: SourceSession?
@@ -205,7 +235,13 @@ fileprivate struct JobLeases: Sendable {
     }
     private func startNext() {
         guard runner == nil, let job = jobs.first(where: { $0.status == .waiting }) else { return }
-        let runner = ToolRunner(); self.runner = runner
+        let runner = ToolRunner(duration: job.task.duration, toolPaths: job.tools.paths) { [weak job] value in
+            Task { @MainActor in
+                guard let job, job.status == .running else { return }
+                job.progress = value
+            }
+        }
+        self.runner = runner
         job.status = .running; job.stage = localized("Preparation")
         let task = job.task, input = job.input, url = job.logURL
         let cleanup = pendingRemuxCleanup
@@ -213,13 +249,28 @@ fileprivate struct JobLeases: Sendable {
         Task {
             // A re-added job can use the same lock as the removed job's cleanup.
             await cleanup?.value
+            let pending = Mutex<[LogEvent]>([])
+            let flush: @MainActor @Sendable () -> Void = {
+                job.append(pending.withLock { batch in
+                    defer { batch = [] }
+                    return batch
+                })
+            }
             let result = await Task.detached { () -> Result<[URL], Error> in
                 Result {
-                    let archive = try JobLogArchive(url)
-                    let sink: LogSink = { event in
-                        archive.append(event)
-                        Task { @MainActor in job.append(event) }
+                    let archive = try JobLogArchive(url) { event in
+                        let first = pending.withLock { batch in
+                            batch.append(event)
+                            return batch.count == 1
+                        }
+                        if first {
+                            Task { @MainActor in
+                                if event.level == .tool { try? await Task.sleep(for: .milliseconds(200)) }
+                                flush()
+                            }
+                        }
                     }
+                    let sink: LogSink = { archive.append($0) }
                     sink(LogEvent(job: input.lastPathComponent, stage: localized("Queue"), source: input, level: .stage, message: localized("Starting / resuming job")))
                     do {
                         try runner.checkCancellation()
@@ -233,6 +284,7 @@ fileprivate struct JobLeases: Sendable {
                     }
                 }
             }.value
+            flush()
             switch result {
             case .success(let outputs):
                 job.results = outputs; job.finish(.done)

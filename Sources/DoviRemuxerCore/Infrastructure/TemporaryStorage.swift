@@ -133,7 +133,7 @@ public enum TemporaryStorage {
     }
 
     public struct Cleanup: Sendable { public let removed: Int; public let skipped: Int }
-    public static func clean(_ root: URL, protecting inputs: [URL] = []) throws -> Cleanup {
+    public static func clean(_ root: URL, protecting inputs: [URL] = [], removeLocks: Bool = true) throws -> Cleanup {
         let managed = namespace(root), manager = FileManager.default
         guard manager.fileExists(atPath: managed.path) else { return Cleanup(removed: 0, skipped: 0) }
         guard (try? String(contentsOf: managed.appendingPathComponent(".owner"), encoding: .utf8)) == marker else { throw DoviRemuxerError(localized("Refusing to clean an unrelated directory: \(managed.path)")) }
@@ -143,14 +143,42 @@ public enum TemporaryStorage {
             guard (try folder.resourceValues(forKeys: [.isSymbolicLinkKey])).isSymbolicLink != true,
                   manager.fileExists(atPath: folder.appendingPathComponent("source.json").path) else { continue }
             if protected.contains(folder.standardizedFileURL.path) { skipped += 1; continue }
-            // Keep lock inodes after cleanup so other processes never acquire a different lock for the same source.
             let fd = open(managed.appendingPathComponent(".locks/\(folder.lastPathComponent).lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
             guard fd >= 0 else { throw DoviRemuxerError(localized("Cannot lock directory for cleanup.")) }
             defer { flock(fd, LOCK_UN); close(fd) }
-            guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { skipped += 1; continue }
+            guard acquireSourceLock(fd, LOCK_EX) else { skipped += 1; continue }
             try manager.removeItem(at: folder); removed += 1
         }
+        if removeLocks {
+            pruneSourceLocks(in: managed, protecting: Set(protected.map { URL(fileURLWithPath: $0).lastPathComponent }))
+        }
         return Cleanup(removed: removed, skipped: skipped)
+    }
+}
+
+// A cleaner can unlink a lock between open and flock. Never use a detached inode.
+func acquireSourceLock(_ fd: Int32, _ mode: Int32) -> Bool {
+    guard flock(fd, mode | LOCK_NB) == 0 else { return false }
+    var info = stat()
+    return fstat(fd, &info) == 0 && info.st_nlink == 1 && info.st_mode & S_IFMT == S_IFREG
+}
+
+func pruneSourceLocks(in root: URL, protecting keys: Set<String>) {
+    let directory = root.appendingPathComponent(".locks")
+    let dir = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    guard dir >= 0 else { return }
+    defer { close(dir) }
+    guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
+    for name in names where name.hasSuffix(".lock") {
+        let key = String(name.dropLast(5))
+        let hash = key.split(separator: "-").last ?? ""
+        guard !keys.contains(key), (hash.count == 16 && key.hasSuffix("-" + hash) || hash.count == 64 && hash == key),
+              hash.allSatisfy(\.isHexDigit) else { continue }
+        let fd = openat(dir, name, O_RDWR | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { continue }
+        defer { close(fd) }
+        guard acquireSourceLock(fd, LOCK_EX), lseek(fd, 0, SEEK_END) == 0 else { continue }
+        unlinkat(dir, name, 0)
     }
 }
 
@@ -174,7 +202,7 @@ package final class WorkingSourceLock: Sendable {
         let existing = open(lock.path, O_RDONLY | O_NOFOLLOW)
         let fd = existing >= 0 ? existing : open(lock.path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw DoviRemuxerError(localized("Cannot create source lock.")) }
-        guard flock(fd, LOCK_SH | LOCK_NB) == 0 else { close(fd); throw DoviRemuxerError(localized("Source directory is being cleaned.")) }
+        guard acquireSourceLock(fd, LOCK_SH) else { close(fd); throw DoviRemuxerError(localized("Source directory is being cleaned.")) }
         descriptor = fd
     }
 

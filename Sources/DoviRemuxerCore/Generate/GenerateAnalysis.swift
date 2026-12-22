@@ -5,7 +5,7 @@ extension GenerateJob {
         guard let mastering = prepared.mastering else { throw DoviRemuxerError(localized("Mastering display metadata is incomplete. Choose an MDL preset before analysis.")) }
         let segments = try prepared.analysisL5.segments(frames: prepared.frames)
         var parts: [FileStamp] = []
-        for segment in segments {
+        for (index, segment) in segments.enumerated() {
             try runner.checkCancellation()
             let area = segment.area, range = segment.frames
             let frames = range.lowerBound..<(range.upperBound + 1)
@@ -19,7 +19,7 @@ extension GenerateJob {
                 try cutsText.write(to: cuts, atomically: true, encoding: .utf8)
                 let args = ["-s", cuts.path, "-m", String(mastering.rawValue), "-r", rate, "--source-format", "pq bt2020", "-f", "\(range.lowerBound)-\(range.upperBound)",
                             "--letterbox", String(area.left), String(area.right), String(area.top), String(area.bottom), "--analysis-tuning", String(plan.options.tuning), movie.path, staging[0].path]
-                _ = try runner.run(ToolCommand(tools["cm_analyze"], args), job: plan.source.lastPathComponent, stage: "cm_analyze", source: plan.source, log: log)
+                _ = try runner.run(ToolCommand(tools["cm_analyze"], args), job: plan.source.lastPathComponent, stage: segments.count == 1 ? "cm_analyze" : "cm_analyze (\(index + 1)/\(segments.count))", source: plan.source, log: log)
                 try GenerateXML.validate(staging[0], frames: frames)
             }
             parts += files
@@ -41,7 +41,18 @@ extension GenerateJob {
         let rpuKey = parts.count == 1 ? analysisKey + "|direct-xml" : analysisKey
         let xmlRPU = workspace.artifact("XML RPU", settings: rpuKey, extension: "bin")
         let generated = try workspace.withInputs([analysis]) {
-            try workspace.stage("Generate RPU", inputs: [analysisXML], outputs: [xmlRPU]) { staging in
+            if configuration.generateXMLInOutput {
+                let output = try plan.xmlOutput()
+                var copied = false
+                try workspace.stage("Generate XML", inputs: [plan.source], settings: recipe, outputs: [output]) {
+                    try FileManager.default.copyItem(at: analysisXML, to: $0[0])
+                    copied = true
+                }
+                if !copied, !FileManager.default.contentsEqual(atPath: analysisXML.path, andPath: output.path) {
+                    throw DoviRemuxerError(localized("Output changed: \(output.path)"))
+                }
+            }
+            return try workspace.stage("Generate RPU", inputs: [analysisXML], outputs: [xmlRPU]) { staging in
                 _ = try runner.run(ToolCommand(tools["dovi_tool"], ["generate", "--xml", analysisXML.path, "-o", staging[0].path]), job: plan.source.lastPathComponent, stage: localized("Generate RPU"), source: plan.source, log: log)
                 guard try service.summary(staging[0], runner: runner, log: log).frames == prepared.frames else { throw DoviRemuxerError(localized("Generated RPU does not contain the full frame count.")) }
             }

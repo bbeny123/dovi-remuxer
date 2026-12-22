@@ -111,7 +111,7 @@ public enum AppDataStorage {
                 let fd = open(root.appendingPathComponent(".locks/\(owner.lastPathComponent).lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
                 guard fd >= 0 else { throw DoviRemuxerError(localized("Cannot lock application data for cleanup.")) }
                 defer { flock(fd, LOCK_UN); close(fd) }
-                guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { result.skipped += 1; continue }
+                guard acquireSourceLock(fd, LOCK_EX) else { result.skipped += 1; continue }
                 if let cutoff {
                     let date = try owner.appendingPathComponent(".last-used").resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
                     guard let date, date < cutoff else { result.skipped += 1; continue }
@@ -120,6 +120,7 @@ public enum AppDataStorage {
                 result.removed += 1
             }
         }
+        if cutoff == nil { pruneSourceLocks(in: root, protecting: protected) }
         return result
     }
 }
@@ -129,7 +130,7 @@ final class AppDataLease: @unchecked Sendable {
     init(root: URL, key: String) throws {
         let fd = open(root.appendingPathComponent(".locks/\(key).lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw DoviRemuxerError(localized("Cannot lock application data.")) }
-        guard flock(fd, LOCK_SH | LOCK_NB) == 0 else { close(fd); throw DoviRemuxerError(localized("Application data is being cleaned.")) }
+        guard acquireSourceLock(fd, LOCK_SH) else { close(fd); throw DoviRemuxerError(localized("Application data is being cleaned.")) }
         descriptor = fd
     }
     deinit { flock(descriptor, LOCK_UN); close(descriptor) }

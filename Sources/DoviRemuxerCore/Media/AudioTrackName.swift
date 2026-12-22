@@ -1,6 +1,6 @@
 public enum AudioTrackName {
     // Same recognized formats and channel notation as Bash audio_track_info(known_only=1).
-    public static func make(format: String, channels: Int?, layout: String) -> String? {
+    public static func make(format: String, channels: Int?, layout: String, mode: String? = nil) -> String? {
         let format = format.uppercased()
         let name: String
         switch format {
@@ -18,6 +18,7 @@ public enum AudioTrackName {
         }
         guard let channels, channels > 0 else { return name }
         let lfe = layout.split(whereSeparator: \.isWhitespace).contains("LFE")
-        return name + (lfe ? " \(channels - 1).1" : " \(channels).0")
+        let ex = (name == "AC-3" || name == "EAC-3") && mode == "Dolby Surround EX"
+        return name + (lfe ? " \(channels - 1).1" : " \(channels).0") + (ex ? "-EX" : "")
     }
 }

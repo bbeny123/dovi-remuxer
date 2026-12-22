@@ -22,6 +22,7 @@ public struct Configuration: Codable, Equatable, Sendable {
     public var rpuLocation = ArtifactLocation.output
     public var findRPUInOutput = true
     public var findRPUAtSource = true
+    public var generateXMLInOutput = false
     public var workingFiles = WorkingFiles()
     public var storage = StoragePreferences()
     public var createSubfolder = true
@@ -81,6 +82,7 @@ public struct Configuration: Codable, Equatable, Sendable {
         case tempDirectories = "temp_directories"
         case cleanTempOnExit = "clean_temp_on_exit", rpuLocation = "rpu_location"
         case findRPUInOutput = "find_rpu_in_output", findRPUAtSource = "find_rpu_at_source"
+        case generateXMLInOutput = "generate_xml_in_output"
         case workingFiles = "working_files"
         case storage
         case createSubfolder = "create_subfolder"
@@ -125,6 +127,7 @@ public struct Configuration: Codable, Equatable, Sendable {
         rpuLocation = try c.decodeIfPresent(ArtifactLocation.self, forKey: .rpuLocation) ?? rpuLocation
         findRPUInOutput = try c.decodeIfPresent(Bool.self, forKey: .findRPUInOutput) ?? findRPUInOutput
         findRPUAtSource = try c.decodeIfPresent(Bool.self, forKey: .findRPUAtSource) ?? findRPUAtSource
+        generateXMLInOutput = try c.decodeIfPresent(Bool.self, forKey: .generateXMLInOutput) ?? generateXMLInOutput
         workingFiles = try c.decodeIfPresent(WorkingFiles.self, forKey: .workingFiles) ?? workingFiles
         storage = try c.decodeIfPresent(StoragePreferences.self, forKey: .storage) ?? storage
         createSubfolder = try c.decodeIfPresent(Bool.self, forKey: .createSubfolder) ?? createSubfolder

@@ -53,28 +53,28 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !hybrid.busy }
         hybrid.options.output = .mp4; hybrid.options.fix.l5Mode = .manual
         hybrid.generationOptions.mastering = .p3_1000
-        hybrid.refresh(context: local, queue: queue)
+        await hybrid.refresh(context: local, queue: queue)
         try await waitUntil { !hybrid.analyzing && hybrid.generationPrepared != nil }
         hybrid.showDonor = true
         guard let audio = hybrid.tracks.firstIndex(where: { $0.kind == .audio && !$0.selected }) else { throw DoviRemuxerError("Missing deselected Donor audio") }
         hybrid.tracks[audio].selected = true
-        hybrid.refresh(context: local, queue: queue)
+        await hybrid.refresh(context: local, queue: queue)
         try await waitUntil { !hybrid.analyzing && hybrid.generationShiftRequired }
         try expect(!hybrid.canRun(context: local) && hybrid.donorTimingNeeded && !hybrid.donorRPUTimingNeeded,
                    "Selecting Donor audio re-evaluates Generate timing and blocks Run until shift is resolved")
         hybrid.setShift(0, session: local.session)
-        hybrid.refresh(context: local, queue: queue)
+        await hybrid.refresh(context: local, queue: queue)
         try await waitUntil { !hybrid.analyzing && hybrid.generationPrepared != nil }
         try expect(hybrid.detectedShift == nil && local.session.manualShift(base, hybrid.donor!) == 0,
                    "Preparing a manual shift never publishes it as an automatic result")
         hybrid.setSync(.auto, session: local.session)
-        hybrid.refresh(context: local, queue: queue)
+        await hybrid.refresh(context: local, queue: queue)
         try await waitUntil { !hybrid.analyzing && hybrid.generationShiftRequired }
         try expect(try hybrid.generatePlan.get().options.donorShift == nil && !hybrid.canRun(context: local),
                    "Returning to Auto requires Quick/Full/manual when no real automatic alignment exists")
         hybrid.setShift(0, session: local.session)
         hybrid.tracks[audio].selected = false
-        hybrid.refresh(context: local, queue: queue)
+        await hybrid.refresh(context: local, queue: queue)
         try await waitUntil { !hybrid.analyzing && hybrid.generationPrepared != nil }
         try expect(!hybrid.donorTimingNeeded && hybrid.generationPrepared?.donorShift == nil,
                    "Deselecting Donor audio removes its timing dependency while retaining the manual pair value")

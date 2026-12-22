@@ -96,8 +96,9 @@ extension RemuxModel {
         try validate()
         guard sources == remux.selectedPlanningSources else { throw DoviRemuxerError(localized("Inputs or settings changed. Run again.")) }
         if let queue, !jobs.isEmpty {
-            try queue.enqueue(prepared: jobs, tools: tools)
-            error = nil; status = localized("Jobs added to queue")
+            let entries = try queue.enqueue(prepared: jobs, tools: tools)
+            error = nil; status = ""
+            queue.confirmSubmission(entries, in: .remux, message: localized("Jobs added to queue"))
         }
         return prepared
     }

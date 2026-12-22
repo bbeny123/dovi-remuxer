@@ -111,8 +111,8 @@ public enum Watcher {
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? manager.removeItem(at: folder) }
         let readsLayers = DualTrackDV7.canBeSignalled(in: source)
-        let mp4SideData = source.pathExtension.lowercased() == "mp4" ? ":" + DualTrackDV7.mp4SideDataEntries : ""
-        let entries = "stream=index,codec_type,codec_name,avg_frame_rate,r_frame_rate" + mp4SideData
+        let sideData = ":" + DualTrackDV7.mp4SideDataEntries
+        let entries = "stream=index,codec_type,codec_name,avg_frame_rate,r_frame_rate,color_transfer,color_primaries" + sideData
             + (readsLayers ? ":" + DualTrackDV7.probeEntries : "")
         let metadata = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-analyzeduration", "2000000", "-select_streams", readsLayers ? "V" : "V:0", "-show_entries", entries, "-of", "json", source.path]), job: source.lastPathComponent, stage: localized("Watcher metadata"), source: source, capture: true, log: log)
         let report = try JSONSerialization.jsonObject(with: metadata) as? [String: Any] ?? [:]
@@ -121,7 +121,13 @@ public enum Watcher {
         let base = layers.flatMap { pair in streams.first { $0["index"] as? Int == pair.base } }
         guard let video = base ?? streams.first else { throw DoviRemuxerError(localized("No video track available; file may be incomplete.")) }
         guard let codec = video["codec_name"] as? String, !codec.isEmpty else { throw DoviRemuxerError(localized("Incomplete video track metadata.")) }
-        guard codec == "hevc" else {
+        // An SDR stream can make extract-rpu close its pipe before ffmpeg finishes the sample.
+        let signalsDV = (video["side_data_list"] as? [[String: Any]])?.contains {
+            $0["dv_profile"] != nil || $0["rpu_present_flag"] as? Int == 1
+        } == true
+        let sdr = layers == nil && !signalsDV && video["color_transfer"] as? String == "bt709"
+            && video["color_primaries"] as? String == "bt709"
+        guard codec == "hevc", !sdr else {
             let after = try FileStamp(source)
             guard retains(before, after: after) else { throw DoviRemuxerError(localized("Source was replaced during analysis.")) }
             return WatcherResult(stamp: after, summary: nil, cm: nil, videoFrames: 0, sampleLengthReached: true)

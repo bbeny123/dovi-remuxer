@@ -157,8 +157,7 @@ public struct GeneratePlan: Sendable {
         let remux = options.remux
         var directory = remux.outputDirectory
         if remux.createSubfolder {
-            let title = remux.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            directory.appendPathComponent(try MediaName.safeComponent(MediaName(source).episode ?? (title.isEmpty ? MediaName(source).title : title)))
+            directory.appendPathComponent(try MediaName(source).subfolder(title: remux.title), isDirectory: true)
         }
         let suffix = resolvedOutput == .rpu ? "bin" : resolvedOutput.rawValue.lowercased()
         let filename = [.mkv, .mp4].contains(resolvedOutput) ? remux.filename : source.lastPathComponent + ".Generated"
@@ -180,6 +179,9 @@ public struct GeneratePlan: Sendable {
         if [.mkv, .mp4].contains(resolvedOutput) { files += tracks.filter(\.selected).map(\.source) }
         return Array(Set(files)).sorted { $0.path < $1.path }
     }
+    func xmlOutput() throws -> URL {
+        try outputURL().deletingPathExtension().appendingPathExtension("xml")
+    }
     public func outputFiles() throws -> [URL] {
         if [.mkv, .mp4].contains(resolvedOutput) { return try hybridPlan(generatedRPU: nil, fix: options.fix).outputFiles() }
         return [try outputURL()]
@@ -197,7 +199,10 @@ public struct GeneratePlan: Sendable {
     }
     public func task(tools: Tools, service: RPUService, configuration: Configuration) throws -> JobTask {
         let sidecars = try originalRPUInputs(configuration: service.configuration)
-        return try JobTask(kind: "Generate", input: source, sources: inputFiles() + sidecars.map { URL(fileURLWithPath: $0.path) }, outputs: outputFiles(), temp: options.remux.tempDirectory,
+        // A resumed job may bypass analysis. Reserve the XML without promising it as a result.
+        var reserved = try outputFiles()
+        if configuration.generateXMLInOutput { reserved.append(try xmlOutput()) }
+        return try JobTask(kind: "Generate", input: source, sources: inputFiles() + sidecars.map { URL(fileURLWithPath: $0.path) }, outputs: reserved, temp: options.remux.tempDirectory, duration: asset?.duration,
                     commands: [localized("ProRes → cm_analyze (L5 ranges) → XML → RPU → ") + resolvedOutput.rawValue,
                                localized("ProRes is kept as a checkpoint for resuming. Each stage logs its exact commands.")],
                     acceptingChanges: { before, after in acceptsRepair(before, after) }) { runner, log in

@@ -63,6 +63,11 @@ try checkSubtitleWorkshop()
 try checkMediaRules()
 try checkRemuxDefaults()
 try checkExportDefaults()
+do {
+    let folder = try fixtureDirectory(in: FileManager.default.temporaryDirectory.path, prefix: "derived-names-")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try checkDerivedNames(folder)
+}
 try checkLogs()
 try expect(Language.filenameCode("../../outside") == "und", "invalid language metadata cannot become an output path")
 
@@ -115,6 +120,9 @@ for (format, channels, layout, expected) in [
 ] {
     try expect(AudioTrackName.make(format: format, channels: channels, layout: layout) == expected, "Bash audio naming: \(format)")
 }
+for (format, title) in [("AC-3", "AC-3 5.1-EX"), ("E-AC-3", "EAC-3 5.1-EX")] {
+    try expect(AudioTrackName.make(format: format, channels: 6, layout: "L R C LFE Ls Rs", mode: "Dolby Surround EX") == title, "EX title for \(format)")
+}
 try expect(AudioTrackName.make(format: "AAC LC", channels: 2, layout: "L R") == nil, "unrecognized audio keeps its source title")
 try expect(AudioTrackName.make(format: "AC-3", channels: nil, layout: "") == "AC-3", "missing channel count is not invented")
 var audio = [Track(source: url, index: 0, kind: .audio, codec: "truehd"),
@@ -125,6 +133,13 @@ for i in audio.indices { audio[i].language = i < 2 ? "eng" : "pol" }
 audio[2].isDefault = true
 try expect(TrackSelection.apply(to: audio, audioLanguages: [], srtLanguages: []).filter(\.selected).map(\.index) == [0, 1], "file order wins over default flag; TrueHD keeps AC3")
 try expect(TrackSelection.apply(to: audio, audioLanguages: ["pl"], srtLanguages: []).allSatisfy(\.selected), "all tracks of extra languages are retained")
+var ddPlus = Track(source: url, index: 4, kind: .audio, codec: "eac3")
+ddPlus.language = "en"
+for pair in [[ddPlus, audio[1]], [audio[1], ddPlus]] {
+    let tracks = [audio[0], audio[3]] + pair
+    let selected = TrackSelection.apply(to: tracks, audioLanguages: [], srtLanguages: []).filter(\.selected)
+    try expect(selected.map(\.id) == [audio[0].id, pair[0].id], "TrueHD uses the first same-language AC-3 or E-AC-3 in file order")
+}
 let dtsAudio = [Track(source: url, index: 0, kind: .audio, codec: "dts"), Track(source: url, index: 1, kind: .audio, codec: "ac3")]
 try expect(TrackSelection.apply(to: dtsAudio, audioLanguages: [], srtLanguages: []).filter(\.selected).map(\.index) == [0], "DTS does not add separate compatibility track")
 
@@ -268,7 +283,6 @@ if let path = CommandLine.arguments.dropFirst().first {
     try config.save(to: file)
     let loaded = try Configuration.load(from: file)
     try checkTemporaryStorage(folder)
-    try checkDerivedNames(folder)
     try checkMediaRead(folder)
     try checkL5Detection(folder)
     try checkWorkspace(folder)

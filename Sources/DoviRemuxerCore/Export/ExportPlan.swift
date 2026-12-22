@@ -161,9 +161,9 @@ public struct ExportPlan: Equatable, Sendable {
             && options.layers.contains(where: { $0 != .combined }) && video?.codec == "hevc"
             && video?.dvProfile == nil && video?.dvUncertain == true
         self.enhancementLayer = enhancementLayer ?? (needsLayerConfirmation ? nil : video?.dvProfile == 7)
-        let name = MediaName(input), prefix = try MediaName.safeComponent(name.title)
+        let name = MediaName(input)
         var directory = options.outputDirectory ?? input.deletingLastPathComponent()
-        if options.createSubfolder { directory.appendPathComponent(try MediaName.safeComponent(name.episode ?? prefix), isDirectory: true) }
+        if options.createSubfolder { directory.appendPathComponent(try name.subfolder(), isDirectory: true) }
         self.outputDirectory = directory
         var items: [Item] = [], skipped: [String] = [], warnings: [String] = []
         if needsLayerConfirmation { warnings.append(localized("BL/EL: layers will be checked at Run.")) }
@@ -173,13 +173,17 @@ public struct ExportPlan: Equatable, Sendable {
         }
         let rpu = ["rpu", "bin"].contains(ext), cutsFile = ["txt", "edl"].contains(ext)
         func add(_ kind: ExportKind, _ suffix: String, track: Track? = nil, seconds: Double? = nil, layer: HEVCLayer? = nil) {
-            let basename = kind == .srt ? prefix : input.lastPathComponent
-            let output = Self.outputFile(in: directory, basename: basename, sampleSeconds: kind.supportsSample ? options.sampleSeconds : nil, suffix: suffix)
+            let output = Self.outputFile(in: directory, basename: input.lastPathComponent, sampleSeconds: kind.supportsSample ? options.sampleSeconds : nil, suffix: suffix)
             items.append(Item(kind: kind, output: output, track: track, seconds: seconds, layer: layer))
         }
-        func trackSuffix(_ track: Track) -> String {
+        func trackSuffix(_ track: Track, kind: ExportKind) -> String {
             let sdh = track.hearingImpaired || track.title.lowercased().contains("sdh")
-            return Language.filenameCode(track.language) + (track.forced ? ".forced" : "") + (sdh ? ".sdh" : "") + ".track-\(track.index)"
+            let language = Language.filenameCode(track.language)
+            let flags = (track.forced ? ".forced" : "") + (sdh ? ".sdh" : "")
+            let id = "track-\(track.index)"
+            if kind == .mp3 { return language + flags + "." + id + ".mp3" }
+            let suffix = kind == .srt ? ".srt" : ".topsubs.sup"
+            return id + flags + "." + language + suffix
         }
         for kind in ExportKind.allCases where options.kinds.contains(kind) {
             switch kind {
@@ -223,7 +227,7 @@ public struct ExportPlan: Equatable, Sendable {
                     return typeMatches && (options.trackIDs.map { $0.contains(track.id) } ?? languages.matches(track))
                 }
                 if tracks.isEmpty { skip(localized("\(kind.rawValue): no matching selected tracks."), warning: false) }
-                for track in tracks { add(kind, trackSuffix(track) + (kind == .srt ? ".srt" : kind == .mp3 ? ".mp3" : ".topsubs.sup"), track: track) }
+                for track in tracks { add(kind, trackSuffix(track, kind: kind), track: track) }
             }
         }
         let paths = items.map { $0.output.resolvingSymlinksInPath() }

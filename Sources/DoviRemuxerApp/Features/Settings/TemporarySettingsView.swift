@@ -184,6 +184,14 @@ struct TemporarySettingsView: View {
             }
             Text(localized("Default directories for intermediate files. Each operation can override them, including Custom. ProRes and RPU are kept; owned large intermediates are removed after their last successful use."))
                 .font(.caption).foregroundStyle(.secondary)
+            Divider()
+            SettingsRow(title: localized("Generate XML")) {
+                PopUpPicker(title: localized("Generate XML"), selection: $model.configuration.generateXMLInOutput,
+                            labels: { $0 ? localized("Output") : localized("Working files") }, values: [false, true])
+                    .frame(height: 24)
+            }
+            Text(localized("Output saves the XML used to generate the RPU beside the result. Analysis checkpoints stay in working files."))
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
     private func chooseDirectory(_ apply: (String) -> Void) {

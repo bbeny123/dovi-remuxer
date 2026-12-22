@@ -148,6 +148,16 @@ extension ExportModel {
                             needsFallbackFPS: needsFallbackFPS, reservedPaths: queue?.reservedPaths ?? [], revision: planningRevision)
     }
 
+    var lastOutputPlans: [(URL, Result<ExportPlan, Error>)] {
+        guard let planning else { return [] }
+        let stamps = Dictionary(uniqueKeysWithValues: planning.input.sources.map { ($0.url, $0.stamp) })
+        return selected.compactMap { item in
+            guard item.status == .ready, let stamp = item.stamp, stamps[item.url] == stamp,
+                  case .success(let plan) = planning.result.previews[item.url] else { return nil }
+            return (item.url, .success(plan))
+        }
+    }
+
     var currentPlanning: ExportPlanningResult? {
         guard let planning, planning.input == planningInput else { return nil }
         return planning.result

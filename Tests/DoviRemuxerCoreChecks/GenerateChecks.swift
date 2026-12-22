@@ -93,6 +93,8 @@ func checkGenerate(_ root: URL) throws {
     let beforeRepair = try service.mediaReport(mov, runner: runner)
     let initialMovies = try artifacts("mov").map(\.path)
     let result = try task.run(runner, log)[0]
+    try expect(!FileManager.default.fileExists(atPath: result.deletingPathExtension().appendingPathExtension("xml").path),
+               "Generate keeps the analysis XML in working files by default")
     let summary = try service.summary(result, runner: runner, log: log)
     try expect(summary.frames == 12 && summary.profile == 8 && summary.text.contains("CM v4.0"), "ready MOV generates one complete CM4 RPU")
     let areas = try service.activeArea(result, runner: runner).segments(frames: 12)
@@ -152,13 +154,35 @@ func checkGenerate(_ root: URL) throws {
     revisedOptions.cuts = .file(revisedCuts)
     revisedOptions.remux.outputDirectory = root.appendingPathComponent("Different cuts")
     let analysisRuns = Mutex(0)
-    let revisedRPU = try GeneratePlan(source: mov, options: revisedOptions)
-        .task(tools: tools, service: service, configuration: configuration).run(runner) { event in
-            log(event)
-            if event.level == .command, event.tool == "cm_analyze" { analysisRuns.withLock { $0 += 1 } }
-        }[0]
+    var publishXML = configuration
+    publishXML.generateXMLInOutput = true
+    let revisedTask = try GeneratePlan(source: mov, options: revisedOptions)
+        .task(tools: tools, service: service, configuration: publishXML)
+    let xml = revisedTask.outputs[0].deletingPathExtension().appendingPathExtension("xml")
+    try expect(revisedTask.outputs.contains(xml), "Generate reserves XML alongside the main output")
+    try FileManager.default.createDirectory(at: xml.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("existing".utf8).write(to: xml, options: .withoutOverwriting)
+    let analyze: LogSink = { event in
+        log(event)
+        if event.level == .command, event.tool == "cm_analyze" { analysisRuns.withLock { $0 += 1 } }
+    }
+    do {
+        _ = try revisedTask.run(runner, analyze)
+        throw DoviRemuxerError("Expected an XML conflict")
+    } catch let error as DoviRemuxerError {
+        try expect(try error.message.contains(xml.path) && analysisRuns.withLock { $0 } == 0 && (try Data(contentsOf: xml)) == Data("existing".utf8),
+                   "XML conflicts stop before cm_analyze and preserve existing files")
+    }
+    try FileManager.default.removeItem(at: xml)
+    let revisedRPU = try revisedTask.run(runner, analyze)[0]
     try expect(try analysisRuns.withLock { $0 } == 1 && service.cuts(revisedRPU, runner: runner).frames == [0, 3, 4, 6, 8, 10],
                "Moving one cut recomputes only its L5 range and preserves all other cuts")
+    let regenerated = root.appendingPathComponent("From published XML.bin")
+    _ = try runner.run(ToolCommand(tools["dovi_tool"], ["generate", "--xml", xml.path, "-o", regenerated.path]),
+                       job: "Generate", stage: "Verify XML")
+    try expect(try service.summary(regenerated, runner: runner).frames == 12 &&
+               service.cuts(regenerated, runner: runner).frames == [0, 3, 4, 6, 8, 10],
+               "Output contains the complete merged XML with the revised cuts")
     try FileManager.default.setAttributes([.modificationDate: repairedStamp.modified.addingTimeInterval(10)], ofItemAtPath: mov.path)
     var rejectedExternal = false
     do { _ = try task.run(runner, log) } catch { rejectedExternal = true }

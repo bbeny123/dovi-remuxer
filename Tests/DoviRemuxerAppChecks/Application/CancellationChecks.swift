@@ -28,15 +28,45 @@ extension DoviRemuxerAppChecks {
                          cancellationTask("running", source: sources[0], root: root, gate: gate),
                          cancellationTask("pending", source: sources[1], root: root)]
         let group = try queue.enqueue(tasks, tools: tools) { completions.append($0.id) }
+        queue.confirmSubmission(group, in: .remux, message: "Queued")
+        try expect(queue.submissionMessage(in: .remux) == nil, "An immediately started batch shows only its progress")
         let unrelated = try queue.enqueue([cancellationTask("unrelated", source: sources[2], root: root)], tools: tools)[0]
         try await waitUntil { group[0].status == .done && group[1].events.contains { $0.message == "cancellation gate ready" } }
         try expect(queue.operations.count == 2 && queue.operations[0].jobs.map(\.id) == [group[1].id, group[2].id],
                    "Each submission has one operation containing only unfinished jobs")
+        let local = RemuxModel()
+        var tabs = WorkspaceModels(model: local)
+        let session = local.session
+        queue.session = session
+        for reset in [false, true] {
+            local.remux.audioLanguages = "test"
+            session.add(sources)
+            tabs.info.inherit(session)
+            tabs.comparison.setInputs(sources, session: session)
+            tabs.watcher.folderPath = root.path
+            tabs.export.error = "old export"
+            tabs.info.error = "old info"
+            tabs.clear(model: local, queue: queue, reset: reset)
+            try expect(tabs.watcher.folderPath == (reset ? local.configuration.watcherFolder : root.path)
+                       && tabs.export.error == nil && tabs.info.error == nil, "Clear preserves Watcher folder and drops old errors")
+            try expect(local.session.inputs.isEmpty && tabs.info.comparisonSources.isEmpty
+                       && tabs.comparison.comparisonSources.isEmpty && !tabs.watcher.running,
+                       "Clear and reset remove shared and local inputs")
+            try expect((local.session === session) == !reset && queue.session === local.session
+                       && (local.remux.audioLanguages == "test") == !reset,
+                       "Only reset restores session defaults and reconnects the queue")
+            try expect(queue.active === group[1] && unrelated.status == .waiting,
+                       "Clearing tabs preserves running and waiting jobs")
+        }
+        queue.confirmSubmission([unrelated], in: .hybrid, message: "Queued")
+        try expect(queue.submissionMessage(in: .hybrid) == "Queued" && queue.submissionMessage(in: .remux) == nil,
+                   "A waiting submission confirms only in its workspace")
         let completedBytes = try Data(contentsOf: group[0].results[0])
         queue.stopOperation(group[0].batchID!)
         try expect(group[1].status == .stopping && group[2].status == .stopped && unrelated.status == .waiting,
                    "Stopping a batch marks its waiting jobs before stopping its process, without touching unrelated work")
         try await waitUntil { !queue.hasWork }
+        try expect(queue.submissionMessage(in: .hybrid) == nil, "The confirmation disappears when the waiting job advances")
         try expect(group.map(\.status) == [.done, .stopped, .stopped] && unrelated.status == .done && queue.jobs.count == 4,
                    "Completed and stopped history survives while the next independent submission completes")
         try expect(group[1].hasLogHistory && !group[2].hasLogHistory && !fm.fileExists(atPath: group[2].logURL.path),

@@ -28,9 +28,33 @@ extension DoviRemuxerAppChecks {
         let tracks = context.remux.items[0].tracks
         let rules = context.remux.items[0].customRules
         let stamp = try FileStamp(input)
+        context.remux.createSubfolder = false
         await context.remux.refreshPreviews()
         try await waitUntil { context.remux.currentPlanning != nil }
         try expect(context.canRun, "The edited source is initially ready")
+        let originalPlan = context.remux.currentPlanning?.plans[input]
+        context.remux.items[0].title = "Title only"
+        let edited = context.remux.displayPlanning
+        try expect(edited.currentResult?.plans[input]?.request.options.title == "Title only" && context.canRun(using: edited) && !edited.commandsReady,
+                   "A metadata-only edit leaves the current plan usable during the preview debounce")
+        await context.remux.refreshPreviews()
+        let renamed = context.remux.currentPlanning?.plans[input]
+        try expect(renamed?.output == originalPlan?.output && renamed?.request.options.title == "Title only",
+                   "A metadata-only edit updates the command request without changing output paths")
+        let filename = context.remux.items[0].filename
+        let allocations = context.remux.diskAllocations
+        context.remux.items[0].filename += "-new"
+        try expect(context.remux.currentPlanning == nil && context.remux.displayPlanning.result?.plans[input]?.output == originalPlan?.output && !context.canRun,
+                   "A filename change cannot reuse a plan for execution")
+        try expect(!context.remux.displayPlanning.canCopy(input) && !allocations.isEmpty && context.remux.diskAllocations == allocations,
+                   "Editing the filename preserves disk estimates while blocking the old commands")
+        context.remux.items[0].filename = ""
+        await context.remux.refreshPreviews()
+        context.remux.items[0].filename = filename
+        guard case .failure = context.remux.displayPlanning.result?.previews[input], context.remux.currentPlanning == nil else {
+            throw DoviRemuxerError("An edited source lost its validation message before the new preview arrived")
+        }
+        await context.remux.refreshPreviews()
         let alias = root.appendingPathComponent("read-recovery-alias")
         try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: root)
         try expect(context.dropInputs([alias.appendingPathComponent(subtitle.lastPathComponent)], onto: input),

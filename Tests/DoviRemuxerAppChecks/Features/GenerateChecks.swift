@@ -27,7 +27,7 @@ extension DoviRemuxerAppChecks {
         generate.options.fix.l5Mode = .manual; generate.options.fix.area = ActiveArea(top: 8, bottom: 8)
         generate.outputPath = root.appendingPathComponent("gui-generate").path
         try await select(.hybrid, window: window, navigation: navigation)
-        generate.refresh(context: context, queue: queue)
+        await generate.refresh(context: context, queue: queue)
         try await waitUntil { !queue.hasWork && !generate.analyzing }
         try expect(generate.generationPrepared?.frames == 6 && generate.generationPrepared?.mastering == .p3_1000, "Generate metadata preparation reports full MOV and selected MDL: \(generate.error ?? generate.status)")
         try expect(generate.workingStatuses[.prores]?.state == .verified,
@@ -37,7 +37,7 @@ extension DoviRemuxerAppChecks {
                    && generate.generationOptions.cuts == .file(nil),
                    "Removing the cuts file retains TXT/EDL and blocks Run with an explanation")
         generate.generationOptions.cuts = .file(cuts)
-        generate.refresh(context: context, queue: queue)
+        await generate.refresh(context: context, queue: queue)
         try await waitUntil { !generate.analyzing && generate.canRun(context: context) }
         try await Task.sleep(for: .milliseconds(200))
         let lastLog = context.logs.last { $0.job == movie.lastPathComponent }?.id
@@ -82,7 +82,7 @@ extension DoviRemuxerAppChecks {
         let renderEncoder = generate.generationOptions.encoder, renderProfile = generate.generationOptions.profile
         generate.setBase(input, context: context)
         try await waitUntil { !generate.busy }
-        generate.refresh(context: context, queue: queue)
+        await generate.refresh(context: context, queue: queue)
         try await waitUntil { !generate.analyzing && generate.selectedProRes != nil }
         try expect(generate.selectedProRes?.stamp == stamp && generate.selectedProRes?.encoder == .software && generate.selectedProRes?.profile == 0
                    && generate.generationOptions.prores == nil,
@@ -92,7 +92,7 @@ extension DoviRemuxerAppChecks {
         try await snapshot(window, name: "generate-reused-prores")
         generate.selectProRes(nil)
         let token = generate.generationOptions.newProResID
-        generate.refresh(context: context, queue: queue)
+        await generate.refresh(context: context, queue: queue)
         try await waitUntil { !generate.analyzing }
         try expect(token != nil && generate.generationOptions.newProResID == token && generate.selectedProRes == nil
                    && generate.generationOptions.encoder == renderEncoder && generate.generationOptions.profile == renderProfile,
@@ -102,7 +102,7 @@ extension DoviRemuxerAppChecks {
         try expect(generate.workingStatuses[.prores] == nil,
                    "Requesting a fresh render restores the ordinary needed ProRes state")
         generate.selectProRes(stamp)
-        generate.refresh(context: context, queue: queue)
+        await generate.refresh(context: context, queue: queue)
         try await waitUntil { !generate.analyzing && generate.selectedProRes != nil }
         options.profile = 1; options.newProResID = UUID()
         options.remux.outputDirectory = root.appendingPathComponent("alternative-generation")
@@ -122,17 +122,17 @@ extension DoviRemuxerAppChecks {
                    && generate.generationOptions.encoder == renderEncoder && generate.generationOptions.profile == renderProfile
                    && !generate.generationOptions.reconstructFEL && generate.generationOptions.newProResID == nil,
                    "Choosing a recorded ProRes shows its parameters and keeps the render preferences available")
-        generate.refresh(context: context, queue: queue)
+        await generate.refresh(context: context, queue: queue)
         try await waitUntil { !generate.analyzing && generate.selectedProRes?.url == alternative }
         try await Task.sleep(for: .milliseconds(300))
         let last = context.logs.last?.id
-        generate.refresh(context: context, queue: queue)
+        await generate.refresh(context: context, queue: queue)
         try await Task.sleep(for: .milliseconds(200))
         try expect(!generate.analyzing && context.logs.last?.id == last && generate.selectedProRes?.profile == 1 && (try FileStamp(rendered)) == stamp,
                    "manual MOV selection persists, automatic preview settles and no original render is modified")
         try FileManager.default.removeItem(at: alternative)
         context.tempCleanupGeneration += 1
-        generate.refresh(context: context, queue: queue)
+        await generate.refresh(context: context, queue: queue)
         try await waitUntil { !generate.analyzing && generate.selectedProRes?.url == rendered }
         try expect(generate.error == nil, "removing a selected checkpoint unlocks discovery instead of leaving Generate pinned to a deleted MOV")
         try expect(generate.generationOptions.prores == nil, "rediscovery after a deleted pin remains automatic")

@@ -45,7 +45,7 @@ import DoviRemuxerCore
             while hasActiveWork { try? await Task.sleep(for: .milliseconds(50)) }
             await removalCleanup?.value
             if cleanup, let model, let root = try? model.directories.workingDirectory {
-                let result = await Task.detached { Result { try TemporaryStorage.clean(root) } }.value
+                let result = await Task.detached { Result { try TemporaryStorage.clean(root, removeLocks: false) } }.value
                 if case .failure(let error) = result { FileHandle.standardError.write(Data(localized("Temp cleanup: \(error.localizedDescription)\n").utf8)) }
             }
             sender.reply(toApplicationShouldTerminate: true)

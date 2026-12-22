@@ -13,6 +13,12 @@ public enum RemuxL5Mode: String, CaseIterable, Codable, Hashable, Sendable {
 
 public struct RemuxRPUOptions: Hashable, Codable, Sendable {
     public var enabled = false
+    public var offset: Int?
+    package var offsetText: String {
+        guard let offset, offset != 0 else { return "" }
+        return offset > 0 ? "+\(offset)" : String(offset)
+    }
+    package var offsetDescription: String { localized("RPU offset: \(offsetText) frames") }
     public var l5: RemuxL5Mode = .keep
     public var area = ActiveArea()
     public var l5File: URL?
@@ -23,12 +29,13 @@ public struct RemuxRPUOptions: Hashable, Codable, Sendable {
     public var saveRPU = true
     public init() {}
     enum CodingKeys: String, CodingKey {
-        case enabled, l5, area, l5File = "l5_file", fixL6 = "fix_l6", firstCut = "first_cut", edgeCuts = "edge_cuts", lastCut = "last_cut", saveRPU = "save_rpu"
+        case enabled, offset, l5, area, l5File = "l5_file", fixL6 = "fix_l6", firstCut = "first_cut", edgeCuts = "edge_cuts", lastCut = "last_cut", saveRPU = "save_rpu"
     }
     public init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? enabled
+        offset = try c.decodeIfPresent(Int.self, forKey: .offset)
         l5 = try c.decodeIfPresent(RemuxL5Mode.self, forKey: .l5) ?? l5
         area = try c.decodeIfPresent(ActiveArea.Defaults.self, forKey: .area)?.value ?? area
         l5File = try c.decodeIfPresent(URL.self, forKey: .l5File)
@@ -38,7 +45,7 @@ public struct RemuxRPUOptions: Hashable, Codable, Sendable {
         lastCut = try c.decodeIfPresent(Bool.self, forKey: .lastCut) ?? lastCut
         saveRPU = try c.decodeIfPresent(Bool.self, forKey: .saveRPU) ?? saveRPU
     }
-    public var active: Bool { enabled && (l5 != .keep || fixL6 || firstCut || edgeCuts || lastCut) }
+    public var active: Bool { enabled && ((offset ?? 0) != 0 || l5 != .keep || fixL6 || firstCut || edgeCuts || lastCut) }
     public func applies(to track: Track) -> Bool {
         active && track.codec == "hevc" && track.dualTrackDV7 == nil && (track.dvProfile != nil || track.dvUncertain)
     }

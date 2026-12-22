@@ -6,17 +6,25 @@ struct DiffNavigationRequest: Equatable {
     let forward: Bool
 }
 
+struct DiffPage {
+    let start: Int
+    let blocks: [Int]
+    let destination: Int?
+    let jump: (Int) -> Void
+}
+
 struct SelectableDiff: NSViewRepresentable {
     let rows: [TextDifference.Row]
     let columns: Int
     let wraps: Bool
     var navigation: DiffNavigationRequest?
     var appearance = DiffAppearance()
+    var page: DiffPage?
 
     func makeNSView(context: Context) -> DiffColumnsView { DiffColumnsView() }
     func updateNSView(_ view: DiffColumnsView, context: Context) {
         view.update(rows: rows, columns: columns, wraps: wraps, appearance: appearance)
-        view.navigate(navigation)
+        view.navigate(navigation, page: page)
     }
 }
 
@@ -108,22 +116,44 @@ struct SelectableDiff: NSViewRepresentable {
         }
     }
 
-    func navigate(_ request: DiffNavigationRequest?) {
+    private var pendingScroll: (row: Int, block: Int)?
+    func navigate(_ request: DiffNavigationRequest?, page: DiffPage? = nil) {
         guard let request, request != navigationRequest else { return }
         navigationRequest = request
+        let starts = page?.blocks ?? blockStarts
+        let start = page?.start ?? 0
+        guard !starts.isEmpty, let text = textViews.first, let scroll = scrollViews.first else { return }
+        if let destination = page?.destination, let block = starts.firstIndex(of: destination) {
+            pendingScroll = (destination - start, block)
+            needsLayout = true
+            return
+        }
         layoutSubtreeIfNeeded()
-        guard !blockStarts.isEmpty, let text = textViews.first, let scroll = scrollViews.first else { return }
-        let clip = scroll.contentView
-        let offset = clip.bounds.minY
+        let offset = scroll.contentView.bounds.minY
         let index: Int
         if let lastNavigation, abs(lastNavigation.offset - offset) < 0.5 {
-            index = (lastNavigation.block + (request.forward ? 1 : blockStarts.count - 1)) % blockStarts.count
+            index = (lastNavigation.block + (request.forward ? 1 : starts.count - 1)) % starts.count
         } else if request.forward {
-            index = blockStarts.firstIndex { text.lines[$0].rect.minY > offset + 0.5 } ?? 0
+            index = starts.firstIndex {
+                $0 >= start && ($0 >= start + rows.count || text.lines[$0 - start].rect.minY > offset + 0.5)
+            } ?? 0
         } else {
-            index = blockStarts.lastIndex { text.lines[$0].rect.minY < offset - 0.5 } ?? blockStarts.count - 1
+            index = starts.lastIndex {
+                $0 < start + rows.count && ($0 < start || text.lines[$0 - start].rect.minY < offset - 0.5)
+            } ?? starts.count - 1
         }
-        let target = text.lines[blockStarts[index]].rect.minY
+        let row = starts[index] - start
+        if !rows.indices.contains(row) {
+            page?.jump(starts[index])
+            return
+        }
+        scrollToBlock(index, row: row)
+    }
+
+    private func scrollToBlock(_ index: Int, row: Int) {
+        guard let text = textViews.first, text.lines.indices.contains(row), let scroll = scrollViews.first else { return }
+        let clip = scroll.contentView
+        let target = text.lines[row].rect.minY
         let limit = max(0, text.bounds.height - clip.bounds.height)
         synchronizing = true
         defer { synchronizing = false }
@@ -167,6 +197,10 @@ struct SelectableDiff: NSViewRepresentable {
             text.needsDisplay = true; gutters[index].needsDisplay = true
         }
         synchronize(from: scrollViews[0].contentView)
+        if let pendingScroll, bounds.height > 0 {
+            self.pendingScroll = nil
+            scrollToBlock(pendingScroll.block, row: pendingScroll.row)
+        }
     }
 
     @objc private func scrolled(_ notification: Notification) {

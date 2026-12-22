@@ -33,8 +33,10 @@ extension DoviRemuxerAppChecks {
         try checkHybridOutputDefaults(hybrid, context: context)
         try checkHybridOutputDraft(hybrid)
         try checkHybridAttachmentVisibility(hybrid)
+        let muxKey = hybrid.automaticKey
         hybrid.asset?.attachments[0].selected = false
         hybrid.donorAsset?.attachments[0].selected = true
+        try expect(hybrid.automaticKey == muxKey, "Changing attachments in fixed MKV mode preserves analysis")
         hybrid.detect(context)
         try await waitUntil { !hybrid.busy }
         try expect(hybrid.asset?.attachments.first?.selected == false && hybrid.donorAsset?.attachments.first?.selected == true,
@@ -209,8 +211,8 @@ extension DoviRemuxerAppChecks {
         }
         let beforeReset = hybrid.automaticKey
         hybrid.resetOutput(.attachments)
-        try expect(hybrid.automaticKey != beforeReset && hybrid.resolvedOutput == .mp4 && hybrid.outputMatchesDefaults(.attachments),
-                   "Resetting hidden Donor choices refreshes the invalidated preview without changing the effective output")
+        try expect(hybrid.automaticKey == beforeReset && hybrid.resolvedOutput == .mp4 && hybrid.outputMatchesDefaults(.attachments),
+                   "Resetting hidden Donor choices preserves the effective preview")
         print("PASS: Hidden Donor attachments are excluded from Hybrid/Generate output and Auto format selection")
     }
 }

@@ -7,6 +7,7 @@ private extension HybridOptions {
     var previewOptions: Self {
         var value = self
         value.remux.filename = ""
+        value.remux.title = ""
         return value
     }
 }
@@ -16,9 +17,26 @@ private extension HybridOptions {
     private(set) var baseChoice = SourceSelection()
     var base: URL?
     var donor: URL?
-    var asset: MediaAsset? { didSet { invalidate() } }
-    var donorAsset: MediaAsset? { didSet { invalidate() } }
-    var tracks: [Track] = [] { didSet { invalidate() } }
+    var asset: MediaAsset? {
+        didSet { checkAssetChange(oldValue, asset, donor: false) }
+    }
+    var donorAsset: MediaAsset? {
+        didSet { checkAssetChange(oldValue, donorAsset, donor: true) }
+    }
+    private func checkAssetChange(_ old: MediaAsset?, _ new: MediaAsset?, donor: Bool) {
+        var previous = old
+        previous?.attachments = new?.attachments ?? []
+        if previous != new || outputEffects(donor ? asset : old, donor ? old : donorAsset, tracks, showDonor) != previewEffects {
+            invalidate()
+        }
+    }
+    var tracks: [Track] = [] {
+        didSet { if outputEffects(asset, donorAsset, oldValue, showDonor) != previewEffects { invalidate() } }
+    }
+    var outputSubfolder: String {
+        guard createSubfolder, let base else { return "" }
+        return (try? MediaName(base).subfolder(title: options.remux.title)) ?? ""
+    }
     var defaultTracks: [Track] = []
     private var manualSubtitles: [Track] = []
     var options: HybridOptions {
@@ -38,7 +56,9 @@ private extension HybridOptions {
     var operation = HybridOperation.base { didSet { rpuSource = operation.source; invalidate() } }
     var generationPrepared: GeneratePrepared?
     var proresMovies: [ProResMovie] = []
-    var chapterOverride: HybridChapterSource? { didSet { invalidate() } }
+    var chapterOverride: HybridChapterSource? {
+        didSet { if (oldValue ?? defaultChapters) != effectiveChapters { invalidate() } }
+    }
     var sampleLength: Double
     var donorSources: [URL] = []
     var baseRPUState = SourceRPUState.unknown { didSet { updateAutomaticCuts() } }
@@ -61,8 +81,7 @@ private extension HybridOptions {
     var tracksExpanded = true
     var showDonor: Bool {
         didSet {
-            if oldValue != showDonor,
-               tracks.contains(where: { $0.selected && donorSources.contains($0.source) }) || donorAsset?.attachments.contains(where: \.selected) == true { invalidate() }
+            if oldValue != showDonor, outputEffects(asset, donorAsset, tracks, oldValue) != previewEffects { invalidate() }
         }
     }
     var hasDonorTracks: Bool {
@@ -75,7 +94,8 @@ private extension HybridOptions {
         asset.attachments = asset.attachments.map { var item = $0; item.selected = false; return item }
         return asset
     }
-    var outputTracks: [Track] {
+    var outputTracks: [Track] { visibleOutputTracks(tracks, showDonor: showDonor) }
+    private func visibleOutputTracks(_ tracks: [Track], showDonor: Bool) -> [Track] {
         guard !showDonor, !donorSources.isEmpty else { return tracks }
         return tracks.map { track in
             var value = track
@@ -116,7 +136,11 @@ private extension HybridOptions {
     }
     var workingCandidates: [WorkingFileKind: WorkingFileCandidate] = [:]
     @ObservationIgnored var lastWorkingKey: String?
-    func invalidate() { prepared = nil; generationPrepared = nil; l5PreparationError = nil; donorMetadataShiftRequired = false; workingCandidates = [:]; lastWorkingKey = nil; lastAutomaticKey = nil }
+    func invalidate() {
+        prepared = nil; generationPrepared = nil; l5PreparationError = nil; donorMetadataShiftRequired = false
+        workingCandidates = [:]; workingFolder = nil; previewInputs = nil
+        lastWorkingKey = nil; lastAutomaticKey = nil
+    }
     var levelsText = HybridOptions.standardLevels.map(String.init).joined(separator: ", ") { didSet { prepared = nil } }
     var directories: WorkspaceDirectories
     var outputPath: String { get { directories.outputPath } set { directories.outputPath = newValue; invalidate() } }
@@ -173,14 +197,27 @@ private extension HybridOptions {
         return try HybridPlan(base: base, donor: donor, asset: asset, tracks: outputTracks, options: options, donorAsset: outputDonorAsset)
     } }
     // Keep the layout stable while filenames or other draft fields are invalid.
-    var resolvedOutput: HybridOutput {
-        guard let base else { return .rpu }
+    var resolvedOutput: HybridOutput { previewEffects.output }
+    var donorMuxTimingNeeded: Bool { previewEffects.timedDonor }
+    private var previewEffects: (output: HybridOutput, timedDonor: Bool) {
+        outputEffects(asset, donorAsset, tracks, showDonor)
+    }
+    private func outputEffects(_ asset: MediaAsset?, _ donorAsset: MediaAsset?, _ tracks: [Track], _ showDonor: Bool) -> (HybridOutput, Bool) {
+        guard let base else { return (.rpu, false) }
+        let selected = visibleOutputTracks(tracks, showDonor: showDonor)
+        let output: HybridOutput
         if operation.generates {
             var value = generationOptions
             value.output = options.output; value.transferLevels = operation == .generateTransfer
-            return GeneratePlan.resolvedOutput(source: base, asset: asset, tracks: outputTracks, options: value, donorAsset: outputDonorAsset)
+            output = GeneratePlan.resolvedOutput(source: base, asset: asset, tracks: selected, options: value, donorAsset: showDonor ? donorAsset : nil)
+        } else {
+            var value = options
+            value.wholeRPU = operation == .donor
+            output = HybridPlan.resolvedOutput(base: base, asset: asset, tracks: selected, options: value, donorAsset: showDonor ? donorAsset : nil)
         }
-        return HybridPlan.resolvedOutput(base: base, asset: asset, tracks: outputTracks, options: resolvedOptions(), donorAsset: outputDonorAsset)
+        guard donor != nil, [.mkv, .mp4].contains(output) else { return (output, false) }
+        let chapters = effectiveChapters == .donor && chapterSourceAvailable(.donor)
+        return (output, chapters || selected.contains { $0.selected && $0.kind != .video && donorSources.contains($0.source) })
     }
     var outputFiles: Result<[URL], Error> { Result { operation.generates ? try generatePlan.get().outputFiles() : try plan.get().outputFiles() } }
     func outputFrameCount(_ count: Int) -> String {
@@ -223,7 +260,7 @@ private extension HybridOptions {
         } catch { return error.localizedDescription }
     }
     func canRun(context: RemuxModel) -> Bool {
-        guard context.tools != nil, rpuSource != nil, !busy, !analyzing, sourceIssues.isEmpty, base != nil,
+        guard context.tools != nil, rpuSource != nil, !busy, !analyzing, !folderChanged, sourceIssues.isEmpty, base != nil,
               validationError == nil, l5Error(analysis: false) == nil, l5Error(analysis: true) == nil,
               operationAvailable(operation, context: context) else { return false }
         if operation.generates { return canResume || generationPrepared?.mastering != nil && generationIssue(context: context) == nil }
@@ -593,7 +630,7 @@ private extension HybridOptions {
         donorSources = ([self.donor].compactMap { $0 } + donorTracks.map(\.source)).reduce(into: [URL]()) { if !$0.contains($1) { $0.append($1) } }
         updateCapabilities(context)
     }
-    private func stopAnalysis() {
+    func stopAnalysis() {
         runner?.cancel(); runner = nil
         if readingMetadata { readingMetadata = false; busy = false }
         analyzing = false; generation += 1; lastAutomaticKey = nil
@@ -630,28 +667,30 @@ private extension HybridOptions {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let settings = (try? encoder.encode(options.previewOptions)).map { String(decoding: $0, as: UTF8.self) } ?? ""
         let generationSettings = (try? encoder.encode(generationOptions)).map { String(decoding: $0, as: UTF8.self) } ?? ""
-        let selections = (try? encoder.encode(outputTracks)).map { String(decoding: $0, as: UTF8.self) } ?? ""
-        // Resetting stored, hidden Donor choices also invalidates the preview.
-        let attachments = [asset, donorAsset, outputDonorAsset].map { $0?.attachments.filter(\.selected).map(\.id) }
-        return [String(describing: chapterOverride), String(describing: detectedShift), String(describing: rpuSource), operation.rawValue, generationSettings,
-                [base, donor].compactMap { $0?.path }.joined(separator: "|"), levelsText, settings, selections, String(describing: attachments),
+        let effects = previewEffects
+        return [String(describing: effectiveChapters), String(describing: detectedShift), String(describing: rpuSource), operation.rawValue, generationSettings,
+                [base, donor].compactMap { $0?.path }.joined(separator: "|"), levelsText, settings, effects.output.rawValue, String(effects.timedDonor),
                 tempPath, outputPath, String(createSubfolder), String(detectionAllowed)].joined(separator: "|")
     }
     @ObservationIgnored var lastAutomaticKey: String?
+    var workingFolder: String?
+    var folderChanged: Bool { workingFolder.map { $0 != outputSubfolder } ?? false }
+    @ObservationIgnored var previewInputs: PreviewInputs?
     func refreshKey(_ context: RemuxModel) -> String {
         automaticKey + "|\(context.rpuRevision)|\(context.tempCleanupGeneration)|\(String(describing: context.configuration.l5Settings))"
     }
-    func refresh(context: RemuxModel, queue: JobQueue) {
+    func refresh(context: RemuxModel, queue: JobQueue) async {
         applyL5DetectionSettings(context.configuration.l5Settings)
         guard rpuSource != nil, dualTrackIssue == nil, !busy, !analyzing, sourceIssues.isEmpty, detectionAllowed else { return }
         updateCapabilities(context)
         let key = refreshKey(context)
-        guard key != lastAutomaticKey else { return }
+        let sameAnalysis = key == lastAutomaticKey
+        guard !sameAnalysis || folderChanged else { return }
+        let previous = previewInputs
+        guard await refreshWorkingFiles(context: context), key == refreshKey(context), !busy, !analyzing else { return }
         lastAutomaticKey = key
-        refreshWorkingFiles(context: context) {
-            self.lastAutomaticKey = nil
-            self.refresh(context: context, queue: queue)
-        }
+        // The folder can change which original RPU or ProRes is discovered.
+        if sameAnalysis, previous != nil, previous == previewInputs, prepared != nil || generationPrepared != nil { return }
         if canResume { return }
         refreshFullShift(context: context)
         if operation.generates { prepareGenerate(context: context); return }
@@ -745,13 +784,15 @@ private extension HybridOptions {
         do {
             guard canRun(context: context), let tools = context.tools else { return }
             let service = context.rpuServiceFor(tools, temp: try directories.workingDirectory)
+            let entries: [QueuedJob]
             if operation.generates {
-                _ = try queue.enqueue([generatePlan.get().task(tools: tools, service: service, configuration: context.configuration)], tools: tools)
+                entries = try queue.enqueue([generatePlan.get().task(tools: tools, service: service, configuration: context.configuration)], tools: tools)
             } else {
-                _ = try queue.enqueue([plan.get().task(tools: tools, service: service)], tools: tools)
+                entries = try queue.enqueue([plan.get().task(tools: tools, service: service)], tools: tools)
             }
             if context.configuration.rememberOutputDirectory { directories.rememberOutput() }
-            error = nil; status = localized("Hybrid added to queue")
+            error = nil; status = ""
+            queue.confirmSubmission(entries, in: .hybrid, message: localized("Hybrid added to queue"))
         } catch { self.error = error.localizedDescription }
     }
 }

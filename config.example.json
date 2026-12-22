@@ -47,7 +47,7 @@
   "subtitle_input_fps": "23.976",             // Initial frame rate for newly added SRT and TXT files.
   "subtitle_target_fps": "23.976",            // Initial target FPS in Subtitles.
   "log_collapsed": true,
-  "ffmpeg_log_output": "compact",             // "detailed" shows raw FFmpeg diagnostics and commands; applies immediately.
+  "ffmpeg_log_output": "compact",             // "detailed" shows FFmpeg diagnostics, commands and cm_analyze frame updates.
 
   // Shared Output/Working session paths. Defaults apply at launch; queued jobs retain snapshots.
   "storage": {
@@ -224,6 +224,7 @@
     "cm40_threshold": 2
   },
 
+  "generate_xml_in_output": false,           // Publish the final Generate XML beside the output.
   "working_files": {
     // Defaults for intermediate directories; session views also allow Custom directory.
     // ProRes and RPU are kept; owned large intermediates are removed after their last use.

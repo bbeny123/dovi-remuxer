@@ -53,6 +53,7 @@ struct CheckView: View {
             HStack(spacing: 8) {
                 SourceSelectionButton(selected: selected, select: select) {
                     Text(source.lastPathComponent).font(.callout.weight(.semibold)).lineLimit(2)
+                        .truncationMode(.middle).multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }.help(source.path)
                 HybridDonorBadge(source: source, session: context.session)
@@ -99,7 +100,7 @@ struct CheckView: View {
         if let source = check.selected {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center) {
-                    Text(source.lastPathComponent).font(.headline).lineLimit(1).help(source.path)
+                    Text(source.lastPathComponent).font(.headline).lineLimit(1).truncationMode(.middle).help(source.path)
                     Spacer(minLength: 8)
                     if case .report(let report) = check.outcomes[source] {
                         Text(localized("Last checked \(report.checkedAt.formatted(date: .abbreviated, time: .standard))"))

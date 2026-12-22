@@ -195,10 +195,12 @@ struct ExportView: View {
     }
     private func previewSections(_ previews: [URL: Result<ExportPlan, Error>], settingsError: Error?) -> some View {
         let plans = context.tools != nil || showOutputs ? export.plans(from: previews) : []
+        let displayed = plans.isEmpty && showOutputs && settingsError == nil && export.currentPlanning == nil
+            ? export.lastOutputPlans : plans
         let request = context.tools.map { CommandRequest(plans: plans.compactMap { try? $0.1.get() }, tools: $0) }
         let results = commandPreview.flatMap { $0.request == request ? $0.results : nil }
         return VStack(alignment: .leading, spacing: 16) {
-            DisclosureSection(localized("Output files"), isExpanded: $showOutputs) { previewEntries(plans, commands: false, settingsError: settingsError) }
+            DisclosureSection(localized("Output files"), isExpanded: $showOutputs) { previewEntries(displayed, commands: false, settingsError: settingsError) }
             DisclosureGroup(isExpanded: $showCommands) {
                 if showCommands { previewEntries(plans, commands: true, results: results, settingsError: settingsError).padding(.trailing, 4) }
             } label: {

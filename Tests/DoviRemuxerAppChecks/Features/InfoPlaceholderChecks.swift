@@ -103,7 +103,7 @@ extension DoviRemuxerAppChecks {
         hybrid.detectionAllowed = true
         _ = try hybrid.plan.get()
         let hybridStatus = hybrid.status
-        hybrid.refresh(context: local, queue: queue)
+        await hybrid.refresh(context: local, queue: queue)
         try expect(!hybrid.analyzing && !hybrid.busy && hybrid.status == hybridStatus && local.lightRunners.isEmpty,
                    "Hybrid must not start preparation or footer activity while RPU is missing")
         info.tab = .information

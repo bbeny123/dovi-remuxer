@@ -22,6 +22,7 @@ struct RemuxL5Fields: View {
 struct RemuxSourceRPUView: View {
     @Binding var source: RemuxSource
     let rules: BatchRules
+    var detectingL5: URL?
     let detect: () -> Void
     let chooseJSON: () -> Void
     let saveExample: () -> Void
@@ -52,6 +53,20 @@ struct RemuxSourceRPUView: View {
             }
             if effective.enabled {
                 HStack(spacing: 6) {
+                    Text(localized("RPU offset"))
+                    AnalysisTextField("0", text: Binding(get: { source.rpu.offsetText }, set: {
+                        let value = $0.trimmingCharacters(in: .whitespaces)
+                        if value.isEmpty { source.rpu.offset = nil }
+                        else if let frames = Int(value) { source.rpu.offset = frames == 0 ? nil : frames }
+                    }))
+                    .frame(width: 76).disabled(rules.sampleSeconds != nil)
+                    .accessibilityLabel(localized("RPU offset in frames"))
+                    Text(localized("frames"))
+                    InfoTip(text: localized("Shifts RPU metadata before other fixes. +2 delays a cut from frame 7 to 9. -2 moves it from 7 to 5.\n\nThe frame count stays unchanged. Edge frames are repeated without duplicating scene cuts. Frame 0 starts a scene. L5 JSON ranges use the video timeline.\n\nLeave blank or enter 0 to disable. Ignored for samples."))
+                    Spacer()
+                }
+                .foregroundStyle(rules.sampleSeconds == nil ? Color.primary : Color.secondary)
+                HStack(spacing: 6) {
                     ruleLabel(.l5)
                     // Native popup widths also depend on their menu items.
                     Picker(localized("L5"), selection: l5Selection) {
@@ -67,8 +82,13 @@ struct RemuxSourceRPUView: View {
                                        validating: effective.l5File != nil && jsonResult == nil,
                                        choose: chooseJSON, saveExample: saveExample)
                     } else {
-                        Button(action: detect) { Text(localized("Detect")).frame(maxWidth: .infinity) }.frame(width: 110)
-                            .disabled(!source.canDetectL5(rules: rules, preservingManual: false))
+                        Button(action: detect) {
+                            HStack {
+                                if detectingL5 == source.url { ActivityIndicator(active: true) }
+                                Text(localized("Detect"))
+                            }.frame(maxWidth: .infinity)
+                        }.frame(width: 110)
+                            .disabled(detectingL5 != nil || !source.canDetectL5(rules: rules, preservingManual: false))
                         detectionStatus
                     }
                     Button(localized("Inspect L5"), action: inspect).fixedSize()

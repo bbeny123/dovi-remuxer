@@ -153,16 +153,19 @@ public enum Language {
 }
 
 public enum TrackSelection {
+    static func compatibilityTrack(for main: Track, in audio: some Sequence<Track>) -> Track? {
+        guard main.codec == "truehd" || main.codec == "mlp" else { return nil }
+        let language = Language.canonical(main.language)
+        return audio.first { ($0.codec == "ac3" || $0.codec == "eac3") && Language.canonical($0.language) == language }
+    }
+
     public static func apply(to tracks: [Track], audioLanguages: [String], srtLanguages: [String], pgsLanguages: [String] = [],
                              audioAllLanguages: Bool = false, srtAllLanguages: Bool = false, pgsAllLanguages: Bool = false) -> [Track] {
         let audio = tracks.filter { $0.kind == .audio && !$0.isExternal }
         var audioIDs = Set<String>()
         if let first = audio.first {
             audioIDs.insert(first.id)
-            if first.codec == "truehd" || first.codec == "mlp",
-               let compat = audio.dropFirst().first(where: {
-                   $0.codec == "ac3" && Language.canonical($0.language) == Language.canonical(first.language)
-               }) { audioIDs.insert(compat.id) }
+            if let compat = compatibilityTrack(for: first, in: audio.dropFirst()) { audioIDs.insert(compat.id) }
         }
         let wantedAudio = Set(audioLanguages.map(Language.canonical))
         let wantedSubs = Set(srtLanguages.map(Language.canonical))

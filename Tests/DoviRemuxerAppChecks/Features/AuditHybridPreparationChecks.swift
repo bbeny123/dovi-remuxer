@@ -31,11 +31,11 @@ extension DoviRemuxerAppChecks {
             let rpu = try service.sync(RPUFixtures.file("profile8.bin"), baseFrames: 6, shift: 0, runner: ToolRunner(timeout: 30))
             try fm.copyItem(at: rpu, to: candidate)
         }.value
-        hybrid.refreshWorkingFiles(context: context)
+        await hybrid.refreshWorkingFiles(context: context)
         try await waitUntil { hybrid.canResume }
         try expect(hybrid.generationIssue(context: context) == nil && hybrid.operationAvailable(.generateInject, context: context),
                    "Restoring cuts and recipe options finds a ready RPU even without cm_analyze")
-        hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context, queue: queue)
         try expect(hybrid.generationPrepared == nil, "An existing downstream RPU avoids unnecessary Generate preparation")
         try fm.removeItem(at: candidate)
 
@@ -47,7 +47,7 @@ extension DoviRemuxerAppChecks {
         context.tools = availableTools
         await context.reloadSettings()
         try expect(context.settingsError == nil && context.tools === availableTools, "Reload keeps the unchanged tools")
-        hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context, queue: queue)
         try await waitUntil { hybrid.workingCandidates[.generatedRPU] == nil && !hybrid.analyzing }
         try expect(hybrid.generationPrepared != nil && hybrid.error == nil,
                    "Reload refreshes the vanished RPU and starts ordinary preparation: \(hybrid.error ?? hybrid.status)")
@@ -81,6 +81,7 @@ extension DoviRemuxerAppChecks {
             hybrid.load(base: source, donor: nil, context: context)
             try await waitUntil { !hybrid.busy }
             hybrid.setOperation(generating ? .generateInject : .base)
+            hybrid.createSubfolder = true
             hybrid.options.output = .rpu; hybrid.options.fps = "24"
             hybrid.options.fix.l5Mode = .file; hybrid.options.fix.l5File = json
             hybrid.options.fix.fixL6 = false; hybrid.options.fix.firstCut = false; hybrid.options.fix.edgeCuts = false
@@ -96,7 +97,7 @@ extension DoviRemuxerAppChecks {
                     try expect(queue.jobs.last?.status == .done, "Generate uses the Base extraction result before preparing the reused ProRes")
                 }
             }
-            hybrid.refresh(context: context, queue: queue)
+            await hybrid.refresh(context: context, queue: queue)
             do { try await waitUntil { fm.fileExists(atPath: gate.entered.path) } }
             catch { throw DoviRemuxerError("\(scenario) did not reach the preparation gate: \(hybrid.error ?? hybrid.status)") }
             if changesMovie {
@@ -117,7 +118,7 @@ extension DoviRemuxerAppChecks {
             gate.release()
             try await waitUntil { !hybrid.analyzing }
             if cancelled {
-                hybrid.refresh(context: context, queue: queue)
+                await hybrid.refresh(context: context, queue: queue)
                 try expect(!hybrid.analyzing && hybrid.prepared == nil && hybrid.generationPrepared == nil && hybrid.error == nil,
                            "Cancelled preparation does not restart after its JSON changed: \(hybrid.error ?? hybrid.status)")
                 continue
@@ -125,18 +126,34 @@ extension DoviRemuxerAppChecks {
             try expect(hybrid.prepared == nil && hybrid.generationPrepared == nil && (changesPolicy ? hybrid.error == nil : hybrid.error?.contains("changed") == true),
                        "\(scenario) refuses obsolete same-path preview dependencies: \(hybrid.error ?? hybrid.status)")
             // Mirrors HybridView's refresh when preparation becomes idle.
-            hybrid.refresh(context: context, queue: queue)
+            await hybrid.refresh(context: context, queue: queue)
             hybrid.options.remux.filename = "During preview"
+            hybrid.options.remux.title = "During: preview"
+            let subtitle = root.appendingPathComponent("Preview track.srt")
+            try "1\n00:00:00,000 --> 00:00:01,000\nTest\n".write(to: subtitle, atomically: true, encoding: .utf8)
+            try expect(hybrid.addSubtitles([subtitle], session: context.session) && hybrid.tracks.last?.source == subtitle, "Hybrid accepts the external subtitle")
             try await waitUntil { !hybrid.analyzing }
             let key = hybrid.refreshKey(context)
             hybrid.options.remux.filename = ""
             hybrid.options.remux.filename = "After preview"
-            hybrid.refresh(context: context, queue: queue)
+            hybrid.options.remux.title = "New: metadata title"
+            try expect(try hybrid.outputFiles.get().first?.deletingLastPathComponent().lastPathComponent == "New metadata title",
+                       "The cleaned subfolder follows the new title")
+            hybrid.tracks[hybrid.tracks.count - 1].title = "Renamed subtitle"
+            await hybrid.refresh(context: context, queue: queue)
             try expect(!hybrid.analyzing && hybrid.refreshKey(context) == key,
                        "Renaming the output keeps the completed preview and does not restart analysis")
             if changesMovie {
                 try expect(hybrid.generationPrepared?.prores?.stamp == (try? FileStamp(movie)) && hybrid.error == nil,
                            "Retry previews the replacement automatically discovered ProRes: \(hybrid.error ?? hybrid.status)")
+                let alternate = directory.appendingPathComponent("output/Alternate")
+                try fm.createDirectory(at: alternate, withIntermediateDirectories: true)
+                let candidate = alternate.appendingPathComponent(movie.lastPathComponent)
+                try fm.copyItem(at: fixture, to: candidate)
+                hybrid.options.remux.title = "Alternate"
+                await hybrid.refresh(context: context, queue: queue)
+                try await waitUntil { !hybrid.analyzing }
+                try expect(hybrid.proresMovies.contains { $0.url == candidate }, "Changing the folder discovers its own ProRes")
             } else if changesCuts {
                 try expect(hybrid.generationPrepared?.cuts.frames == [0, 1, 5, 6],
                            "Retry previews the replacement cuts and terminal boundary: \(hybrid.error ?? hybrid.status)")

@@ -11,7 +11,7 @@ struct RemuxPlanningInput: Equatable, Sendable {
 
         let url: URL
         let inclusion: ObjectIdentifier
-        let draft: Draft
+        var draft: Draft
         let asset: MediaAsset?
         let rpuEnabled: Bool
 
@@ -56,7 +56,7 @@ struct RemuxPlanningInput: Equatable, Sendable {
         }
     }
 
-    let sources: [Source]
+    var sources: [Source]
     let selected: Set<URL>
     let rules: BatchRules
     let jobs: [UUID: JobStatus]
@@ -122,17 +122,71 @@ extension RemuxWorkspace {
     }
 
     var planningInput: RemuxPlanningInput? {
-        guard settingsError == nil, !items.isEmpty else { return nil }
-        let rules = rules
-        return RemuxPlanningInput(sources: items.map { .init($0, rules: rules) }, selected: Set(items.filter(\.selected).map(\.url)), rules: rules,
+        guard !items.isEmpty, sampleError == nil, let working = try? directories.workingDirectory else { return nil }
+        return planningInput(rules: rules(working: working))
+    }
+
+    private func planningInput(rules: BatchRules) -> RemuxPlanningInput {
+        RemuxPlanningInput(sources: items.map { .init($0, rules: rules) }, selected: Set(items.filter(\.selected).map(\.url)), rules: rules,
                                   jobs: Dictionary(uniqueKeysWithValues: (queue?.jobs ?? []).map { ($0.id, $0.status) }), revision: planningRevision)
     }
 
-    var currentPlanning: RemuxPlanningResult? {
-        guard let planning, planning.input == planningInput else { return nil }
-        return planning.result
+    var currentPlanning: RemuxPlanningResult? { displayPlanning.currentResult }
+
+    struct DisplayPlanning {
+        let rules: BatchRules
+        let workingDirectory: URL?
+        let settingsError: Error?
+        let input: RemuxPlanningInput?
+        var result: RemuxPlanningResult?
+        var currentResult: RemuxPlanningResult?
+        var commandsReady = false
+        var unchanged: Set<URL> = []
+        var statuses: [URL: JobStatus] = [:]
+        var previews: [URL: Result<RemuxPlan, Error>] = [:]
+
+        func draft(for source: RemuxSource, at index: Int) -> RemuxPlanningInput.Source.Draft? {
+            guard let input, input.sources.indices.contains(index),
+                  input.sources[index].inclusion == ObjectIdentifier(source.inclusion) else { return nil }
+            return input.sources[index].draft
+        }
+
+        func canCopy(_ url: URL) -> Bool { commandsReady || unchanged.contains(url) }
     }
 
+    // Resolve the working directory once for the cards, rules, commands and footer.
+    // Submission independently revalidates the inputs and filesystem.
+    var displayPlanning: DisplayPlanning {
+        let working: URL
+        do { working = try directories.workingDirectory }
+        catch { return DisplayPlanning(rules: rules(working: nil), workingDirectory: nil, settingsError: error, input: nil) }
+        let rules = rules(working: working)
+        let error = sampleError
+        let input = items.isEmpty || error != nil ? nil : planningInput(rules: rules)
+        var display = DisplayPlanning(rules: rules, workingDirectory: working, settingsError: error, input: input)
+        guard let planning, let input else { return display }
+        if planning.input == input {
+            display.commandsReady = true
+            display.currentResult = planning.result
+            display.result = planning.result
+        } else {
+            // A title edit can keep Run enabled. Wait for the debounce before reading command metadata.
+            display.currentResult = retitledPreview(input)
+            let included = Set(items.filter { $0.status == .ready }.map { ObjectIdentifier($0.inclusion) })
+            let urls = Set(planning.input.sources.filter { included.contains($0.inclusion) }.map(\.url))
+            display.result = RemuxPlanningResult(plans: planning.result.plans.filter { urls.contains($0.key) },
+                                                 previews: planning.result.previews.filter { urls.contains($0.key) }, allocations: displayedAllocations(input.rules, selected: input.selected))
+            if planning.input.jobs == input.jobs, planning.input.revision == input.revision,
+               planning.input.rules == input.rules, planning.input.selected == input.selected {
+                display.unchanged = Set(zip(planning.input.sources, input.sources).compactMap { old, new in
+                    old == new ? new.url : nil
+                })
+            }
+        }
+        display.statuses = outputJobStatuses(display.result)
+        display.previews = presentedPreviews(display.result, statuses: display.statuses)
+        return display
+    }
     var previews: [URL: Result<RemuxPlan, Error>] { currentPlanning?.previews ?? [:] }
     func outputJobStatuses(_ result: RemuxPlanningResult?) -> [URL: JobStatus] {
         guard let result, let queue else { return [:] }
@@ -151,12 +205,42 @@ extension RemuxWorkspace {
         }
         return previews
     }
-    var diskAllocations: [DiskAllocation] { currentPlanning?.allocations ?? [] }
+    var diskAllocations: [DiskAllocation] { displayPlanning.result?.allocations ?? [] }
+    private func displayedAllocations(_ rules: BatchRules, selected: Set<URL>) -> [DiskAllocation] {
+        guard let planning, planning.input.selected == selected,
+              planning.input.rules.outputDirectory == rules.outputDirectory,
+              planning.input.rules.tempDirectory == rules.tempDirectory,
+              planning.input.rules.workingFiles == rules.workingFiles else { return [] }
+        return planning.result.allocations
+    }
+
+    // A title-only edit leaves paths, conflicts and disk estimates intact unless it names a folder.
+    private func retitledPreview(_ input: RemuxPlanningInput) -> RemuxPlanningResult? {
+        guard let planning, planning.input.sources.count == input.sources.count else { return nil }
+        var previous = planning.input
+        var plans = planning.result.plans, previews = planning.result.previews
+        var changed = false
+        for (index, source) in input.sources.enumerated() where previous.sources[index] != source {
+            guard case .request(let request) = source.draft,
+                  case .success(let plan) = previews[source.url],
+                  let updated = plan.updatingPreviewTitle(request.options.title) else { return nil }
+            previous.sources[index].draft = .request(updated.request)
+            plans[source.url] = updated
+            previews[source.url] = .success(updated)
+            changed = true
+        }
+        guard changed, previous == input else { return nil }
+        return RemuxPlanningResult(plans: plans, previews: previews, allocations: planning.result.allocations)
+    }
 
     func refreshPreviews() async {
         guard !Task.isCancelled, let input = planningInput else { return }
         let id = UUID()
         planningRead = id
+        if let updated = retitledPreview(input) {
+            planning = (input, updated)
+            return
+        }
         guard let result = try? await RemuxPlanningResult.read(input.sources, selected: input.selected, reservedPaths: queue?.reservedPaths ?? [],
                                                                 estimating: input.rules),
               !Task.isCancelled, planningRead == id, input == planningInput else { return }

@@ -89,15 +89,17 @@ import DoviRemuxerCore
         guard savedConfiguration != nil, tools == nil, !checkingTools, !isShuttingDown else { return }
         await reloadTools()
     }
-    var canPrepareRemux: Bool {
-        let selected = remux.items.filter(\.selected)
-        return !preparingSubmission && (!busy || readingMetadata) && tools != nil && remux.settingsError == nil
-            && !selected.isEmpty && selected.allSatisfy { $0.status != .failed }
+    private var readyForRemux: Bool {
+        !preparingSubmission && (!busy || readingMetadata) && tools != nil && remux.items.contains(where: \.selected)
     }
-    var canRun: Bool {
-        guard canPrepareRemux else { return false }
-        let previews = remux.previews
-        return remux.items.filter(\.selected).allSatisfy { item in
+    var canPrepareRemux: Bool {
+        readyForRemux && remux.settingsError == nil && !remux.items.contains { $0.selected && $0.status == .failed }
+    }
+    var canRun: Bool { canRun(using: remux.displayPlanning) }
+    func canRun(using display: RemuxWorkspace.DisplayPlanning) -> Bool {
+        guard readyForRemux, display.settingsError == nil else { return false }
+        let previews = display.currentResult?.previews ?? [:]
+        return remux.items.lazy.filter(\.selected).allSatisfy { item in
             if item.status == .pending || item.status == .reading { return true }
             guard item.asset != nil, item.status == .ready else { return false }
             if case .success = previews[item.url] { return true }
@@ -267,10 +269,10 @@ import DoviRemuxerCore
             }
         }
     }
-    func cleanTemp(queue: JobQueue, expectedRoot: URL) {
+    func cleanTemp(queue: JobQueue, expectedRoot: URL, workspace: WorkspaceDirectories? = nil) {
         guard !cleaningTemp else { return }
         let root: URL
-        do { root = try directories.workingDirectory }
+        do { root = try workspace?.workingDirectory ?? directories.workingDirectory }
         catch { tempCleanupStatus = error.localizedDescription; return }
         guard root.path == expectedRoot.path else {
             tempCleanupStatus = localized("Working directory changed. Check the active path and try again."); return

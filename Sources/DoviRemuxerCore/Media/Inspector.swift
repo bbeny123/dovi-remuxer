@@ -190,7 +190,7 @@ public final class Inspector: Sendable {
             }
             let features = item["Format_AdditionalFeatures"] as? String ?? ""
             let channels = (item["Channels"] as? Int) ?? (item["Channels"] as? String).flatMap(Int.init)
-            if let title = AudioTrackName.make(format: format + " " + features, channels: channels, layout: item["ChannelLayout"] as? String ?? "") {
+            if let title = AudioTrackName.make(format: format + " " + features, channels: channels, layout: item["ChannelLayout"] as? String ?? "", mode: item["Format_Settings_Mode"] as? String) {
                 tracks[index].title = title
                 tracks[index].automaticTitle = title
             }

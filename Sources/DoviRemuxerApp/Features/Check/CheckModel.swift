@@ -89,6 +89,12 @@ enum CheckOutcome: Sendable {
         directRequests.formIntersection(current)
         if selected == nil || !current.contains(selected!) { selected = urls.first }
     }
+    func clearSources() {
+        stop()
+        reconcile([])
+        error = nil
+        status = localized("Sources are checked automatically")
+    }
     func cancel() {
         let incomplete = sources.filter { source in
             outcomes[source] == nil && (pending[source]?.allowsRPU == true || directRequests.contains(source)

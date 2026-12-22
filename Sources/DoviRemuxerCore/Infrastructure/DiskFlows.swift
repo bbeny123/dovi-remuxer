@@ -76,7 +76,7 @@ extension RemuxPlan {
                 let directory = try options.workingFiles.directory(kind, source: source, output: output, temp: options.tempDirectory)
                 files.append(DiskAllocation(kind.title, directory: directory, bytes: size, start: start, end: end))
             }
-        } else if rebuildsMKVVideo, !joinsDV7 || (try? request.cachedWorkingFiles(includingMuxWith: nil)[.baseHEVC]) == nil {
+        } else if rebuildsMKVVideo, !joinsDV7 || (try? cachedWorkingFiles(tools: nil)[.baseHEVC]) == nil {
             let directory = try options.workingFiles.directory(.baseHEVC, source: source, output: output, temp: options.tempDirectory)
             files.append(DiskAllocation(WorkingFileKind.baseHEVC.title, directory: directory, bytes: size, start: 0, end: 4))
             if joinsDV7 { files.append(DiskAllocation(localized("HEVC layers"), directory: directory, bytes: size, start: 0, end: 2)) }

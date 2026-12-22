@@ -35,6 +35,7 @@ public struct RemuxDefaults: Codable, Equatable, Sendable {
         keepChapters = try c.decodeIfPresent(Bool.self, forKey: .keepChapters) ?? keepChapters
         keepAttachments = try c.decodeIfPresent(Bool.self, forKey: .keepAttachments) ?? keepAttachments
         rpu = try c.decodeIfPresent(RemuxRPUOptions.self, forKey: .rpu) ?? rpu
+        rpu.offset = nil
         useDetectedL5 = try c.decodeIfPresent(Bool.self, forKey: .useDetectedL5) ?? useDetectedL5
     }
     public func validate() throws {

@@ -16,7 +16,7 @@ extension DoviRemuxerAppChecks {
             context.directories.info.outputPath = output.path
             context.directories.info.workingPath = directory.appendingPathComponent("working").path
             context.configuration.findRPUAtSource = true; context.configuration.findRPUInOutput = true
-            let sources = ["A.hevc", "B.hevc"].map { directory.appendingPathComponent($0) }
+            let sources = (original ? ["A.hevc", "B.hevc", "C.hevc"] : ["A.hevc", "B.hevc"]).map { directory.appendingPathComponent($0) }
             for source in sources {
                 try fm.copyItem(at: root.appendingPathComponent("replacement2.hevc"), to: source)
                 try fm.copyItem(at: metadata, to: directory.appendingPathComponent(try TemporaryStorage.originalName(source)))
@@ -38,6 +38,28 @@ extension DoviRemuxerAppChecks {
             let initial = info.comparisonItem(sources[0])?.original
             try expect(initial?.deletingLastPathComponent().path == sources[0].deletingLastPathComponent().path && info.frameReports.count == 2,
                        "Comparison initially selects source-side Original RPU")
+            info.tab = .levels
+            if originals {
+                let third = sources[2]
+                let rpu = third.deletingLastPathComponent().appendingPathComponent(try TemporaryStorage.originalName(third))
+                do {
+                    let lock = try TaskWorkspace(input: rpu, kind: "levels", root: context.directories.info.workingDirectory,
+                                                 runner: ToolRunner(timeout: 30), log: { _ in })
+                    defer { withExtendedLifetime(lock) {} }
+                    try await refresh(info, context, queue)
+                    try expect(Set(info.levelExports.keys) == Set(sources.prefix(2)) && info.levelErrors[third] != nil && info.error == nil,
+                               "A locked third export leaves the active pair available and marks only the failed source")
+                }
+                info.perform(.levels, context: context, queue: queue)
+                try await waitUntil { !info.busy }
+                try expect(info.levelErrors.isEmpty, "Retry after unlock clears the source error")
+            } else {
+                try await refresh(info, context, queue)
+            }
+            try expect(info.levelExports.count == sources.count && info.levelExports.values.allSatisfy { $0.count == 8 },
+                       "Levels reads the processed pair and all available originals, including unselected sources")
+            info.tab = .information
+            try await refresh(info, context, queue)
             let preferred = output.appendingPathComponent(try TemporaryStorage.originalName(sources[0]))
             try fm.copyItem(at: metadata, to: preferred)
             info.perform(.frame, context: context, queue: queue)

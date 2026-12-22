@@ -106,7 +106,7 @@ extension DoviRemuxerAppChecks {
         }.value
         try expect(hybrid.asset?.tracks.first(where: { $0.kind == .video })?.dvProfile == nil,
                    "raw FEL lacks a lightweight profile before RPU preparation")
-        hybrid.refreshWorkingFiles(context: context)
+        await hybrid.refreshWorkingFiles(context: context)
         hybrid.prepare(context: context, queue: queue)
         try await waitUntil { !hybrid.analyzing && hybrid.workingCandidates[.felLayers] != nil }
         try expect(hybrid.generationPrepared?.fel == true && hybrid.workingWarning?.contains("BL + EL") == true,
@@ -126,15 +126,15 @@ extension DoviRemuxerAppChecks {
         try rpuData.write(to: generated, options: .atomic)
         // The destination changed externally without a source or settings change.
         hybrid.lastWorkingKey = nil
-        hybrid.refreshWorkingFiles(context: context)
+        await hybrid.refreshWorkingFiles(context: context)
         try await waitUntil { hybrid.workingCandidates[.generatedRPU] != nil }
         try expect(hybrid.workingWarning?.contains("BL + EL") == true,
                    "Generated RPU recovery still reviews a borrowed BL used for video output")
         try store.remember(.felLayers, recipe: recipe, files: [bl, el], owned: false)
-        hybrid.lastWorkingKey = nil; hybrid.refreshWorkingFiles(context: context)
+        hybrid.lastWorkingKey = nil; await hybrid.refreshWorkingFiles(context: context)
         try await waitUntil { hybrid.workingCandidates[.felLayers]?.verified == true }
         try Data(contentsOf: source).write(to: source, options: .atomic)
-        hybrid.refreshWorkingFiles(context: context)
+        await hybrid.refreshWorkingFiles(context: context)
         try await waitUntil { hybrid.workingCandidates[.felLayers] == nil }
         try expect(!hybrid.canResume,
                    "Replacing a source invalidates prior working-file provenance and readiness on the next scan")

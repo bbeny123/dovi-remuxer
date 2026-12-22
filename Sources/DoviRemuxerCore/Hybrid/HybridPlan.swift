@@ -102,8 +102,7 @@ public struct HybridPlan: Sendable {
     public func outputURL() throws -> URL {
         var directory = options.remux.outputDirectory
         if options.remux.createSubfolder {
-            let title = options.remux.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            directory.appendPathComponent(try MediaName.safeComponent(MediaName(base).episode ?? (title.isEmpty ? MediaName(base).title : title)))
+            directory.appendPathComponent(try MediaName(base).subfolder(title: options.remux.title), isDirectory: true)
         }
         let filename = [.mkv, .mp4].contains(resolvedOutput) ? options.remux.filename : base.lastPathComponent + ".Hybrid"
         let output = try destination ?? directory.appendingPathComponent(MediaName.safeComponent(filename) + (options.remux.sampleSeconds == nil ? "" : ".sample") + "." + (resolvedOutput == .rpu ? "bin" : resolvedOutput.rawValue.lowercased()))
@@ -112,7 +111,7 @@ public struct HybridPlan: Sendable {
     }
     public func task(tools: Tools, service: RPUService) throws -> JobTask {
         let sidecars = try originalRPUInputs(configuration: service.configuration)
-        return try JobTask(kind: "Hybrid", input: base, sources: inputFiles() + sidecars.map { URL(fileURLWithPath: $0.path) }, outputs: outputFiles(), temp: options.remux.tempDirectory,
+        return try JobTask(kind: "Hybrid", input: base, sources: inputFiles() + sidecars.map { URL(fileURLWithPath: $0.path) }, outputs: outputFiles(), temp: options.remux.tempDirectory, duration: asset?.duration,
                            commands: [localized("RPU synchronization and fixes → \(resolvedOutput.title)"), localized("Exact dovi_tool and muxing commands appear in the log after preparing metadata.")]) { runner, log in
             try HybridJob(plan: self, tools: tools, service: service, runner: runner, log: log).run()
         }

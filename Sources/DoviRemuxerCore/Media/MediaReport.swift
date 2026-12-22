@@ -31,7 +31,7 @@ public struct MediaReport: Sendable {
         let audio = tracks.compactMap { track -> String? in
             guard track["@type"] as? String == "Audio", text(track, "Compression_Mode").contains("Lossless") else { return nil }
             let format = text(track, "Format") + " " + text(track, "Format_AdditionalFeatures")
-            let name = AudioTrackName.make(format: format.trimmingCharacters(in: .whitespaces), channels: Int(text(track, "Channels")), layout: text(track, "ChannelLayout")) ?? format
+            let name = AudioTrackName.make(format: format.trimmingCharacters(in: .whitespaces), channels: Int(text(track, "Channels")), layout: text(track, "ChannelLayout"), mode: text(track, "Format_Settings_Mode")) ?? format
             return "#\(text(track, "StreamOrder")) (\(name))"
         }
         guard try FileStamp(source) == stamp else { throw DoviRemuxerError(localized("Input changed while reading MediaInfo.")) }

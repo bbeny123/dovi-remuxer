@@ -27,10 +27,11 @@ extension RemuxModel {
         }
         guard !inputs.isEmpty else { return }
         if source == nil { remux.useDetectedL5 = true }
+        remux.detectingL5 = source
         busy = true; error = nil
         let runner = ToolRunner(); self.runner = runner
         Task {
-            defer { finish() }
+            defer { remux.detectingL5 = nil; finish(runner) }
             do {
                 let completed = try await analyseRemuxL5(inputs, individual: source != nil, runner: runner)
                 if completed {
@@ -52,7 +53,7 @@ extension RemuxModel {
         let temp = try remux.directories.workingDirectory
         for (source, track) in inputs {
             try runner.checkCancellation()
-            guard remux.items.first(where: { $0.url == source })?.tracks.first(where: { $0.kind == .video && $0.selected })?.id == track.id else { continue }
+            guard let item = remux.items.first(where: { $0.url == source }), item.tracks.first(where: { $0.kind == .video && $0.selected })?.id == track.id else { continue }
             let video = track.source, before = try? FileStamp(track.source)
             status = localized("Detecting L5: \(source.lastPathComponent)")
             let result = await Task.detached { [weak self] in
@@ -70,7 +71,7 @@ extension RemuxModel {
             }.value
             try runner.checkCancellation()
             guard tools === self.tools, settings == configuration.l5Settings else { return false }
-            guard let i = remux.items.firstIndex(where: { $0.url == source }),
+            guard let i = remux.items.firstIndex(where: { $0.url == source && $0.inclusion === item.inclusion }),
                   let v = remux.items[i].tracks.firstIndex(where: { $0.kind == .video && $0.selected }),
                   remux.items[i].tracks[v].id == track.id else { continue }
             if case .failure(let failure) = result, failure is CancellationError { throw CancellationError() }

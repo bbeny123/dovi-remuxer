@@ -109,10 +109,22 @@ extension DoviRemuxerAppChecks {
             try await Task.sleep(for: .milliseconds(50))
             editorHost.layoutSubtreeIfNeeded()
             func fields(_ view: NSView) -> [NSTextField] { (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields) }
-            guard let field = fields(editorHost).first(where: { $0.placeholderString == "0" }),
+            func field(_ label: String) -> NSTextField? {
+                guard let element = controlElement(editorHost, title: label) else { return nil }
+                let frame = controlFrame(element)
+                return fields(editorHost).first { window.convertToScreen($0.convert($0.bounds, to: nil)).contains(NSPoint(x: frame.midX, y: frame.midY)) }
+            }
+            guard let offset = field("RPU offset in frames"), window.makeFirstResponder(offset),
+                  let offsetEditor = window.firstResponder as? NSTextView else { throw DoviRemuxerError("Missing RPU offset field") }
+            offsetEditor.selectAll(nil); offsetEditor.insertText("2", replacementRange: offsetEditor.selectedRange())
+            offsetEditor.insertNewline(nil)
+            try await waitUntil { inherited.effectiveRPU(rules: constantRules).offset == 2 }
+            try expect(draft.items[1].effectiveRPU(rules: constantRules).offset == nil, "Offset stays local to the edited input")
+            guard let field = field("L5 Top"),
                   window.makeFirstResponder(field), let editor = window.firstResponder as? NSTextView else {
                 throw DoviRemuxerError("Constant margins must accept native editing")
             }
+            try await waitUntil { offset.stringValue == "+2" }
             editor.selectAll(nil); editor.insertText("6", replacementRange: editor.selectedRange())
             editor.insertNewline(nil)
             try await waitUntil { inherited.effectiveRPU(rules: constantRules).area.top == 6 }
@@ -151,7 +163,9 @@ extension DoviRemuxerAppChecks {
         sourceHost.frame = NSRect(x: 0, y: 0, width: 640, height: 600); sourceHost.layoutSubtreeIfNeeded()
         try expect(sourceHost.fittingSize.height > 0, "Inherited per-source Fix RPU controls and detection status render")
         model.detectRemuxL5(source: second)
+        try expect(draft.detectingL5 == second, "Only the second source owns the individual Detect state")
         try await waitUntil { !model.busy }
+        try expect(draft.detectingL5 == nil, "Individual Detect releases the source without switching tabs")
         try expect(draft.items[1].l5Detection?.consensus != nil, "Per-source detection works independently")
         try FileManager.default.removeItem(at: second)
         model.detectRemuxL5(source: second)

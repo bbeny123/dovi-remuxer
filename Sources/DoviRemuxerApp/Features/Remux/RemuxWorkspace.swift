@@ -25,6 +25,7 @@ enum RemuxRule: CaseIterable, Hashable {
 @MainActor @Observable final class RemuxWorkspace {
     var queue: JobQueue?
     private let defaultRules: BatchRules
+    var detectingL5: URL?
     var items: [RemuxSource] = []
     var roots: [URL] = []
     var discovered = Set<URL>()
@@ -70,12 +71,13 @@ enum RemuxRule: CaseIterable, Hashable {
         keepChapters = configuration.remux.keepChapters; keepAttachments = configuration.remux.keepAttachments
         rpu = configuration.remux.rpu; useDetectedL5 = configuration.remux.useDetectedL5
     }
-    var rules: BatchRules {
+    var rules: BatchRules { rules(working: try? directories.workingDirectory) }
+    func rules(working: URL?) -> BatchRules {
         var result = defaultRules
         result.audioLanguages = audioLanguages.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map(String.init)
         result.srtLanguages = srtLanguages.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map(String.init)
         result.pgsLanguages = pgsLanguages.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map(String.init)
-        if let working = try? directories.workingDirectory { result.tempDirectory = working }
+        if let working { result.tempDirectory = working }
         result.createSubfolder = createSubfolder; result.workingFiles = workingFiles
         result.audioAllLanguages = audioAllLanguages
         result.srtAllLanguages = srtAllLanguages
@@ -95,14 +97,18 @@ enum RemuxRule: CaseIterable, Hashable {
     var settingsError: Error? {
         do {
             _ = try directories.workingDirectory
-            if let seconds = sampleSeconds, !seconds.isFinite || seconds <= 0 || seconds >= 10_000_000_000 {
-                throw DoviRemuxerError(localized("Sample duration must be a positive number of seconds."))
-            }
-            if sampleSeconds != nil, items.contains(where: { $0.selected && $0.asset?.dualTrackDV7 != nil }) {
-                throw DoviRemuxerError(DualTrackDV7.sampleMessage)
-            }
-            return nil
+            return sampleError
         } catch { return error }
+    }
+    var sampleError: Error? {
+        guard let seconds = sampleSeconds else { return nil }
+        guard seconds.isFinite, seconds > 0, seconds < 10_000_000_000 else {
+            return DoviRemuxerError(localized("Sample duration must be a positive number of seconds."))
+        }
+        if items.contains(where: { $0.selected && $0.asset?.dualTrackDV7 != nil }) {
+            return DoviRemuxerError(DualTrackDV7.sampleMessage)
+        }
+        return nil
     }
     func remove(_ url: URL) {
         session?.remove([url])
@@ -113,6 +119,7 @@ enum RemuxRule: CaseIterable, Hashable {
     }
     var excluded = Set<URL>()
     func clear() {
+        planning = nil
         session?.clear(types: Batch.inputExtensions)
         items.removeAll(); roots.removeAll(); discovered.removeAll(); excluded.removeAll()
     }

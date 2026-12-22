@@ -3,21 +3,24 @@ import DoviRemuxerCore
 
 struct RemuxView: View {
     @Bindable var model: RemuxModel
+    let display: RemuxWorkspace.DisplayPlanning
     var body: some View {
         VStack(spacing: 0) {
             RememberingHSplitView(size: model.rulesColumnSize, limits: 340...480, otherMinimum: 610, trailingPane: true) {
                 ScrollView {
-                    RemuxSourcesView(model: model, remux: model.remux).padding(16)
+                    RemuxSourcesView(model: model, remux: model.remux, display: display).padding(16)
                         .containerRelativeFrame(model.remux.items.isEmpty ? .vertical : [])
                 }.frame(minWidth: 610, idealWidth: 740)
+                .disabled(model.preparingSubmission || model.busy && !model.readingMetadata && model.remux.detectingL5 == nil)
             } detail: {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        RemuxRulesView(remux: model.remux, chooseDirectory: model.chooseDirectory, detectL5: { model.detectRemuxL5() }, cleanupGeneration: model.tempCleanupGeneration, tools: model.tools)
-                        RemuxPreview(model: model, remux: model.remux)
+                        RemuxRulesView(remux: model.remux, chooseDirectory: model.chooseDirectory, detectL5: { model.detectRemuxL5() }, cleanupGeneration: model.tempCleanupGeneration, tools: model.tools, display: display)
+                        RemuxPreview(model: model, remux: model.remux, display: display)
                     }.padding(16)
                 }.frame(minWidth: 340, idealWidth: model.rulesColumnSize.value, maxWidth: 480)
-            }.disabled(model.preparingSubmission || model.busy && !model.readingMetadata)
+                .disabled(model.preparingSubmission || model.busy && !model.readingMetadata)
+            }
         }
         .background(.background)
         .contentShape(Rectangle())
@@ -31,12 +34,10 @@ struct RemuxView: View {
 struct RemuxSourcesView: View {
     @Bindable var model: RemuxModel
     @Bindable var remux: RemuxWorkspace
+    let display: RemuxWorkspace.DisplayPlanning
     @State private var reviewSource: URL?
     var body: some View {
-        let planning = remux.currentPlanning
-        let statuses = remux.outputJobStatuses(planning)
-        let previews = remux.presentedPreviews(planning, statuses: statuses)
-        let rules = remux.rules
+        let rules = display.rules
         VStack(alignment: .leading, spacing: 12) {
             SourceListHeader(selection: remux.items.map { item in
                 Binding(get: { remux.items.first { $0.id == item.id }?.selected ?? false }, set: { value in
@@ -49,14 +50,16 @@ struct RemuxSourcesView: View {
                     if !model.busy { model.statusMessage = nil }
                 }, add: model.chooseInput,
                 useHistory: { model.dropInputs([$0]) })
+            .disabled(remux.detectingL5 != nil)
             if remux.items.isEmpty {
                 AnalysisPlaceholder(title: model.busy ? localized("Reading sources…") : localized("Add videos or folders"), symbol: "folder.badge.plus",
                                     detail: localized("Drop files here or choose Add. Expand a source to edit its tracks and output settings."),
                                     busy: model.busy, actionTitle: localized("Add…"), action: model.chooseInput)
             } else {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(remux.items) { source in
-                        RemuxSourceCard(source: binding(source), rules: rules, preview: previews[source.url], jobStatus: statuses[source.url],
+                    ForEach(Array(remux.items.enumerated()), id: \.element.id) { index, source in
+                        RemuxSourceCard(source: binding(source, index: index), rules: rules, draft: display.draft(for: source, at: index),
+                                        detectingL5: remux.detectingL5, preview: display.previews[source.url], jobStatus: display.statuses[source.url],
                                         add: { model.chooseAuxiliary(for: source.url, hevc: $0) },
                                         drop: { model.dropInputs($0, onto: source.url) },
                                         remove: {
@@ -72,6 +75,7 @@ struct RemuxSourcesView: View {
                                         auxiliaryHistory: { hevc in
                                             model.session.availableHistory(excluding: source.tracks.map(\.source), types: hevc ? ["hevc"] : ["srt"])
                                         })
+                            .disabled(remux.detectingL5 == source.url)
                     }
                 }
             }
@@ -92,9 +96,13 @@ struct RemuxSourcesView: View {
             }
         }
     }
-    private func binding(_ source: RemuxSource) -> Binding<RemuxSource> {
-        Binding(get: { remux.items.first { $0.id == source.id } ?? source }, set: { updated in
-            if let i = remux.items.firstIndex(where: { $0.id == source.id }) { remux.items[i] = updated }
+    private func binding(_ source: RemuxSource, index: Int) -> Binding<RemuxSource> {
+        func position() -> Int? {
+            if remux.items.indices.contains(index), remux.items[index].inclusion === source.inclusion { return index }
+            return remux.items.firstIndex { $0.inclusion === source.inclusion }
+        }
+        return Binding(get: { position().map { remux.items[$0] } ?? source }, set: { updated in
+            if let i = position() { remux.items[i] = updated }
         })
     }
 }

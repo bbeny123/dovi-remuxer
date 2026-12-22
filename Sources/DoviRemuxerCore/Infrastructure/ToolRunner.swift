@@ -14,8 +14,12 @@ public struct ToolCommand: Sendable {
     public let executable: URL
     public let arguments: [String]
     public let workingDirectory: URL?
+    let progressDuration: Double?
+    let progressFrames: Int?
     public var allowedExitCodes: Set<Int32> = [0]
-    public init(_ executable: URL, _ arguments: [String], workingDirectory: URL? = nil, allowedExitCodes: Set<Int32> = [0]) {
+    public init(_ executable: URL, _ arguments: [String], workingDirectory: URL? = nil, allowedExitCodes: Set<Int32> = [0], progressFrames: Int? = nil, progressDuration: Double? = nil) {
+        self.progressDuration = progressDuration
+        self.progressFrames = progressFrames
         self.executable = executable; self.arguments = arguments
         self.workingDirectory = workingDirectory; self.allowedExitCodes = allowedExitCodes
     }
@@ -46,7 +50,16 @@ public final class ToolRunner: @unchecked Sendable {
     private var timeoutGeneration = 0
     private var stopWork: [DispatchWorkItem] = []
     private var waitingTasks: [UUID: @Sendable () -> Void] = [:]
-    public init(timeout: TimeInterval? = nil) {
+    private let progress: PipelineProgress.Sink?
+    private let duration: Double?
+    private let toolRoles: [URL: String]
+    public convenience init(timeout: TimeInterval? = nil) {
+        self.init(timeout: timeout, duration: nil, progress: nil)
+    }
+    package init(timeout: TimeInterval? = nil, duration: Double?, toolPaths: [String: URL] = [:], progress: PipelineProgress.Sink?) {
+        toolRoles = Dictionary(toolPaths.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
+        self.progress = progress
+        self.duration = duration
         if let timeout { scheduleTimeout(timeout) }
     }
     /// Renew the budget for the next operation without clearing Stop or a previous timeout.
@@ -110,15 +123,31 @@ public final class ToolRunner: @unchecked Sendable {
         return (processes, waiters)
     }
 
-    /// Cancel this consumer's wait without taking ownership of the shared producer.
-    package func waitFor<Value: Sendable>(_ task: Task<Value, Error>) async throws -> Value {
+    private func registerCancellation(_ cancel: @escaping @Sendable () -> Void) -> UUID {
         let id = UUID()
         let registered = lock.withLock {
             guard !cancelled else { return false }
-            waitingTasks[id] = { task.cancel() }
+            waitingTasks[id] = cancel
             return true
         }
-        if !registered { task.cancel() }
+        if !registered { cancel() }
+        return id
+    }
+
+    /// Stop cancels the active item, but its own deadline does not cancel the batch.
+    package func withChildRunner<T>(timeout: TimeInterval, _ body: (ToolRunner) throws -> T) throws -> T {
+        let child = ToolRunner(timeout: timeout)
+        let id = registerCancellation { child.cancel() }
+        defer { _ = lock.withLock { waitingTasks.removeValue(forKey: id) } }
+        try checkCancellation()
+        let result = try body(child)
+        try checkCancellation()
+        return result
+    }
+
+    /// Cancel this consumer's wait without taking ownership of the shared producer.
+    package func waitFor<Value: Sendable>(_ task: Task<Value, Error>) async throws -> Value {
+        let id = registerCancellation { task.cancel() }
         defer { _ = lock.withLock { waitingTasks.removeValue(forKey: id) } }
         let result = await withTaskCancellationHandler {
             await task.result
@@ -145,6 +174,9 @@ public final class ToolRunner: @unchecked Sendable {
         let helper = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
             .deletingLastPathComponent().appendingPathComponent("dovi_remuxer_process")
         guard FileManager.default.isExecutableFile(atPath: helper.path) else { throw DoviRemuxerError(localized("dovi_remuxer_process helper is missing. Build the application with Tools/build.sh.")) }
+        let tracker = progress.map { PipelineProgress(commands: commands, stage: stage, duration: duration, toolRoles: toolRoles, send: $0) }
+        let started = ProcessInfo.processInfo.systemUptime
+        defer { tracker?.finish() }
         let children = commands.map { _ in Process() }
         let links = (0..<max(0, children.count - 1)).map { _ in Pipe() }
         let output = Pipe()
@@ -169,7 +201,13 @@ public final class ToolRunner: @unchecked Sendable {
             }
             if stopping { for process in children { Self.signalGroup(process, SIGKILL) } }
         }
-        func read(_ handle: FileHandle, tool: String, collect: Bool) {
+        func read(_ handle: FileHandle, executable: URL, collect: Bool) {
+            let tool = executable.lastPathComponent
+            let role = toolRoles[executable] ?? tool
+            let record: @Sendable (String) -> Void = { line in
+                let counter = tracker?.consume(tool: role, message: line, pid: children[0].processIdentifier) ?? false
+                log(LogEvent(job: job, stage: stage, source: source, level: .tool, message: line, tool: tool, toolRole: role, detailedOnly: counter))
+            }
             readers.enter()
             DispatchQueue.global().async {
                 defer { readers.leave() }
@@ -187,18 +225,18 @@ public final class ToolRunner: @unchecked Sendable {
                     while let newline = pending.firstIndex(where: { $0 == 10 || $0 == 13 }) {
                         let line = String(decoding: pending[..<newline], as: UTF8.self)
                         pending.removeSubrange(...newline)
-                        if !line.isEmpty { log(LogEvent(job: job, stage: stage, source: source, level: .tool, message: line, tool: tool)) }
+                        if !line.isEmpty { record(line) }
                     }
                     if pending.count > 65536 {
-                        log(LogEvent(job: job, stage: stage, source: source, level: .tool, message: String(decoding: pending, as: UTF8.self), tool: tool))
+                        record(String(decoding: pending, as: UTF8.self))
                         pending.removeAll(keepingCapacity: true)
                     }
                 }
-                if !pending.isEmpty { log(LogEvent(job: job, stage: stage, source: source, level: .tool, message: String(decoding: pending, as: UTF8.self), tool: tool)) }
+                if !pending.isEmpty { record(String(decoding: pending, as: UTF8.self)) }
             }
         }
-        read(output.fileHandleForReading, tool: commands.last!.executable.lastPathComponent, collect: capture)
-        for (i, pipe) in errors.enumerated() { read(pipe.fileHandleForReading, tool: commands[i].executable.lastPathComponent, collect: false) }
+        read(output.fileHandleForReading, executable: commands.last!.executable, collect: capture)
+        for (i, pipe) in errors.enumerated() { read(pipe.fileHandleForReading, executable: commands[i].executable, collect: false) }
         func closeParentPipeHandles() {
             output.fileHandleForWriting.closeFile()
             for pipe in errors { pipe.fileHandleForWriting.closeFile() }
@@ -212,7 +250,8 @@ public final class ToolRunner: @unchecked Sendable {
             log(LogEvent(job: job, stage: stage, source: source, level: .command,
                          message: "$ " + commands.map(\.shellDescription).joined(separator: " | "),
                          tool: commands.map { $0.executable.lastPathComponent }.joined(separator: " | "),
-                         displayMessage: "$ " + commands.map(\.shortShellDescription).joined(separator: " | ")))
+                         displayMessage: "$ " + commands.map(\.shortShellDescription).joined(separator: " | "),
+                         toolRole: commands.map { toolRoles[$0.executable] ?? $0.executable.lastPathComponent }.joined(separator: " | ")))
             for p in children.reversed() { try checkCancellation(); try p.run(); try checkCancellation() }
         } catch {
             for p in children { Self.signalGroup(p, SIGKILL) }
@@ -233,7 +272,12 @@ public final class ToolRunner: @unchecked Sendable {
                 log(LogEvent(job: job, stage: stage, source: source, level: .warning, message: localized("Tool completed the stage with warnings.")))
             }
         }
-        return try captureBuffer.result()
+        let data = try captureBuffer.result()
+        let elapsed = Int(ProcessInfo.processInfo.systemUptime - started)
+        if tracker != nil, elapsed >= 5 {
+            log(LogEvent(job: job, stage: stage, source: source, level: .stage, message: localized("Completed in \(elapsed) s")))
+        }
+        return data
     }
 }
 

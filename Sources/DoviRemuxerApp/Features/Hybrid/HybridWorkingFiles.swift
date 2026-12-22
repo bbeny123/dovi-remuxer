@@ -27,7 +27,8 @@ extension HybridModel {
         return kinds
     }
     var canResume: Bool {
-        resolvedOutput != .rpu && (workingCandidates[.muxMKV] != nil || workingCandidates[.hybridHEVC] != nil)
+        guard !folderChanged else { return false }
+        return resolvedOutput != .rpu && (workingCandidates[.muxMKV] != nil || workingCandidates[.hybridHEVC] != nil)
             || workingCandidates[.finalRPU] != nil
             || operation.generates && workingCandidates[.generatedRPU] != nil
     }
@@ -78,10 +79,15 @@ extension HybridModel {
     private func workingKey(_ context: RemuxModel, recipe: String) -> String {
         let kinds = workingKinds
         let exportedLayers = kinds.contains(.felLayers) ? context.exportedFELLayersRevision : 0
-        return automaticKey + "|\(recipe)|\(context.rpuRevision)|\(context.tempCleanupGeneration)|\(exportedLayers)|\(kinds)"
+        return automaticKey + "|\(outputSubfolder)|\(recipe)|\(context.rpuRevision)|\(context.tempCleanupGeneration)|\(exportedLayers)|\(kinds)"
     }
-    func refreshWorkingFiles(context: RemuxModel, onMissingResume: (() -> Void)? = nil) {
-        guard let base, rpuSource != nil else { return }
+    struct PreviewInputs: Equatable {
+        let recipe: String
+        let movies: [URL]
+    }
+    @discardableResult
+    func refreshWorkingFiles(context: RemuxModel) async -> Bool {
+        guard let base, rpuSource != nil, !Task.isCancelled else { return false }
         do {
             let store: WorkingFileStore, recipe: String, layerRecipe: String
             let generation: GeneratePlan?
@@ -97,35 +103,41 @@ extension HybridModel {
                 generation = nil
             }
             let key = workingKey(context, recipe: recipe)
-            guard key != lastWorkingKey else { return }; lastWorkingKey = key
+            guard key != lastWorkingKey else { return true }
             // Include the main output's role for resumption even without a separate directory row.
             let kinds = Array(Set(workingKinds + [.finalRPU, .hybridHEVC, .muxMKV])).filter { $0 != .prores }
-            Task {
-                let result = await Task.detached { Result {
-                    var found: [WorkingFileKind: WorkingFileCandidate] = [:]
-                    for kind in kinds {
-                        if let candidate = try store.candidates(kind, recipe: kind == .felLayers ? layerRecipe : recipe, loadL5: false).first {
-                            found[kind] = candidate
-                        } else if kind == .felLayers {
-                            found[kind] = generation?.exportedFELLayers()
-                        } else if generation != nil, kind == .baseHEVC,
-                                  let candidate = try store.candidates(kind, recipe: layerRecipe, loadL5: false).first {
-                            found[kind] = candidate
-                        }
+            let result = await Task.detached { Result {
+                var found: [WorkingFileKind: WorkingFileCandidate] = [:]
+                for kind in kinds {
+                    if let candidate = try store.candidates(kind, recipe: kind == .felLayers ? layerRecipe : recipe, loadL5: false).first {
+                        found[kind] = candidate
+                    } else if kind == .felLayers {
+                        found[kind] = generation?.exportedFELLayers()
+                    } else if generation != nil, kind == .baseHEVC,
+                              let candidate = try store.candidates(kind, recipe: layerRecipe, loadL5: false).first {
+                        found[kind] = candidate
                     }
-                    return found
-                } }.value
-                let currentRecipe = try? (operation.generates
-                    ? generatePlan.get().workingRecipe(configuration: context.configuration)
-                    : plan.get().workingRecipe(configuration: context.configuration))
-                guard let currentRecipe, key == lastWorkingKey, key == workingKey(context, recipe: currentRecipe) else { return }
-                if case .success(let found) = result {
-                    let couldResume = canResume
-                    workingCandidates = found
-                    if canResume { error = nil; status = localized("Ready to resume from a working file") }
-                    else if couldResume { onMissingResume?() }
                 }
-            }
-        } catch { workingCandidates = [:]; lastWorkingKey = nil }
+                let movies = base.pathExtension.lowercased() == "mov" ? [] : generation?.proResFiles(in: store.output) ?? []
+                return (found, movies)
+            } }.value
+            guard !Task.isCancelled, key == workingKey(context, recipe: recipe) else { return false }
+            let (found, movies) = try result.get()
+            let currentRecipe = try operation.generates
+                ? generatePlan.get().workingRecipe(configuration: context.configuration)
+                : plan.get().workingRecipe(configuration: context.configuration)
+            guard currentRecipe == recipe else { return false }
+            lastWorkingKey = key
+            workingFolder = outputSubfolder
+            workingCandidates = found
+            previewInputs = PreviewInputs(recipe: recipe, movies: movies)
+            if canResume { error = nil }
+        } catch {
+            workingCandidates = [:]
+            workingFolder = nil
+            lastWorkingKey = nil
+            previewInputs = nil
+        }
+        return true
     }
 }
