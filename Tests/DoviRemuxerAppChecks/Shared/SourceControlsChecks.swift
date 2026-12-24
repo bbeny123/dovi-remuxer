@@ -92,6 +92,19 @@ extension DoviRemuxerAppChecks {
         }
         let centers = controls.map { controlFrame($0).midY }
         try expect(centers.max()! - centers.min()! <= 2, "The source header stays on one vertically centered line")
+        let clearSize = NSHostingView(rootView: SourceClearButton(disabled: false) {}.controlSize(.small)).fittingSize
+        var images: [Data] = []
+        for history in [[], session.history] {
+            let host = NSHostingView(rootView: SourceAddButton(sources: history, browse: {}, choose: { _ in }).controlSize(.small))
+            try expect(host.fittingSize == clearSize, "Add matches Clear with and without source history: \(host.fittingSize), \(clearSize)")
+            window.contentView = host; window.setContentSize(clearSize)
+            try await Task.sleep(for: .milliseconds(100))
+            guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw DoviRemuxerError("Cannot render Add") }
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            images.append(bitmap.tiffRepresentation!)
+        }
+        try expect(images[0] == images[1], "Add looks the same with and without source history")
+        try await show(InfoSourcesView(info: info, context: context, availability: missing, extractAll: {}, extract: { _ in }), width: 315)
         try await pressControl("Clear sources", in: window, role: .button)
         try await waitUntil { info.comparisonSources.isEmpty }
         try expect(session.history.count == sources.count, "Clear removes the current list while keeping source history")

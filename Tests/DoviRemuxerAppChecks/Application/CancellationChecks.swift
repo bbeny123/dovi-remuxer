@@ -303,7 +303,7 @@ extension DoviRemuxerAppChecks {
         let inputs = (0..<3).map { root.appendingPathComponent("cancel-compare-\($0).bin") }
         for input in inputs { try fm.copyItem(at: fixture, to: input) }
         model.setInputs(inputs, session: local.session)
-        model.comparisonTrim = 0; model.frameIndex = 0
+        model.tab = .information; model.comparisonTrim = 0; model.frameIndex = 0
         for input in inputs.dropFirst() { model.setComparisonShift("0", source: input) }
         let gate = root.appendingPathComponent("processing-cancellation.hold")
         try Data().write(to: gate)

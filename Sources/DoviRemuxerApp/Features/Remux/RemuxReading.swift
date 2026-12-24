@@ -101,6 +101,7 @@ extension RemuxModel {
                 } else {
                     let additions = source.tracks.filter { $0.source != source.url && ($0.kind == .video || source.manualSubtitles.contains($0.source)) }
                     updated.tracks = asset.tracks + subtitles
+                    if configuration.clearVideoTitle { updated.tracks.clearVideoTitles() }
                     for track in additions where !updated.tracks.contains(where: { $0.id == track.id }) { updated.tracks.append(track) }
                     if let video = additions.first(where: { $0.kind == .video && $0.selected }) ?? asset.tracks.first(where: { $0.kind == .video }) {
                         updated.selectVideo(video.id)

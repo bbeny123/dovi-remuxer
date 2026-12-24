@@ -38,7 +38,10 @@ extension DoviRemuxerAppChecks {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 280), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host
         window.acceptsMouseMovedEvents = true
-        window.center()
+        // Out of the user's way, but fully visible for the real pointer.
+        if let screen = NSScreen.screens.first?.visibleFrame {
+            window.setFrameOrigin(NSPoint(x: screen.maxX - window.frame.width, y: screen.minY))
+        }
         let previousPointer = CGEvent(source: nil)?.location
         defer {
             window.close()

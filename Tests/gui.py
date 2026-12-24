@@ -1,11 +1,14 @@
 from pathlib import Path
 import argparse
+import hashlib
 import json
 import os
 import shutil
 import shlex
 import subprocess
 import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 def run(command, timeout=120, **kwargs):
     return subprocess.run([str(x) for x in command], check=True, timeout=timeout, **kwargs)
@@ -16,7 +19,7 @@ parser.add_argument("--temp-root", type=Path, required=True)
 parser.add_argument("--sample", type=Path, help="Optional real DV movie for Info/RPU GUI checks (read only).")
 parser.add_argument("--build-root", type=Path, default=Path(os.environ.get("DOVI_REMUXER_BUILD_ROOT") or repo / ".build"))
 suite = parser.add_mutually_exclusive_group()
-suite.add_argument("--all", action="store_true", help="Run the main journey and its companion regression suites (requires --sample).")
+suite.add_argument("--all", action="store_true", help="Run the main journey and its companion regression suites, three at a time. Without --sample, list the skipped checks at the end.")
 suite.add_argument("--background-only", action="store_true", help="Run background-operation regressions without mouse/focus checks (requires --sample).")
 suite.add_argument("--models-only", action="store_true", help="Check models and programmatic views without mouse or focus checks.")
 suite.add_argument("--log-layout-only", action="store_true", help="Check native log sizing across navigation without foreground interaction.")
@@ -44,8 +47,8 @@ suite.add_argument("--l5-model-only", action="store_true", help="Run L5 workspac
 suite.add_argument("--remux-rpu-only", action="store_true", help="Check Remux RPU rules and real L5 detection on a generated DV8 fixture.")
 suite.add_argument("--shared-analysis-only", action="store_true", help="Check shared source metadata and report prefetch.")
 args = parser.parse_args()
-if (args.all or args.background_only) and not args.sample:
-    parser.error("--all and --background-only require --sample")
+if args.background_only and not args.sample:
+    parser.error("--background-only requires --sample")
 build_root = args.build_root.resolve()
 build = (build_root / "build/debug").resolve()
 objects_file = build / "dovi_remuxer.product/Objects.LinkFileList"
@@ -53,7 +56,15 @@ if not objects_file.exists():
     parser.error("Run bash Tools/build.sh first (debug configuration).")
 objects = [path for path in shlex.split(objects_file.read_text()) if Path(path).name != "App.swift.o"]
 binary = build / "DoviRemuxerAppChecks"
-run(["swiftc", "-target", "arm64-apple-macos15.0", "-parse-as-library", "-module-cache-path", build_root / "modules", "-I", build / "Modules", *sorted((repo / "Tests/DoviRemuxerAppChecks").rglob("*.swift")), repo / "Tests/DoviRemuxerCoreChecks/RPUFixtures.swift", *objects, "-o", binary])
+sources = [*sorted((repo / "Tests/DoviRemuxerAppChecks").rglob("*.swift")), repo / "Tests/DoviRemuxerCoreChecks/RPUFixtures.swift"]
+# Compiling takes longer than most suites, so reuse the binary while its inputs are unchanged.
+fingerprint = hashlib.sha256("\n".join(f"{path}|{Path(path).stat().st_mtime_ns}|{Path(path).stat().st_size}"
+                                       for path in [Path(__file__).resolve(), *sources, *objects]).encode()).hexdigest()
+stamp = build / "DoviRemuxerAppChecks.inputs"
+if not binary.exists() or not stamp.exists() or stamp.read_text() != fingerprint:
+    stamp.unlink(missing_ok=True)
+    run(["swiftc", "-target", "arm64-apple-macos15.0", "-parse-as-library", "-module-cache-path", build_root / "modules", "-I", build / "Modules", *sources, *objects, "-o", binary])
+    stamp.write_text(fingerprint)
 
 def prepare_media_fixtures(root):
     run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x128:rate=24", "-frames:v", "6", "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", root / "generate.mov"])
@@ -128,7 +139,7 @@ if len(sys.argv) == 2 and (root / "report.hold").exists():
     report_gate.chmod(0o755)
 
 
-def run_suite(mode):
+def run_suite(mode, capture=False):
     with tempfile.TemporaryDirectory(prefix="smart-drop-check-", dir=args.temp_root) as temp:
         root = Path(temp)
         if mode not in {"--log-layout-only", "--log-follow-only", "--hover-help-only", "--subtitle-viewport-only", "--remux-rpu-only"}:
@@ -143,22 +154,41 @@ def run_suite(mode):
         env = dict(os.environ, DOVI_REMUXER_CONFIG=str(config), LC_ALL="C", LANG="C")
         timeout = 300 if mode in {None, "--models-only"} else 120
         sample = [args.sample.resolve()] if args.sample else []
-        run([binary, root, *sample, *([mode] if mode else [])], env=env, timeout=timeout)
+        return run([binary, root, *sample, *([mode] if mode else [])], env=env, timeout=timeout,
+            **({"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True} if capture else {}))
 
 
 mode = next(("--" + name.replace("_", "-") for name, enabled in vars(args).items() if name.endswith("_only") and enabled), None)
 if args.all:
-    failures = []
-    # Other focused modes rerun checks from the main journey or these companions.
-    for mode in [None, "--background-only", "--hybrid-tracks-only", "--log-layout-only", "--log-follow-only", "--export-review-only",
-                 "--queue-only", "--comparison-only", "--folders-only", "--settings-only", "--check-only", "--remux-rpu-only"]:
+    skipped = []
+
+    def attempt(mode):
         group = mode or "main"
-        print(f"Running GUI suite {group}", flush=True)
+        start = time.monotonic()
         try:
-            run_suite(mode)
+            output = run_suite(mode, capture=True).stdout
+            skipped.extend(line.removeprefix("SKIP: ") for line in output.splitlines() if line.startswith("SKIP: "))
+            print(f"Passed GUI suite {group} ({time.monotonic() - start:.0f} s)", flush=True)
+            return None
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-            print(f"Failed GUI suite {group}: {error}", flush=True)
-            failures.append(group)
+            output = error.stdout or ""
+            print(f"{output if isinstance(output, str) else output.decode(errors='replace')}Failed GUI suite {group}: {error}", flush=True)
+            return group
+
+    # Other focused modes rerun checks from the main journey or these companions. Longest first.
+    suites = [None, "--models-only", "--background-only", "--subtitles-only", "--hybrid-l5-only", "--settings-only", "--check-only",
+              "--detection-only", "--info-placeholder-only", "--queue-only", "--commands-only", "--hybrid-tracks-only", "--folders-only",
+              "--comparison-only", "--remux-rpu-only", "--export-review-only", "--log-follow-only", "--log-layout-only"]
+    if not args.sample:
+        suites.remove("--background-only")
+        skipped.append("--background-only requires --sample")
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(attempt, suites))
+    # The only suite that needs the real pointer and focus.
+    results.append(attempt("--hover-help-only"))
+    if skipped:
+        print("Skipped:\n" + "\n".join("  " + reason for reason in dict.fromkeys(skipped)), flush=True)
+    failures = [group for group in results if group]
     if failures:
         raise SystemExit("Failed GUI suites: " + ", ".join(failures))
 else:

@@ -12,8 +12,6 @@ extension DoviRemuxerAppChecks {
         let hybrid = HybridModel(configuration: configuration), info = InfoModel(), queue = JobQueue()
         let navigation = CheckNavigation()
         let source = root.appendingPathComponent("l5-bars.mkv")
-        hybrid.setBase(source, context: context)
-        hybrid.setOperation(.generateInject)
         info.tab = .cuts
         navigation.section = .hybrid
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 1000),
@@ -24,6 +22,11 @@ extension DoviRemuxerAppChecks {
             section: Binding(get: { navigation.section }, set: { navigation.section = $0 }), info: info, hybrid: hybrid)
             .preferredColorScheme(.dark))
         window.makeKeyAndOrderFront(nil)
+        try await waitUntil { l5Picker(window.contentView!)?.title == "Detection" }
+        try expect(["L5 not detected", "Extract RPU to preview L6 values."].allSatisfy { controlElement(window.contentView!, title: $0) == nil },
+                   "Hybrid without sources shows no L5 warning or L6 extraction hint")
+        hybrid.setBase(source, context: context)
+        hybrid.setOperation(.generateInject)
         func l5Picker(_ view: NSView) -> NSPopUpButton? {
             if let picker = view as? NSPopUpButton, picker.accessibilityLabel() == "L5 source" { return picker }
             return view.subviews.lazy.compactMap(l5Picker).first
@@ -60,6 +63,7 @@ extension DoviRemuxerAppChecks {
         }
         try await waitUntil { !hybrid.busy && !hybrid.analyzing && !context.analysis.busy }
         try await waitUntil { l5Picker(window.contentView!)?.title == "Detection" }
+        try await waitUntil { controlElement(window.contentView!, title: "L5 not detected") != nil }
         // Native menus may still show the previous availability while SwiftUI applies the new metadata.
         try await waitUntil {
             let l5 = l5Picker(window.contentView!), l6 = l6Picker(window.contentView!), rpu = rpuSelector(window.contentView!)
@@ -86,6 +90,8 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { controlElement(manual.contentView!, title: "Add sample") != nil }
         try checkInspectionButtons(manual, samples: false)
         try await snapshot(manual, name: "hybrid-manual-l5-sheet")
+        // The initial frame's own capture must be logged before counting commands.
+        try await waitUntil { controlElement(manual.contentView!, title: "Frame: 00:00:02.000 · 128 × 96") != nil }
         let beforeSave = context.logs.filter { $0.level == .command && $0.tool == "ffmpeg" }.count
         try await pressControl("Add sample", in: manual)
         try await waitUntil { controlElement(manual.contentView!, title: "1", role: .button) != nil }
@@ -159,11 +165,8 @@ extension DoviRemuxerAppChecks {
         try await pressControl("Inspect L5", in: window)
         try await waitUntil { window.attachedSheet != nil }
         guard let backdrop = window.attachedSheet else { throw DoviRemuxerError("Missing L5 sheet for outside click") }
-        guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else {
-            throw DoviRemuxerError("Finder is required for the native application-switch check")
-        }
-        finder.activate()
-        try await waitUntil { !NSApp.isActive }
+        SimulatedFocus.setActive(false)
+        try await Task.sleep(for: .milliseconds(50))
         NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
         try await waitUntil { NSApp.isActive && backdrop.isKeyWindow }
         try expect(window.attachedSheet === backdrop, "Returning to the app preserves the open L5 inspector")

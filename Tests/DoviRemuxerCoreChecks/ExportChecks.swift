@@ -100,7 +100,7 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     let metadata = try ExportPlan(input: referenceRPU, asset: nil, options: options)
     let files = try metadata.task(tools: tools, service: service).run(runner, { _ in })
     let exportedL5 = try L5Configuration(data: Data(contentsOf: files.first { $0.lastPathComponent.hasSuffix("L5.json") }!))
-    try expect(try exportedL5.segments(frames: 12).first?.area == ActiveArea(top: 276, bottom: 276), "L5 export remains compatible with dovi_tool presets/edits")
+    try expect(try exportedL5.segments(frames: 12).first?.area == reportedActiveArea(referenceRPU, service: service, runner: runner), "L5 export remains compatible with dovi_tool presets/edits")
     let txt = files.first { $0.pathExtension == "txt" }!, edl = files.first { $0.pathExtension == "edl" }!
     let sceneStarts = try service.cuts(referenceRPU, runner: runner)
     let frameCount = try service.summary(referenceRPU, runner: runner).frames
@@ -182,7 +182,7 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     options.topsubsLanguages = ExportLanguages(["pl"])
     let pgsPlan = try ExportPlan(input: movie, asset: pgsAsset, options: options)
     let moviePGS = try pgsPlan.task(tools: tools, service: service).run(runner, { _ in })
-    try expect(moviePGS.count == 3 && moviePGS[0].lastPathComponent.contains(".pl.forced.sdh."), "movie PGS sample respects language/forced/SDH and exports one positioned PNG")
+    try expect(moviePGS.count == 3 && moviePGS[0].lastPathComponent.contains(".forced.sdh.pl."), "movie PGS sample respects language/forced/SDH and exports one positioned PNG")
     options.kinds = [.png]; options.sampleSeconds = nil; options.pictureTimes = [.seconds(1)]
     let pictures = try ExportPlan(input: movie, asset: pgsAsset, options: options).task(tools: tools, service: service).run(runner, { _ in })
     let expectedPNG = root.appendingPathComponent("sdr-reference.png")

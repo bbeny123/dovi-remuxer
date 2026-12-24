@@ -119,7 +119,7 @@ private struct LevelPages: View {
         ZStack {
             if let visible, visible.start == start {
                 SelectableDiff(rows: visible.rows, columns: columns, wraps: wraps, navigation: request, appearance: appearance,
-                               page: DiffPage(start: start, blocks: filtered ? index.filteredBlocks : index.blocks,
+                               page: DiffPage(start: start, targets: { index.targets(byLine: appearance.jumpByLine, differencesOnly: filtered) },
                                               destination: destination == request ? target : nil) { row in
                     Task { @MainActor in
                         guard request == navigation else { return }
@@ -127,38 +127,48 @@ private struct LevelPages: View {
                         target = row
                         start = row / size * size
                     }
-                }).id(start)
+                }, bottomInset: count > size ? 48 : 0).id(start)
             } else {
                 Color.clear
             }
         }
+        // Kept above a horizontal scroller, which appears with wrapping off.
+        .overlay(alignment: .bottom) { if count > size { pageToolbar(count: count, end: end).padding(.bottom, 18) } }
         .task(id: start) {
             let range = start..<end
             let rows = await Self.prepare(index, range: range, filtered: filtered)
             if !Task.isCancelled { visible = (range.lowerBound, rows) }
         }
-        if count > size {
-            Divider()
-            HStack {
-                if !filtered { changedPageButton(forward: false) }
-                Button { navigation = nil; start -= size } label: { Image(systemName: "chevron.left") }
-                    .disabled(start == 0).accessibilityLabel(localized("Previous page"))
-                Text("\(start + 1)–\(end) / \(count)").monospacedDigit()
-                Button { navigation = nil; start += size } label: { Image(systemName: "chevron.right") }
-                    .disabled(end == count).accessibilityLabel(localized("Next page"))
-                if !filtered { changedPageButton(forward: true) }
-            }.controlSize(.small).padding(5)
+    }
+
+    private func pageToolbar(count: Int, end: Int) -> some View {
+        HStack(spacing: 6) {
+            if !filtered { changedPageButton(forward: false) }
+            pageButton(localized("Previous page"), symbol: "chevron.left") { start -= size }.disabled(start == 0)
+            Text("\(start + 1)–\(end) / \(count)").monospacedDigit()
+            pageButton(localized("Next page"), symbol: "chevron.right") { start += size }.disabled(end == count)
+            if !filtered { changedPageButton(forward: true) }
         }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8).frame(height: 28)
+        // Opaque, unlike the top toolbar, because it floats over text.
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator) }
+        .fixedSize()
+    }
+
+    private func pageButton(_ label: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button { navigation = nil; action() } label: {
+            Image(systemName: symbol).frame(width: 18, height: 20).contentShape(Rectangle())
+        }.iconHover().accessibilityLabel(label).help(label)
     }
 
     private func changedPageButton(forward: Bool) -> some View {
         let page = index.changedPage(from: start, size: size, forward: forward)
         let label = forward ? localized("Next page with differences") : localized("Previous page with differences")
-        return Button {
-            if let page { navigation = nil; start = page }
-        } label: {
-            Image(systemName: forward ? "chevron.right.2" : "chevron.left.2")
-        }.disabled(page == nil).accessibilityLabel(label).help(label)
+        return pageButton(label, symbol: forward ? "chevron.right.2" : "chevron.left.2") {
+            if let page { start = page }
+        }.disabled(page == nil)
     }
 
     @concurrent private static func prepare(_ index: RPUComparisonLevel.Index, range: Range<Int>, filtered: Bool) async -> [TextDifference.Row] {

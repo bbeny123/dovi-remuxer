@@ -28,8 +28,9 @@ extension DoviRemuxerAppChecks {
             try await waitUntil { !model.busy }
             try expect(model.error == nil, "Comparison preview succeeds: \(model.error ?? model.status)")
         }
-        try expect(model.tab == .information && model.showingFrame && local.session.inputs == [movie],
-                   "RPU Compare opens in frame mode with an isolated list")
+        try expect(model.tab == .levels && model.showingFrame && local.session.inputs == [movie],
+                   "RPU Compare opens on Levels with an isolated list")
+        model.tab = .information
         try await refresh()
         try expect(model.comparison.count == 2 && model.comparison.allSatisfy { $0.frames == count - 2 }
                    && model.comparison[1].shift == 2 && queue.jobs.isEmpty,
@@ -91,7 +92,7 @@ extension DoviRemuxerAppChecks {
         model.originals = true; try await refresh()
         try expect(model.frameReports == [rawFrame], "Selecting the reference also previews one original source")
         let rawOnly = InfoModel(comparison: true)
-        rawOnly.originals = true; rawOnly.comparisonTrim = -1
+        rawOnly.tab = .information; rawOnly.originals = true; rawOnly.comparisonTrim = -1
         rawOnly.setInputs([a, b], session: local.session); rawOnly.setComparisonShift("invalid", source: b)
         rawOnly.frameIndex = 0
         rawOnly.refresh(context: local, queue: queue); try await waitUntil { !rawOnly.busy }

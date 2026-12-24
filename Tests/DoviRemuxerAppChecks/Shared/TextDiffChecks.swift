@@ -171,6 +171,20 @@ extension DoviRemuxerAppChecks {
         host.rootView = TextDiffView(texts: [large, different], preferences: preferences).frame(width: 1050, height: 650)
         try await waitUntil { find(host)?.textViews.first?.lines.count == 5700 }
         try expect(find(host)?.textViews.last?.lines.count == 5700, "The large diff eventually applies the active differences filter")
+
+        let cues = (0..<6000).map { "\($0),1" }.joined(separator: "\n")
+        host.rootView = TextDiffView(texts: [cues, cues + "\n6000,1"], preferences: TextDisplayPreferences(), level: 1).frame(width: 1050, height: 650)
+        try await waitUntil { controlElement(host, title: "Next page", role: .button) != nil && find(host)?.textViews.first?.lines.count == 2000 }
+        guard let next = controlElement(host, title: "Next page", role: .button), let text = find(host)?.textViews.last else { throw DoviRemuxerError("Missing diff pages") }
+        let button = window.convertPoint(fromScreen: NSPoint(x: controlFrame(next).midX, y: controlFrame(next).midY))
+        let visible = text.convert(text.visibleRect, to: nil)
+        for (point, covered) in [(button, true), (NSPoint(x: visible.midX, y: visible.midY), false)] {
+            NSCursor.crosshair.set()
+            guard let event = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                 context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { throw DoviRemuxerError("Cannot create a mouse event") }
+            text.mouseMoved(with: event)
+            try expect((NSCursor.current == .arrow) == covered, "Diff text forces the arrow only under the page toolbar")
+        }
         print("PASS: asynchronous large diffs render correctly and update when the selected sources change")
     }
 
@@ -405,6 +419,13 @@ extension DoviRemuxerAppChecks {
         view.scrollViews[1].contentView.scroll(to: NSPoint(x: 0, y: view.textViews[1].lines[50].rect.minY))
         try jump(forward: false, row: 8)
 
+        var byLine = DiffAppearance(); byLine.jumpByLine = true
+        view.update(rows: rows, columns: 2, wraps: true, appearance: byLine)
+        view.layoutSubtreeIfNeeded()
+        view.scrollViews[0].contentView.scroll(to: .zero)
+        for row in [8, 9, 70, 101, 102, 150, 8] { try jump(forward: true, row: row) }
+        try jump(forward: false, row: 150)
+
         window.setContentSize(NSSize(width: 950, height: 50))
         view.update(rows: rows.filter(\.different), columns: 2, wraps: false)
         view.layoutSubtreeIfNeeded()
@@ -416,20 +437,20 @@ extension DoviRemuxerAppChecks {
         try expect(view.scrollViews.allSatisfy { $0.contentView.bounds.minY == 0 }, "Equal reports have no navigation targets")
         var destination: Int?
         let blocks = [8, 70, 101, 150]
-        let first = DiffPage(start: 0, blocks: blocks, destination: nil) { destination = $0 }
+        let first = DiffPage(start: 0, targets: { blocks }, destination: nil) { destination = $0 }
         view.update(rows: Array(rows.prefix(65)), columns: 2, wraps: false)
         view.layoutSubtreeIfNeeded()
         view.scrollViews[0].contentView.scroll(to: .zero)
         view.navigate(DiffNavigationRequest(forward: true), page: first)
         view.navigate(DiffNavigationRequest(forward: true), page: first)
         try expect(destination == 70, "Next difference crosses the page boundary")
-        let second = DiffPage(start: 65, blocks: blocks, destination: destination) { destination = $0 }
+        let second = DiffPage(start: 65, targets: { blocks }, destination: destination) { destination = $0 }
         view.update(rows: Array(rows[65..<100]), columns: 2, wraps: false)
         view.navigate(DiffNavigationRequest(forward: true), page: second)
         view.layoutSubtreeIfNeeded()
         try expect(abs(view.scrollViews[0].contentView.bounds.minY - view.textViews[0].lines[5].rect.minY) < 0.1,
                    "The new page opens at the requested block")
-        let previous = DiffPage(start: 65, blocks: blocks, destination: nil) { destination = $0 }
+        let previous = DiffPage(start: 65, targets: { blocks }, destination: nil) { destination = $0 }
         view.navigate(DiffNavigationRequest(forward: false), page: previous)
         try expect(destination == 8, "Previous difference returns to the preceding page")
         print("PASS: diff block navigation, added/deleted rows, both directions, end wrapping, manual scroll and differences-only filtering")

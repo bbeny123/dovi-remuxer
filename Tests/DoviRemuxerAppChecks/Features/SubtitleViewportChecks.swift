@@ -99,7 +99,10 @@ extension DoviRemuxerAppChecks {
             .min(by: { $0.convert(.zero, to: nil).x < $1.convert(.zero, to: nil).x }) else {
             throw DoviRemuxerError("Missing target scroll view")
         }
-        targetScroll.contentView.scroll(to: .zero)
+        // A user scroll releases SwiftUI's position; moving the clip view directly would be reverted to the last jump.
+        guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 2_000, wheel2: 0, wheel3: 0),
+              let wheel = NSEvent(cgEvent: cg) else { throw DoviRemuxerError("Cannot create a native wheel event") }
+        targetScroll.scrollWheel(with: wheel)
         try await waitUntil { model.visibleTargetCues.min() == 0 && model.targetScrollCue == nil }
         try await pressControl("Next an8 in Target", in: window, role: .button)
         try await waitUntil { model.targetScrollCue == 1 }

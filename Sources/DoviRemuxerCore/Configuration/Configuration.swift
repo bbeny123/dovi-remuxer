@@ -2,9 +2,12 @@ import Foundation
 import Synchronization
 
 public struct Configuration: Codable, Equatable, Sendable {
+    package static let logHeightRange = 100.0...600.0
     package static let sampleLengthRange = 0.001...9_999_999_999.0
 
     public var copyExternalSRT = true
+    public var clearVideoTitle = false
+    public var confirmCleanup = true
     public var sampleLength = 15.0
     public var subfolders = true
     public var folderSearchLevels = 3
@@ -63,6 +66,7 @@ public struct Configuration: Codable, Equatable, Sendable {
     public var subtitleInputFPS = "23.976"
     public var subtitleTargetFPS = "23.976"
     public var logCollapsed = true
+    public var logHeight = 250.0
     public var pauseLogFollowOnScroll = true
     public var resumeLogFollowAtBottom = true
     public var ffmpegLogOutput = FFmpegLogOutput.compact
@@ -78,6 +82,7 @@ public struct Configuration: Codable, Equatable, Sendable {
         case folderSearchLevels = "folder_search_levels"
         case subfolders, searchSubfoldersIfEmpty = "search_subfolders_if_empty", remux, export, hybrid
         case copyExternalSRT = "copy_external_srt"
+        case clearVideoTitle = "clear_video_title", confirmCleanup = "confirm_cleanup"
         case sampleLength = "sample_length"
         case tempDirectories = "temp_directories"
         case cleanTempOnExit = "clean_temp_on_exit", rpuLocation = "rpu_location"
@@ -101,7 +106,7 @@ public struct Configuration: Codable, Equatable, Sendable {
         case l5Preview = "l5_preview"
         case comparisonInjectPreset = "comparison_inject_preset", comparisonInjectL4 = "comparison_inject_l4"
         case comparisonInjectDefault = "comparison_inject_default", comparisonCustomInjectLevels = "comparison_custom_inject_levels"
-        case wrapText = "wrap_text", onlyDifferences = "only_differences", logCollapsed = "log_collapsed"
+        case wrapText = "wrap_text", onlyDifferences = "only_differences", logCollapsed = "log_collapsed", logHeight = "log_height"
         case pauseLogFollowOnScroll = "pause_log_follow_on_scroll", resumeLogFollowAtBottom = "resume_log_follow_at_bottom"
         case ffmpegLogOutput = "ffmpeg_log_output"
         case diff
@@ -115,6 +120,8 @@ public struct Configuration: Codable, Equatable, Sendable {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
         copyExternalSRT = try c.decodeIfPresent(Bool.self, forKey: .copyExternalSRT) ?? copyExternalSRT
+        clearVideoTitle = try c.decodeIfPresent(Bool.self, forKey: .clearVideoTitle) ?? clearVideoTitle
+        confirmCleanup = try c.decodeIfPresent(Bool.self, forKey: .confirmCleanup) ?? confirmCleanup
         sampleLength = try c.decodeIfPresent(Double.self, forKey: .sampleLength) ?? sampleLength
         subfolders = try c.decodeIfPresent(Bool.self, forKey: .subfolders) ?? subfolders
         searchSubfoldersIfEmpty = try c.decodeIfPresent(Bool.self, forKey: .searchSubfoldersIfEmpty) ?? searchSubfoldersIfEmpty
@@ -166,6 +173,7 @@ public struct Configuration: Codable, Equatable, Sendable {
             subtitleTargetFPS = fps
         }
         logCollapsed = try c.decodeIfPresent(Bool.self, forKey: .logCollapsed) ?? logCollapsed
+        logHeight = try c.decodeIfPresent(Double.self, forKey: .logHeight) ?? logHeight
         pauseLogFollowOnScroll = try c.decodeIfPresent(Bool.self, forKey: .pauseLogFollowOnScroll) ?? pauseLogFollowOnScroll
         resumeLogFollowAtBottom = try c.decodeIfPresent(Bool.self, forKey: .resumeLogFollowAtBottom) ?? resumeLogFollowAtBottom
         ffmpegLogOutput = try c.decodeIfPresent(FFmpegLogOutput.self, forKey: .ffmpegLogOutput) ?? ffmpegLogOutput
@@ -177,6 +185,7 @@ public struct Configuration: Codable, Equatable, Sendable {
     }
     private func validate() throws {
         guard folderSearchLevels >= 1 else { throw DoviRemuxerError(localized("Folder search levels must be at least 1.")) }
+        guard Self.logHeightRange.contains(logHeight) else { throw DoviRemuxerError(localized("Invalid log height.")) }
         guard Self.sampleLengthRange.contains(sampleLength) else { throw DoviRemuxerError(localized("Invalid sample length.")) }
         guard tempDirectories.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
             throw DoviRemuxerError(localized("Remove or fill in blank working directories."))

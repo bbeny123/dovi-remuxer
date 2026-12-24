@@ -73,6 +73,7 @@ extension DoviRemuxerAppChecks {
         try await checkRemuxL5Identity(context: context, root: root)
         try await checkRemuxAuxiliaryCancellation(context: context, root: root)
         try await checkRemuxReadRecovery(context: context, root: root)
+        try await checkClearedVideoTitle(context: context, root: root)
         try await checkClippedSubtitleAnchors(context: context, root: root)
         try await checkCheckAvailabilityScope(context: context, root: root)
         try checkComparisonShiftRestoration(context: context, root: root)

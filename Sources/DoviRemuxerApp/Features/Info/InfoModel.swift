@@ -209,6 +209,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
         sampleLength = configuration.sampleLength
         localSession = SourceSession(configuration: configuration)
         isComparison = comparison
+        if comparison { tab = .levels }
         sourceColumnSize = SplitPaneSize(comparison ? 390 : 350)
         showingFrame = comparison
         check = CheckModel()

@@ -160,13 +160,12 @@ func checkP7LayerFreeHybrid(_ root: URL, bl: URL, full: URL, rpu: URL, tools: To
         let frames = try service.summary(outputRPU, runner: runner).frames
         try expect((4...6).contains(frames), "Hybrid sample includes pictures from the second segment: \(label)")
         let mixedRaw = root.appendingPathComponent("hybrid-mixed-reference-" + label + ".hevc")
-        let mixedBL = mixedRaw.appendingPathExtension("BL"), mixedEL = mixedRaw.appendingPathExtension("EL")
-        let mixedExpected = mixedRaw.appendingPathExtension("expected")
+        let mixedBL = mixedRaw.appendingPathExtension("BL.hevc"), mixedExpected = mixedRaw.appendingPathExtension("expected")
         _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", input.path, "-map", "0:v:0", "-frames:v", String(frames), "-c:v", "copy", "-f", "hevc", mixedRaw.path]), job: "Hybrid reference", stage: "Sample")
-        _ = try runner.run(ToolCommand(tools["dovi_tool"], ["demux", "-i", mixedRaw.path, "-b", mixedBL.path, "-e", mixedEL.path]), job: "Hybrid reference", stage: "Demux")
-        try expect(try FileStamp(mixedEL).size > 0, "The independently demuxed prefix contains EL: \(label)")
+        // dovi_tool demux rejects a file that starts without EL.
+        _ = try runner.run(ToolCommand(tools["dovi_tool"], ["remove", "-i", mixedRaw.path, "-o", mixedBL.path]), job: "Hybrid reference", stage: "Remove EL")
         let mixedMetadata = try service.sync(p8, baseFrames: frames, shift: 0, runner: runner)
         try service.inject(mixedMetadata, into: mixedBL, output: mixedExpected, source: input, runner: runner)
-        try expect(try FileChecksum.sha256(mixedOutput) == FileChecksum.sha256(mixedExpected), "Hybrid removes late EL and preserves exact independent demux/inject bytes: \(label)")
+        try expect(try FileChecksum.sha256(mixedOutput) == FileChecksum.sha256(mixedExpected), "Hybrid removes late EL and preserves exact independent remove/inject bytes: \(label)")
     }
 }

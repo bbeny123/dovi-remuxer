@@ -13,7 +13,7 @@ extension DoviRemuxerAppChecks {
         let named = root.appendingPathComponent(" Output folder ").path
         for path in ["", " \t\n", named] {
             context.remux.outputPath = path
-            let expected = path == named ? URL(fileURLWithPath: named) : nil
+            let expected = path == named ? URL(fileURLWithPath: named, isDirectory: true) : nil
             let beside = expected ?? source.deletingLastPathComponent()
             let exportOptions = try export.resolvedOptions()
             try expect(directories.info.outputDirectory == expected && context.remux.rules.outputDirectory == expected

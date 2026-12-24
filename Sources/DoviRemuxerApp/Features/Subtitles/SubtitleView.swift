@@ -83,7 +83,7 @@ struct SubtitleView: View {
             Button(localized("Export SRT…"), systemImage: "square.and.arrow.up") {
                 if let target = model.target { model.export(target) }
             }
-            .disabled(model.target?.document == nil || model.target?.loading == true || model.busy)
+            .disabled(model.target?.document == nil || model.target?.loading == true)
             .fixedSize()
         }
     }
@@ -134,13 +134,7 @@ struct SubtitleView: View {
 
     private var previewControls: some View {
         HStack(spacing: 8) {
-            if model.reference == nil {
-                if model.target != nil {
-                    Toggle(localized("Show edits"), isOn: Binding(get: { model.showsEdits }, set: { model.setShowEdits($0) }))
-                        .toggleStyle(.checkbox).disabled(!model.canShowEdits)
-                        .help(localized("Compare the edited text with the original subtitle."))
-                }
-            } else {
+            if model.reference != nil || model.difference?.comparesOriginal == true {
                 Text(localized("Ignore:")).foregroundStyle(.secondary)
                 HStack(spacing: 0) {
                     ignoreButton("<i>", isOn: $model.options.ignoreItalics, title: localized("Ignore italics"),

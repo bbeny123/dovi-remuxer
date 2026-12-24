@@ -3,6 +3,8 @@
   // Saving in the app replaces the file with standard JSON and removes comments.
 
   "copy_external_srt": true,                  // Separate SRT sidecars; mux inclusion is independent.
+  "clear_video_title": false,                 // Clear the video track title when reading sources in Remux and Hybrid.
+  "confirm_cleanup": true,                    // false runs Cleanup menu actions without dialogs.
   "subfolders": true,
   "folder_search_levels": 3,
   "search_subfolders_if_empty": true,         // Auto-enable Subfolders only for an empty list and a folder with no direct inputs.
@@ -47,6 +49,7 @@
   "subtitle_input_fps": "23.976",             // Initial frame rate for newly added SRT and TXT files.
   "subtitle_target_fps": "23.976",            // Initial target FPS in Subtitles.
   "log_collapsed": true,
+  "log_height": 250,
   "ffmpeg_log_output": "compact",             // "detailed" shows FFmpeg diagnostics, commands and cm_analyze frame updates.
 
   // Shared Output/Working session paths. Defaults apply at launch; queued jobs retain snapshots.
@@ -175,7 +178,8 @@
     "background": false,
     "bold": true,
     "underline": false,
-    "italic": false
+    "italic": false,
+    "jump_by_line": false                     // Next/previous change: false = block of changes, true = every changed line or cue.
   },
 
   "subtitle_normalization": {

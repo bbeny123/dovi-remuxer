@@ -65,7 +65,30 @@ extension DoviRemuxerAppChecks {
         try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
         let restored = splitter()?.arrangedSubviews.last?.frame.height ?? 0
         try expect(abs(restored - height) < 2, "Settings preserves session log height: expected \(height), got \(restored)")
+        try await checkStartingLogHeight()
         print("PASS: native log height survives Settings navigation without foreground interaction")
+    }
+
+    @MainActor private static func checkStartingLogHeight() async throws {
+        for collapsed in [false, true] {
+            let model = RemuxModel(), navigation = CheckNavigation()
+            model.configuration.logCollapsed = collapsed; model.configuration.logHeight = 400
+            let host = NSHostingView(rootView: AppView(model: model, queue: JobQueue(),
+                section: Binding(get: { navigation.section }, set: { navigation.section = $0 })))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false; window.contentView = host; window.orderBack(nil)
+            defer { window.close() }
+            func height() -> CGFloat {
+                host.layoutSubtreeIfNeeded()
+                return splitViews(in: host).first { !$0.isVertical }?.arrangedSubviews.last?.frame.height ?? 0
+            }
+            if collapsed {
+                try await waitUntil { height() == 34 }
+                try await pressControl("Expand log", in: window)
+            }
+            do { try await waitUntil { abs(height() - 400) < 2 } }
+            catch { throw DoviRemuxerError("Starting log height (collapsed: \(collapsed)): expected 400, got \(height())") }
+        }
     }
 
     @MainActor static func checkLogFollow() async throws {

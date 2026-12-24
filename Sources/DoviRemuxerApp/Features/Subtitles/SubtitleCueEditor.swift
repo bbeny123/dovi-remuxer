@@ -14,6 +14,7 @@ struct SubtitleCueEditor: NSViewRepresentable {
     var appearance = DiffAppearance()
     var highlightedTags: Set<SubtitleModel.Tag> = []
     var onHorizontalCaret: ((CGFloat?) -> Void)?
+    var onEditing: ((Bool) -> Void)?
 
     func makeNSView(context: Context) -> SubtitleTextView {
         let view = SubtitleTextView()
@@ -36,6 +37,7 @@ struct SubtitleCueEditor: NSViewRepresentable {
         if changedCue { bindCue(to: view) }
         view.normalization = normalization
         view.onHorizontalCaret = onHorizontalCaret
+        view.onEditing = onEditing
         let text = original?.text ?? normalization.apply(cue.text)
         // Refresh highlighting in place. Never replace the active user's buffer just to normalize punctuation.
         if view.string != text, changedCue || view.window?.firstResponder !== view || view.committedText != cue.text {
@@ -73,8 +75,10 @@ struct SubtitleCueEditor: NSViewRepresentable {
     var committedText = ""
     var normalization = SubtitleNormalization()
     var onHorizontalCaret: ((CGFloat?) -> Void)?
+    var onEditing: ((Bool) -> Void)?
     private var applyingStyle = false
-    override var undoManager: UndoManager? { source?.undoManager }
+    // AppKit can record typing even with allowsUndo off. Its text ranges go stale once the buffer is replaced.
+    override var undoManager: UndoManager? { nil }
 
     func replaceDisplayedText(_ text: String) {
         let selected = selectedRange(), old = Array(string.utf16), new = Array(text.utf16)
@@ -116,6 +120,7 @@ struct SubtitleCueEditor: NSViewRepresentable {
     }
     func textDidChange(_ notification: Notification) {
         guard isEditable, !applyingStyle else { return }
+        onEditing?(true)
         committedText = string; source?.setText(string, cueID: cueID); invalidateIntrinsicContentSize()
         onHorizontalCaret?(nil)
         revealHorizontalCaret()
@@ -124,6 +129,7 @@ struct SubtitleCueEditor: NSViewRepresentable {
         revealHorizontalCaret()
     }
     func textDidEndEditing(_ notification: Notification) {
+        onEditing?(false)
         onHorizontalCaret?(nil)
         if let text = source?.document?.cues.first(where: { $0.id == cueID })?.text {
             let text = normalization.apply(text)
@@ -160,8 +166,8 @@ struct SubtitleCueEditor: NSViewRepresentable {
     @objc func undo(_ sender: Any?) { source?.undoManager.undo() }
     @objc func redo(_ sender: Any?) { source?.undoManager.redo() }
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
-        if item.action == #selector(undo(_:)) { return undoManager?.canUndo == true }
-        if item.action == #selector(redo(_:)) { return undoManager?.canRedo == true }
+        if item.action == #selector(undo(_:)) { return source?.undoManager.canUndo == true }
+        if item.action == #selector(redo(_:)) { return source?.undoManager.canRedo == true }
         return super.validateUserInterfaceItem(item)
     }
     private func editingShortcut(_ event: NSEvent) -> Bool {
@@ -177,6 +183,11 @@ struct SubtitleCueEditor: NSViewRepresentable {
         }
         return true
     }
-    override func performKeyEquivalent(with event: NSEvent) -> Bool { editingShortcut(event) || super.performKeyEquivalent(with: event) }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // AppKit offers shortcuts to every editor in the window, starting with the first one rather than the focused one.
+        let focused = window?.firstResponder
+        let undoesWithoutFocus = (focused as? NSTextView)?.isEditable != true && event.charactersIgnoringModifiers?.lowercased() == "z"
+        return (focused === self || undoesWithoutFocus) && editingShortcut(event) || super.performKeyEquivalent(with: event)
+    }
     override func keyDown(with event: NSEvent) { if !editingShortcut(event) { super.keyDown(with: event) } }
 }

@@ -19,6 +19,12 @@ struct RemuxRuleResetButton: View {
             .disabled(!custom)
             .accessibilityLabel(localized("Use rules: \(rule.title) · \(source.url.lastPathComponent)"))
             .help(localized("Use the shared \(rule.title) rule. Other edits are preserved."))
+            .keepsRowHeight()
         }
     }
+}
+
+extension View {
+    /// Lets a 20 pt icon button overlap the row's edges, so showing it does not make a text row taller.
+    func keepsRowHeight() -> some View { frame(height: 12) }
 }

@@ -8,7 +8,7 @@ struct DiffNavigationRequest: Equatable {
 
 struct DiffPage {
     let start: Int
-    let blocks: [Int]
+    let targets: () -> [Int]
     let destination: Int?
     let jump: (Int) -> Void
 }
@@ -20,10 +20,12 @@ struct SelectableDiff: NSViewRepresentable {
     var navigation: DiffNavigationRequest?
     var appearance = DiffAppearance()
     var page: DiffPage?
+    /// Empty space below the text, so the last rows can scroll clear of a floating toolbar.
+    var bottomInset: CGFloat = 0
 
     func makeNSView(context: Context) -> DiffColumnsView { DiffColumnsView() }
     func updateNSView(_ view: DiffColumnsView, context: Context) {
-        view.update(rows: rows, columns: columns, wraps: wraps, appearance: appearance)
+        view.update(rows: rows, columns: columns, wraps: wraps, appearance: appearance, bottomInset: bottomInset)
         view.navigate(navigation, page: page)
     }
 }
@@ -34,7 +36,7 @@ struct SelectableDiff: NSViewRepresentable {
     private(set) var textViews: [DiffTextView] = []
     private var gutters: [DiffGutter] = []
     private var rows: [TextDifference.Row] = []
-    private var blockStarts: [Int] = []
+    private var targets: [Int] = []
     private var navigationRequest: DiffNavigationRequest?
     private var lastNavigation: (block: Int, offset: CGFloat)?
     private var wraps = true
@@ -42,20 +44,23 @@ struct SelectableDiff: NSViewRepresentable {
     private var textLayoutDirty = true
     private var widths: [CGFloat] = []
     private var contentHeight: CGFloat = 0
+    private var bottomInset: CGFloat = 0
     private var synchronizing = false
     override var isFlipped: Bool { true }
 
-    func update(rows: [TextDifference.Row], columns: Int, wraps: Bool, appearance: DiffAppearance = DiffAppearance()) {
+    func update(rows: [TextDifference.Row], columns: Int, wraps: Bool, appearance: DiffAppearance = DiffAppearance(), bottomInset: CGFloat = 0) {
+        if bottomInset != self.bottomInset { self.bottomInset = bottomInset; needsLayout = true }
         guard rows != self.rows || columns != textViews.count || wraps != self.wraps || appearance != diffAppearance else { return }
         let contentChanged = rows != self.rows || columns != textViews.count
         let appearanceChanged = appearance != diffAppearance
+        let jumpChanged = appearance.jumpByLine != diffAppearance.jumpByLine
         diffAppearance = appearance
         self.rows = rows
         self.wraps = wraps
-        if contentChanged {
+        if contentChanged || jumpChanged {
             // Original row IDs preserve block boundaries when unchanged rows are filtered out.
-            blockStarts = rows.indices.filter {
-                rows[$0].different && ($0 == 0 || !rows[$0 - 1].different || rows[$0 - 1].id + 1 != rows[$0].id)
+            targets = rows.indices.filter {
+                rows[$0].different && (appearance.jumpByLine || $0 == 0 || !rows[$0 - 1].different || rows[$0 - 1].id + 1 != rows[$0].id)
             }
             lastNavigation = nil
         }
@@ -120,7 +125,7 @@ struct SelectableDiff: NSViewRepresentable {
     func navigate(_ request: DiffNavigationRequest?, page: DiffPage? = nil) {
         guard let request, request != navigationRequest else { return }
         navigationRequest = request
-        let starts = page?.blocks ?? blockStarts
+        let starts = page?.targets() ?? targets
         let start = page?.start ?? 0
         guard !starts.isEmpty, let text = textViews.first, let scroll = scrollViews.first else { return }
         if let destination = page?.destination, let block = starts.firstIndex(of: destination) {
@@ -193,7 +198,7 @@ struct SelectableDiff: NSViewRepresentable {
             let usedWidth = text.contentWidth + 16
             let viewportWidth = scrollViews[index].contentSize.width
             text.setFrameSize(NSSize(width: wraps ? viewportWidth : max(viewportWidth, ceil(usedWidth)),
-                                     height: max(scrollViews[index].contentSize.height, ceil(contentHeight))))
+                                     height: max(scrollViews[index].contentSize.height, ceil(contentHeight + bottomInset))))
             text.needsDisplay = true; gutters[index].needsDisplay = true
         }
         synchronize(from: scrollViews[0].contentView)
@@ -319,6 +324,18 @@ struct SelectableDiff: NSViewRepresentable {
             else { upper = middle }
         }
         return lines[lower...].prefix { $0.rect.minY < rect.maxY }
+    }
+    // NSTextView shows the text cursor even under controls that float over it.
+    override func mouseMoved(with event: NSEvent) {
+        if isCovered(at: event) { NSCursor.arrow.set() } else { super.mouseMoved(with: event) }
+    }
+    override func cursorUpdate(with event: NSEvent) {
+        if isCovered(at: event) { NSCursor.arrow.set() } else { super.cursorUpdate(with: event) }
+    }
+    private func isCovered(at event: NSEvent) -> Bool {
+        guard let content = window?.contentView, let parent = content.superview,
+              let hit = content.hitTest(parent.convert(event.locationInWindow, from: nil)) else { return false }
+        return !hit.isDescendant(of: self)
     }
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)

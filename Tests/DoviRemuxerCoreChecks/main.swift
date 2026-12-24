@@ -26,6 +26,13 @@ if inheritedCheckData == nil {
 try AppDataStorage.configure([checkDataPath])
 setenv("DOVI_REMUXER_CHECK_DATA", checkDataPath, 1)
 
+// Usage: DoviRemuxerCoreChecks [root [sample [group]]]
+if CommandLine.arguments.count == 4, !CommandLine.arguments[1].hasPrefix("--") {
+    let sample = CommandLine.arguments[2]
+    try runCheckGroup(CommandLine.arguments[3], path: CommandLine.arguments[1], sample: sample.isEmpty ? nil : URL(fileURLWithPath: sample))
+    exit(0)
+}
+
 func fixtureDirectory(in path: String, prefix: String) throws -> URL {
     let parent = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
     let directory = parent.appendingPathComponent(prefix + UUID().uuidString)
@@ -115,6 +122,8 @@ for (format, channels, layout, expected) in [
     ("TrueHD", 2, "L R", "TrueHD 2.0"),
     ("E-AC-3 JOC", 6, "L R C LFE Ls Rs", "EAC-3 Atmos 5.1"),
     ("E-AC-3", 6, "L R C LFE Ls Rs", "EAC-3 5.1"),
+    ("E-AC-3 Dep", 8, "L R C LFE Ls Rs Lb Rb", "EAC-3 7.1"),
+    ("E-AC-3 Dep JOC", 8, "L R C LFE Ls Rs Lb Rb", "EAC-3 Atmos 7.1"),
     ("AC-3", 2, "L R", "AC-3 2.0"),
     ("AC-3", 6, "L R C Ls Rs Cb", "AC-3 6.0")
 ] {
@@ -282,17 +291,7 @@ if let path = CommandLine.arguments.dropFirst().first {
     config.tools["cm_analyze"] = "/path with spaces/cm_analyze"
     try config.save(to: file)
     let loaded = try Configuration.load(from: file)
-    try checkTemporaryStorage(folder)
-    try checkMediaRead(folder)
-    try checkL5Detection(folder)
-    try checkWorkspace(folder)
-    try checkPGS(folder)
-    try checkGenerate(folder)
-    try checkWorkingFiles(fixtureDirectory(in: folder.path, prefix: "working-files-"))
-    try checkHybridGenerate(fixtureDirectory(in: folder.path, prefix: "hybrid-generate-"))
-    try checkSubtitleMedia(fixtureDirectory(in: folder.path, prefix: "subtitle-media-"))
-    try checkRemuxRPU(fixtureDirectory(in: folder.path, prefix: "remux-rpu-"), felMovie: sample)
-    if let sample { try checkRPUService(folder, source: sample) }
+    try runCheckGroups(path: path, sample: sample)
     try expect(loaded.remux.audioLanguages == ["pl", "eng"] && loaded.rememberOutputDirectory && loaded.tools == config.tools, "JSON round trip")
     try expect(try JSONDecoder().decode(Configuration.self, from: Data(contentsOf: file)) == loaded,
                "Saved settings are standard JSON")

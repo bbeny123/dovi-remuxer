@@ -76,19 +76,26 @@ func checkSubtitleWorkshop() throws {
                "An ignored tag's letter cannot be highlighted instead of an identical visible letter")
     var unchangedFormatting = SubtitleNormalization()
     unchangedFormatting.ellipsis = .off; unchangedFormatting.italics = .off
+    var ignoringPunctuation = SubtitleCompareOptions()
+    ignoringPunctuation.ignoreDashes = true; ignoringPunctuation.ignoreEllipsis = true
     let edits = try SubtitleDifference(edited: [
         SRTCue(id: 12, start: 100, end: 200, text: "<i>One–two…\nThree</i>"),
         SRTCue(id: 17, start: 200, end: 400, text: "{\\an8}New wording"),
         SRTCue(id: 21, start: 400, end: 600, text: ""),
         SRTCue(id: 22, start: 600, end: 900, text: "Last"),
     ], originalText: [12: "<i>One-two...</i>\n<i>Three</i>", 17: "Old text", 21: "Deleted text"],
-       normalization: unchangedFormatting)
+       normalization: unchangedFormatting, options: ignoringPunctuation)
     try expect(edits.rows.map(\.different) == [false, true, true, false] && edits.added == 1 && edits.removed == 2,
                "Show edits counts content and placement changes, including empty cues, and ignores equivalent punctuation and italics")
     try expect(edits.rows.map { $0.right?.id } == [12, 17, 21, 22] && edits.rows.map { $0.right?.timeLabel } == edits.rows.map { $0.left?.timeLabel },
                "Replaced and cleared cues retain their IDs and share the current timestamps")
+    let dash = [SRTCue(id: 3, start: 0, end: 100, text: "One–two")]
+    var exact = SubtitleCompareOptions(); exact.ignoreDashes = false
+    let strict = try SubtitleDifference(edited: dash, originalText: [3: "One-two"], normalization: unchangedFormatting, options: exact)
+    try expect(strict.rows[0].different, "Show edits reports a dash replacement when dashes are not ignored")
     let changedItalics = try SubtitleDifference(edited: [SRTCue(id: 2, start: 0, end: 100, text: "Plain")],
-                                               originalText: [2: "<i>Plain</i>"], normalization: unchangedFormatting)
+                                               originalText: [2: "<i>Plain</i>"], normalization: unchangedFormatting,
+                                               options: SubtitleCompareOptions())
     try expect(changedItalics.rows[0].different && !changedItalics.rows[0].rightChanges.isEmpty, "Adding or removing visible italics still counts as an edit")
     try expect(try SRTDocument.frameRate("29.97") == 30_000.0 / 1_001.0, "Common fractional FPS presets use their exact rates")
     let edited = SRTDocument(cues: [SRTCue(id: 90, start: 0, end: 1000, text: "One\n\nTwo\n"), SRTCue(id: 91, start: 1000, end: 2000, text: "  ")])

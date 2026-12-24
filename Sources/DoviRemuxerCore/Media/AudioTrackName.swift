@@ -11,7 +11,7 @@ public enum AudioTrackName {
         case let value where value.contains("DTS"): name = "DTS"
         case let value where value.contains("MLP FBA 16-CH"): name = "TrueHD Atmos"
         case let value where value.contains("MLP FBA") || value.contains("TRUEHD"): name = "TrueHD"
-        case let value where value.contains("E-AC-3 JOC"): name = "EAC-3 Atmos"
+        case let value where value.contains("E-AC-3") && value.contains("JOC"): name = "EAC-3 Atmos"
         case let value where value.contains("E-AC-3"): name = "EAC-3"
         case let value where value.contains("AC-3"): name = "AC-3"
         default: return nil

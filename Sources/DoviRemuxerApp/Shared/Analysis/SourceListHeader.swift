@@ -48,17 +48,19 @@ struct SourceAddButton: View {
             if plain, title == nil {
                 control.buttonStyle(.plain)
                     .frame(width: 22, height: 24)
-                    .overlay {
-                        // The native menu and button use different symbol rendering.
-                        Image(systemName: "plus").opacity(isEnabled ? 1 : 0.45)
-                            .allowsHitTesting(false).accessibilityHidden(true)
-                    }
+                    .overlay { symbol }
                     .iconHover()
             }
             else if plain { control.buttonStyle(.plain).iconHover() }
+            else if title == nil { control.buttonStyle(.bordered).overlay { symbol }.buttonHover() }
             else { control.buttonStyle(.bordered).buttonHover() }
         }
         .fixedSize().help(localized("Add sources")).accessibilityLabel(title ?? localized("Add sources"))
+    }
+    // The native menu and button use different symbol rendering.
+    private var symbol: some View {
+        Image(systemName: "plus").opacity(isEnabled ? 1 : 0.45)
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
     @ViewBuilder private var control: some View {
         if sources.isEmpty { Button(action: browse) { label } }
@@ -78,7 +80,10 @@ struct SourceAddButton: View {
     @ViewBuilder private var label: some View {
         if let title { Label(title, systemImage: "plus") }
         else if plain { Color.clear.frame(width: 22, height: 24).contentShape(Rectangle()) }
-        else { Image(systemName: "plus").frame(width: 14, height: 14).contentShape(Rectangle()) }
+        else {
+            // A native menu ignores the label's frame and takes its size from the image.
+            Image(size: CGSize(width: 14, height: 14)) { _ in }
+        }
     }
 }
 

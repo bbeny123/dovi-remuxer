@@ -16,54 +16,72 @@ struct RememberingHSplitView<Leading: View, Trailing: View>: NSViewRepresentable
     }
 
     func makeNSView(context: Context) -> Split {
-        Split(leading: AnyView(leading.environment(\.self, context.environment)),
-              trailing: AnyView(trailing.environment(\.self, context.environment)),
+        Split(leading: pane(leading, context),
+              trailing: pane(trailing, context),
               size: size, limits: limits, otherMinimum: otherMinimum, trailingPane: trailingPane)
     }
     func updateNSView(_ split: Split, context: Context) {
-        split.leading.rootView = AnyView(leading.environment(\.self, context.environment))
-        split.trailing.rootView = AnyView(trailing.environment(\.self, context.environment))
+        split.leading.rootView = pane(leading, context)
+        split.trailing.rootView = pane(trailing, context)
     }
 
-    final class Split: NSSplitView, NSSplitViewDelegate {
+    // Replacing the whole environment makes controls inserted later ignore their own `disabled`,
+    // unless the pane sets the enabled state again. This keeps a disabled parent disabled.
+    private func pane(_ content: some View, _ context: Context) -> AnyView {
+        AnyView(content.disabled(false).environment(\.self, context.environment))
+    }
+
+    final class Split: NSSplitView {
         let leading: NSHostingView<AnyView>
         let trailing: NSHostingView<AnyView>
-        let size: SplitPaneSize
-        let limits: ClosedRange<CGFloat>
-        let otherMinimum: CGFloat
-        let trailingPane: Bool
-        private var layingOut = false
+        private let panes: PaneSizing
 
         init(leading: AnyView, trailing: AnyView, size: SplitPaneSize, limits: ClosedRange<CGFloat>, otherMinimum: CGFloat, trailingPane: Bool) {
             self.leading = NSHostingView(rootView: leading); self.trailing = NSHostingView(rootView: trailing)
-            self.size = size; self.limits = limits; self.otherMinimum = otherMinimum; self.trailingPane = trailingPane
+            panes = PaneSizing(size: size, limits: limits, otherMinimum: otherMinimum, trailingPane: trailingPane)
             super.init(frame: .zero)
-            isVertical = true; dividerStyle = .thin; delegate = self
+            isVertical = true; dividerStyle = .thin; delegate = panes
             addArrangedSubview(self.leading); addArrangedSubview(self.trailing)
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    }
+}
 
-        func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) {
-            let available = bounds.width - dividerThickness
-            guard available >= limits.lowerBound + otherMinimum else { return }
-            layingOut = true
-            let remembered = min(max(size.value, limits.lowerBound), limits.upperBound, available - otherMinimum)
-            let first = trailingPane ? available - remembered : remembered
-            leading.frame = NSRect(x: 0, y: 0, width: first, height: bounds.height)
-            trailing.frame = NSRect(x: first + dividerThickness, y: 0, width: available - first, height: bounds.height)
-            layingOut = false
-            size.value = remembered
-        }
-        func splitViewDidResizeSubviews(_ notification: Notification) {
-            guard !layingOut, bounds.width - dividerThickness >= limits.lowerBound + otherMinimum else { return }
-            let value = (trailingPane ? trailing : leading).frame.width
-            if limits.contains(value) { size.value = value }
-        }
-        func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposedMinimumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
-            trailingPane ? max(otherMinimum, bounds.width - dividerThickness - limits.upperBound) : limits.lowerBound
-        }
-        func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposedMaximumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
-            trailingPane ? bounds.width - dividerThickness - limits.lowerBound : min(limits.upperBound, bounds.width - dividerThickness - otherMinimum)
-        }
+// Must stay separate from the split view: NSSplitView asks its delegate whether it responds to toggleSidebar:,
+// so a split view that is its own delegate recurses until the stack overflows.
+@MainActor private final class PaneSizing: NSObject, NSSplitViewDelegate {
+    let size: SplitPaneSize
+    let limits: ClosedRange<CGFloat>
+    let otherMinimum: CGFloat
+    let trailingPane: Bool
+    private var layingOut = false
+
+    init(size: SplitPaneSize, limits: ClosedRange<CGFloat>, otherMinimum: CGFloat, trailingPane: Bool) {
+        self.size = size; self.limits = limits; self.otherMinimum = otherMinimum; self.trailingPane = trailingPane
+    }
+
+    func splitView(_ split: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) {
+        let available = split.bounds.width - split.dividerThickness
+        guard available >= limits.lowerBound + otherMinimum else { return }
+        layingOut = true
+        let remembered = min(max(size.value, limits.lowerBound), limits.upperBound, available - otherMinimum)
+        let first = trailingPane ? available - remembered : remembered
+        split.arrangedSubviews[0].frame = NSRect(x: 0, y: 0, width: first, height: split.bounds.height)
+        split.arrangedSubviews[1].frame = NSRect(x: first + split.dividerThickness, y: 0, width: available - first, height: split.bounds.height)
+        layingOut = false
+        size.value = remembered
+    }
+    func splitViewDidResizeSubviews(_ notification: Notification) {
+        guard !layingOut, let split = notification.object as? NSSplitView, split.arrangedSubviews.count == 2,
+              split.bounds.width - split.dividerThickness >= limits.lowerBound + otherMinimum else { return }
+        let value = split.arrangedSubviews[trailingPane ? 1 : 0].frame.width
+        if limits.contains(value) { size.value = value }
+    }
+    func splitView(_ split: NSSplitView, constrainMinCoordinate proposedMinimumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
+        trailingPane ? max(otherMinimum, split.bounds.width - split.dividerThickness - limits.upperBound) : limits.lowerBound
+    }
+    func splitView(_ split: NSSplitView, constrainMaxCoordinate proposedMaximumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
+        trailingPane ? split.bounds.width - split.dividerThickness - limits.lowerBound
+            : min(limits.upperBound, split.bounds.width - split.dividerThickness - otherMinimum)
     }
 }

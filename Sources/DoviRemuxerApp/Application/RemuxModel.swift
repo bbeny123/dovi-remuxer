@@ -55,9 +55,11 @@ import DoviRemuxerCore
     var rpuRevision = 0
     var exportedFELLayersRevision = 0
     var tempCleanupStatus: String?
+    @ObservationIgnored private(set) var tempCleanupFailed = false
     var cleaningTemp = false
     var cleaningAppData = false
     var appDataCleanupStatus: String?
+    @ObservationIgnored private(set) var appDataCleanupFailed = false
     @ObservationIgnored private var startupDataCleanupStarted = false
     @ObservationIgnored private var storageSetupError: Error?
     @ObservationIgnored var lightRunners: [UUID: ToolRunner] = [:]
@@ -253,6 +255,7 @@ import DoviRemuxerCore
             guard configuration.storage.cleanAppDataOnStartup else { return }
         }
         guard !cleaningAppData else { return }
+        appDataCleanupFailed = true
         if let storageSetupError { appDataCleanupStatus = storageSetupError.localizedDescription; return }
         let protected = lightInputs.values.flatMap { $0 } + queue.jobs.filter { $0.status.active || $0.status == .waiting }.flatMap { [$0.input] + $0.task.sources }
         let include = configuration.storage.includeRecoveryRecords
@@ -264,13 +267,16 @@ import DoviRemuxerCore
             inspector = nil; rpuService = nil; rpuRevision += 1
             remux.planningRevision += 1
             switch result {
-            case .success(let report): appDataCleanupStatus = localized("Data groups removed: \(report.removed) · In use or retained: \(report.skipped)")
+            case .success(let report):
+                appDataCleanupFailed = false
+                appDataCleanupStatus = localized("Data groups removed: \(report.removed) · In use or retained: \(report.skipped)")
             case .failure(let failure): appDataCleanupStatus = failure.localizedDescription
             }
         }
     }
     func cleanTemp(queue: JobQueue, expectedRoot: URL, workspace: WorkspaceDirectories? = nil) {
         guard !cleaningTemp else { return }
+        tempCleanupFailed = true
         let root: URL
         do { root = try workspace?.workingDirectory ?? directories.workingDirectory }
         catch { tempCleanupStatus = error.localizedDescription; return }
@@ -287,6 +293,7 @@ import DoviRemuxerCore
             inspector = nil; rpuService = nil; session.discardMissingTemporarySources(in: root); tempCleanupGeneration += 1
             switch result {
             case .success(let report):
+                tempCleanupFailed = false
                 tempCleanupStatus = localized("Source directories removed: \(report.removed) · In use: \(report.skipped)")
             case .failure(let failure): tempCleanupStatus = failure.localizedDescription
             }

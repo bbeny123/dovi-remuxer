@@ -183,8 +183,9 @@ public final class Inspector: Sendable {
         }
         for (index, item) in zip(indices, audio) {
             guard let expected = formats[tracks[index].codec] else { continue }
-            guard let format = item["Format"] as? String,
-                  format.hasPrefix(expected) || (tracks[index].codec == "truehd" && format.hasPrefix("TrueHD")) else {
+            // MediaInfo reports E-AC-3 with an AC-3 core as AC-3.
+            let format = (item["Format"] as? String).map { tracks[index].codec == "eac3" && $0 == "AC-3" ? expected : $0 }
+            guard let format, format.hasPrefix(expected) || (tracks[index].codec == "truehd" && format.hasPrefix("TrueHD")) else {
                 log(LogEvent(job: input.lastPathComponent, stage: LogStage.metadata, source: input, level: .warning, message: localized("Cannot confirm audio format #\(tracks[index].index) in MediaInfo. Original name preserved.")))
                 continue
             }

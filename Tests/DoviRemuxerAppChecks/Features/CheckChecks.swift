@@ -136,7 +136,7 @@ extension DoviRemuxerAppChecks {
             try expect(try service.summary(full, runner: ToolRunner()).frames > 5, "Check extracts full RPU even when the global sample is 0.1 seconds")
             info.check.extractRPU(info.comparisonSources, context: context, queue: queue)
             try expect(queue.jobs.count == before + 1 && info.check.outcomes[a] != nil, "Extract all reuses ready/no-DV sources while retaining all automatic source results")
-        }
+        } else { print("SKIP: Check with real Dolby Vision media requires --sample") }
         window.setContentSize(NSSize(width: 1200, height: 900))
         print("PASS: availability button action/disabled states, whole-list automatic Check, explicit all-source checks, error continuation, full-RPU extraction, deduplication and automatic refresh")
     }

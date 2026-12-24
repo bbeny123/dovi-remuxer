@@ -13,10 +13,18 @@ struct SubtitleDiffView<Leading: View>: View {
     @State private var leftScroll = SubtitleHorizontalPosition()
     @State private var rightScroll = SubtitleHorizontalPosition()
     @State private var needsVerticalScroll = false
+    @State private var editedCue: EditedCue?
     private var paired: Bool { model.reference != nil || difference.comparesOriginal }
     private var rightSource: SubtitleSource? { difference.comparesOriginal ? model.target : model.reference }
     private var rows: [SubtitleDifference.Row] {
-        preferences.onlyDifferences && model.reference != nil ? difference.rows.filter(\.different) : difference.rows
+        guard preferences.onlyDifferences && paired else { return difference.rows }
+        return difference.rows.filter { $0.different || isEdited($0) }
+    }
+    // Text can match again halfway through an edit. Filtering the row out then would remove the editor in use.
+    private func isEdited(_ row: SubtitleDifference.Row) -> Bool {
+        guard let editedCue else { return false }
+        return editedCue == EditedCue(source: model.target?.id, id: row.left?.id)
+            || !difference.comparesOriginal && editedCue == EditedCue(source: model.reference?.id, id: row.right?.id)
     }
 
     init(model: SubtitleModel, difference: SubtitleDifference, preferences: TextDisplayPreferences, appearance: DiffAppearance,
@@ -34,9 +42,12 @@ struct SubtitleDiffView<Leading: View>: View {
                 ActivityIndicator(active: model.busy || model.anyLoading)
                 if paired {
                     TextComparisonToolbar(preferences: preferences, added: difference.added, removed: difference.removed,
-                                          showsFilter: !difference.comparesOriginal) {
+                                          hideEdits: difference.comparesOriginal ? { model.setShowEdits(false) } : nil) {
                         navigate($0 ? 1 : -1)
                     }
+                } else if model.target != nil {
+                    ShowEditsButton(active: false) { model.setShowEdits(true) }
+                        .disabled(!model.canShowEdits).textToolbarStyle()
                 }
             }.frame(height: 28)
             panel
@@ -146,7 +157,8 @@ struct SubtitleDiffView<Leading: View>: View {
                     SubtitleCueEditor(source: source, cueID: cue.id, normalization: model.normalization,
                         original: difference.comparesOriginal && right ? cue : nil, changes: changes,
                         different: different, right: difference.comparesOriginal ? !right : right, wraps: preferences.wraps, appearance: appearance,
-                        onHorizontalCaret: preferences.wraps ? nil : { scroll.revealCaret($0, viewport: width) })
+                        onHorizontalCaret: preferences.wraps ? nil : { scroll.revealCaret($0, viewport: width) },
+                        onEditing: { editedCue = $0 ? EditedCue(source: source.id, id: cue.id) : nil })
                         .fixedSize(horizontal: false, vertical: true)
                         .modifier(SubtitleHorizontalClip(position: scroll, width: width, textWidth: textWidth))
                 }
@@ -161,7 +173,7 @@ struct SubtitleDiffView<Leading: View>: View {
     private func navigate(_ direction: Int) {
         var starts: [String] = [], previousDifferent = false
         for row in difference.rows {
-            if row.different && !previousDifferent { starts.append(row.id) }
+            if row.different && (appearance.jumpByLine || !previousDifferent) { starts.append(row.id) }
             previousDifferent = row.different
         }
         guard !starts.isEmpty else { return }
@@ -175,6 +187,11 @@ struct SubtitleDiffView<Leading: View>: View {
             : indices.last(where: { $0.1 < top })?.0 ?? starts.last
         if let destination { position.scrollTo(id: destination, anchor: .top) }
     }
+}
+
+private struct EditedCue: Equatable {
+    let source: UUID?
+    let id: Int?
 }
 
 @MainActor @Observable private final class SubtitleHorizontalPosition {

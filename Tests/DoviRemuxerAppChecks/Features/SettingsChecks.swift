@@ -345,6 +345,80 @@ extension DoviRemuxerAppChecks {
         print("PASS: settings select the active fallback, protect lightweight operations, clean owned data and invalidate deleted sources")
     }
 
+    @MainActor static func checkCleanupMenu(context configured: RemuxModel, root: URL) async throws {
+        let fm = FileManager.default, folder = root.appendingPathComponent("cleanup-menu")
+        try expect(AppDataStorage.root.path.hasPrefix(root.path), "Cleanup checks require isolated App data")
+        let context = auditContext(configured), queue = JobQueue(), source = root.appendingPathComponent("A.2024.mkv")
+        var artifacts: [URL] = []
+        for name in ["session", "default"] {
+            let directory = folder.appendingPathComponent(name)
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            var lease: TemporarySourceLease? = try TemporarySourceLease(input: source, root: directory)
+            let artifact = lease!.folder.appendingPathComponent("checkpoint.bin")
+            try Data("checkpoint".utf8).write(to: artifact); artifacts.append(artifact)
+            withExtendedLifetime(lease) {}; lease = nil
+        }
+        context.configuration.confirmCleanup = false
+        context.configuration.tempDirectories = [folder.appendingPathComponent("default").path]
+        context.directories = DirectorySession(configuration: context.configuration)
+        context.remux = RemuxWorkspace(configuration: context.configuration, directories: context.directories.remux)
+        context.directories.working.path = folder.appendingPathComponent("session").path
+        context.session.add([source])
+        let host = NSHostingView(rootView: AppView(model: context, queue: queue, section: .constant(.remux)))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host; window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        try await waitUntil { !context.remux.items.isEmpty && !context.busy && !context.analysis.busy }
+
+        func choose(_ title: String) async throws {
+            var titles: [String]?, trackingEnded = false
+            let endObserver = NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { trackingEnded = true }
+            }
+            let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { notification in
+                MainActor.assumeIsolated {
+                    guard let menu = notification.object as? NSMenu else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                        titles = menu.items.map(\.title)
+                        if let item = menu.items.first(where: { $0.title == title && $0.isEnabled }), let action = item.action {
+                            NSApp.sendAction(action, to: item.target, from: item)
+                        }
+                        menu.cancelTracking()
+                    }
+                }
+            }
+            defer { NotificationCenter.default.removeObserver(observer); NotificationCenter.default.removeObserver(endObserver) }
+            try await pressControl("Cleanup", in: window, role: .menuButton)
+            try await waitUntil { titles != nil && trackingEnded }
+            try expect(titles!.contains(title), "The Cleanup menu offers \(title): \(titles!)")
+        }
+
+        try await choose("Reset & Clean All")
+        try await waitUntil { context.session.inputs.isEmpty && !context.cleaningTemp && !context.cleaningAppData && context.tempCleanupStatus != nil }
+        try expect(!fm.fileExists(atPath: artifacts[0].path) && fm.fileExists(atPath: artifacts[1].path) && fm.fileExists(atPath: source.path),
+                   "Reset & Clean All cleans the working directory active before the reset, and only that one")
+        try expect(context.remux.items.isEmpty && context.directories.working.path.isEmpty && context.appDataCleanupStatus != nil,
+                   "Reset & Clean All also resets the session and cleans App data")
+        let result = context.tempCleanupStatus!.components(separatedBy: "\n")[0]
+        func shows(_ text: String) -> Bool {
+            func contains(_ element: Any) -> Bool {
+                guard let node = element as? NSObject else { return false }
+                if ["accessibilityLabel", "accessibilityValue"].contains(where: { (controlAttribute(node, $0) as? String)?.contains(text) == true }) { return true }
+                return (controlAttribute(node, "accessibilityChildren") as? [Any])?.contains(where: contains) == true
+            }
+            host.layoutSubtreeIfNeeded()
+            return contains(host)
+        }
+        try await waitUntil { shows(result) }
+        try expect(window.attachedSheet == nil, "With confirmations off, a successful cleanup reports only in the status bar")
+
+        context.directories.working.path = "/Volumes/Remuxer-not-connected/temp"
+        try await choose("Clean Working Files")
+        try await waitUntil { window.attachedSheet != nil }
+        window.endSheet(window.attachedSheet!)
+        print("PASS: Cleanup menu without confirmations resets, cleans only the active directory and still opens a dialog for errors")
+    }
+
     @MainActor private static func checkInitialLog(_ model: RemuxModel) async throws {
         let queue = JobQueue()
         let host = NSHostingView(rootView: AppView(model: model, queue: queue, section: .constant(.remux)))

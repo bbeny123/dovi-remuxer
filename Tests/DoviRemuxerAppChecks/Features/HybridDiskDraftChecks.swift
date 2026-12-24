@@ -70,7 +70,7 @@ extension DoviRemuxerAppChecks {
         hybrid.tempPath = directory.path
         for kind in WorkingFileKind.allCases { locations[kind].customDirectory = "" }
         hybrid.options.remux.workingFiles = locations
-        try expect(hybrid.diskAllocations.map(\.directory) == [output], "All-empty working paths still retain the final-output estimate")
+        try expect(hybrid.diskAllocations.map(\.directory.path) == [output.path], "All-empty working paths still retain the final-output estimate")
         do {
             _ = try hybrid.generatePlan.get()
             throw DoviRemuxerError("An empty ProRes path unexpectedly passed execution validation")

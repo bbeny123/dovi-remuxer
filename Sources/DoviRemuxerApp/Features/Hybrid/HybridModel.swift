@@ -589,6 +589,8 @@ private extension HybridOptions {
         return true
     }
     private func applyMetadata(_ base: MediaAsset?, donor: MediaAsset?, nearbyBase: [Track]? = nil, nearbyDonor: [Track]? = nil, context: RemuxModel) {
+        var base = base
+        if context.configuration.clearVideoTitle { base?.tracks.clearVideoTitles() }
         if let l5DetectionStamp, l5DetectionStamp != self.base.flatMap({ try? FileStamp($0) }) { clearL5Detection() }
         let previous = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let previousDefaults = Dictionary(defaultTracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

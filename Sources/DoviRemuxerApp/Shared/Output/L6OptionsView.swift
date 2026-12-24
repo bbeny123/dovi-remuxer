@@ -55,7 +55,7 @@ struct L6OptionsView: View {
                                        warning: prepared?.approximate == true
                                         ? localized("Variable L6. Preview shows source values. Run uses the synchronized frames.")
                                         : prepared?.review == true ? localized("Some L6 values are estimated or incomplete. Review before running.") : nil)
-                } else {
+                } else if sourceCount > 0 {
                     Text(sourceCount > 1 ? localized("Extract RPUs to preview L6 values.") : localized("Extract RPU to preview L6 values.")).font(.caption).foregroundStyle(.secondary)
                 }
             }

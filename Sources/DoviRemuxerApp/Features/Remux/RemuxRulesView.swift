@@ -87,8 +87,7 @@ struct RemuxRulesView: View {
             Divider()
             HStack(spacing: 6) {
                 Toggle(localized("Fix RPU"), isOn: $remux.rpu.enabled).font(.headline)
-                apply(.rpu)
-                InfoTip(text: localized("Only active fixes inspect the original RPU from the video. Unchanged metadata skips video extraction and injection."))
+                apply(.rpu, info: localized("Only active fixes inspect the original RPU from the video. Unchanged metadata skips video extraction and injection."))
                 Spacer()
             }
             if remux.rpu.enabled {
@@ -200,19 +199,24 @@ struct RemuxRulesView: View {
     private func ruleHeader(_ rule: RemuxRule) -> some View {
         HStack {
             Text(rule.title).font(.subheadline.weight(.semibold))
-            apply(rule)
-            if rule == .container { InfoTip(text: localized("Auto: MP4 for DV 5/8 without lossless audio, bitmap subtitles or attachments; otherwise MKV.")) }
-            if rule == .audio { InfoTip(text: localized("Keeps the first audio track, plus the first same-language AC-3 or E-AC-3 for TrueHD. Additional languages keep all matching tracks. Track order follows the source unless edited.")) }
+            switch rule {
+            case .container: apply(rule, info: localized("Auto: MP4 for DV 5/8 without lossless audio, bitmap subtitles or attachments; otherwise MKV."))
+            case .audio: apply(rule, info: localized("Keeps the first audio track, plus the first same-language AC-3 or E-AC-3 for TrueHD. Additional languages keep all matching tracks. Track order follows the source unless edited."))
+            default: apply(rule)
+            }
             Spacer()
         }
     }
-    @ViewBuilder private func apply(_ rule: RemuxRule) -> some View {
+    /// The restore button takes the place of the row's info icon, so its help includes that text.
+    @ViewBuilder private func apply(_ rule: RemuxRule, info: String? = nil) -> some View {
         if remux.items.contains(where: { $0.customRules.contains(rule) }) {
             Button { remux.applyToAll(rule) } label: { Image(systemName: "checkmark").frame(width: 20, height: 20).contentShape(Rectangle()) }
                 .buttonStyle(.plain).iconHover().controlSize(.small).fixedSize()
-                .help(localized("Restore this rule for every source, including unchecked sources. Other edits are preserved."))
+                .help([localized("Restore this rule for every source, including unchecked sources. Other edits are preserved."), info]
+                    .compactMap { $0 }.joined(separator: "\n\n"))
                 .accessibilityLabel(localized("Apply \(rule.title) to all sources"))
-        }
+                .keepsRowHeight()
+        } else if let info { InfoTip(text: info).keepsRowHeight() }
     }
     private func directory(_ title: String, path: Binding<String>, temp: Bool, allocations: [DiskAllocation], capacityDirectory: URL? = nil) -> some View {
         DirectoryPathField(title: title, path: path, allocations: allocations,

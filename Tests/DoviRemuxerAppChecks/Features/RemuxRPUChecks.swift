@@ -159,9 +159,19 @@ extension DoviRemuxerAppChecks {
         let host = NSHostingView(rootView: RemuxRulesView(remux: draft, chooseDirectory: { _ in }))
         host.frame = NSRect(x: 0, y: 0, width: 440, height: 1100); host.layoutSubtreeIfNeeded()
         try expect(host.fittingSize.height > 0, "Expanded shared Fix RPU controls render")
+        let rulesHeight = host.fittingSize.height, savedRules = draft.items[0].customRules
+        draft.items[0].customRules = Set(RemuxRule.allCases)
+        try await waitUntil { host.layoutSubtreeIfNeeded(); return controlElement(host, title: "Apply Audio to all sources") != nil }
+        try expect(host.fittingSize.height == rulesHeight, "Restore buttons keep every shared rule row's height: \(rulesHeight) → \(host.fittingSize.height)")
+        draft.items[0].customRules = savedRules
         let sourceHost = NSHostingView(rootView: RemuxSourceRPUView(source: Binding(get: { draft.items[0] }, set: { draft.items[0] = $0 }), rules: draft.rules, detect: {}, chooseJSON: {}, saveExample: {}))
         sourceHost.frame = NSRect(x: 0, y: 0, width: 640, height: 600); sourceHost.layoutSubtreeIfNeeded()
         try expect(sourceHost.fittingSize.height > 0, "Inherited per-source Fix RPU controls and detection status render")
+        let sourceHeight = sourceHost.fittingSize.height
+        draft.items[0].customRules.formUnion([.firstCut, .lastCut, .edgeCuts, .saveRPU])
+        try await waitUntil { sourceHost.layoutSubtreeIfNeeded(); return controlElement(sourceHost, title: "Use rules: \(RemuxRule.firstCut.title) · \(draft.items[0].url.lastPathComponent)") != nil }
+        try expect(sourceHost.fittingSize.height == sourceHeight, "Reset buttons keep a source's rule row height: \(sourceHeight) → \(sourceHost.fittingSize.height)")
+        draft.items[0].customRules = savedRules
         model.detectRemuxL5(source: second)
         try expect(draft.detectingL5 == second, "Only the second source owns the individual Detect state")
         try await waitUntil { !model.busy }

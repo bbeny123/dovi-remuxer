@@ -132,9 +132,9 @@ struct RPUFixView: View {
         } else if let l5 = previewL5 {
             RPUMetadataPreview(source: previewL5Source, full: l5.rangeDescriptions.full, compact: l5.rangeDescriptions.compact,
                                warning: previewL5Warning)
-        } else if [.auto, .base, .donor].contains(options.l5Mode) {
+        } else if [.auto, .base, .donor].contains(options.l5Mode), sourceCount > 0 {
             Text(sourceCount > 1 ? localized("Extract RPUs to preview L5 values.") : localized("Extract RPU to preview L5 values.")).font(.caption).foregroundStyle(.secondary)
-        } else if options.l5Mode == .detection {
+        } else if options.l5Mode == .detection, sourceCount > 0 {
             Label(localized("L5 not detected"), systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange).lineLimit(1)
                 .fastHelp(localized("Detect or inspect L5, or set Constant."))
         }

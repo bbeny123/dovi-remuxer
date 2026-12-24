@@ -452,7 +452,7 @@ import DoviRemuxerCore
         let target = try SRTDocument.frameRate(target)
         let left = try SRTDocument(cues: a).prepared(inputFPS: SRTDocument.frameRate(inputFPS), targetFPS: target, shift: shift, normalization: normalization, keepingEmptyCues: true)
         if let originalText {
-            return try SubtitleDifference(edited: left.cues, originalText: originalText, normalization: normalization)
+            return try SubtitleDifference(edited: left.cues, originalText: originalText, normalization: normalization, options: options)
         }
         var referenceNormalization = normalization
         if imageReference {

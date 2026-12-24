@@ -2,13 +2,26 @@ import Foundation
 import DoviRemuxerCore
 import Synchronization
 
+/// Reads the first frame's offsets from dovi_tool's frame report, independently of its L5 export.
+func reportedActiveArea(_ rpu: URL, service: RPUService, runner: ToolRunner) throws -> ActiveArea {
+    let report = try service.frame(rpu, index: 0, runner: runner)
+    func offset(_ side: String) throws -> Int {
+        let regex = try Regex("\"active_area_\(side)_offset\"\\s*:\\s*([0-9]+)", as: (Substring, Substring).self)
+        guard let match = report.firstMatch(of: regex), let value = Int(match.1) else { throw DoviRemuxerError("The sample's first frame has no L5 \(side) offset") }
+        return value
+    }
+    return try ActiveArea(top: offset("top"), bottom: offset("bottom"), left: offset("left"), right: offset("right"))
+}
+
 func checkRPUOperations(_ root: URL, service: RPUService, rpu: URL, runner: ToolRunner) throws {
     let original = try FileStamp(rpu)
     let count = try service.summary(rpu, runner: runner).frames
     let l5 = try service.activeArea(rpu, runner: runner)
-    try expect(try l5.segments(frames: count).first?.area == ActiveArea(top: 276, bottom: 276), "real dovi_tool L5 export preserves original offsets")
+    try expect(try l5.segments(frames: count).first?.area == reportedActiveArea(rpu, service: service, runner: runner), "real dovi_tool L5 export preserves original offsets")
     let cuts = try service.cuts(rpu, runner: runner)
-    try expect(cuts.frames.first == 0 && cuts.frames.last == count - 1, "real exported scene flags")
+    let lastFlagged = try service.edit(rpu, json: Data(#"{"scene_cuts":{"\#(count - 1)-\#(count - 1)":true}}"#.utf8), runner: runner)
+    try expect(try cuts.frames.first == 0 && service.cuts(lastFlagged, runner: runner).frames == cuts.frames.filter { $0 < count - 1 } + [count - 1],
+               "real exported scene flags, including one on the last frame")
     let json: [String: Any] = [
         "active_area": ["presets": [["id": 0, "top": 10, "bottom": 12, "left": 0, "right": 0]], "edits": ["all": 0]],
         "level6": ["min_display_mastering_luminance": 50, "max_display_mastering_luminance": 4000,
@@ -37,7 +50,7 @@ func checkRPUOperations(_ root: URL, service: RPUService, rpu: URL, runner: Tool
         do { _ = try service.normalized(rpu, trimStart: trim, trimEnd: trim, runner: runner) } catch { rejected = true }
         try expect(rejected, "negative or empty normalized ranges are rejected, including huge values")
     }
-    let changed = try service.edit(rpu, json: Data(#"{"scene_cuts":{"20-20":true}}"#.utf8), runner: runner)
+    let changed = try service.edit(rpu, json: Data(#"{"scene_cuts":{"20-20":\#(!cuts.frames.contains(20))}}"#.utf8), runner: runner)
     let normalizedChanged = try service.normalized(changed, trimStart: 2, trimEnd: 2, runner: runner)
     try expect(try FileChecksum.sha256(normalized) != FileChecksum.sha256(normalizedChanged), "normalization retains interior scene differences")
     let comparison = try service.compare([RPUComparisonInput(rpu), RPUComparisonInput(variant, shift: 0), RPUComparisonInput(changed, shift: 0)], trimStart: 2, trimEnd: 2, runner: runner)
@@ -210,7 +223,7 @@ func checkLevelComparison(service: RPUService, source: URL) throws {
                index.changedPage(from: 1, size: 1, forward: true) == 3 &&
                index.changedPage(from: 3, size: 1, forward: true) == nil,
                "Page jumps skip unchanged pages and stop at the edge")
-    try expect(index.blocks == [1, 3] && index.filteredBlocks == [0, 1] && index.added == 1 && index.removed == 2,
+    try expect(index.targets(byLine: false, differencesOnly: false) == [1, 3] && index.targets(byLine: false, differencesOnly: true) == [0, 1] && index.added == 1 && index.removed == 2,
                "Level navigation keeps separated blocks in the full and filtered views")
     try expect(index.rows(1..<2, differencesOnly: true).first == rows[3] && !rows[3].left!.changed.isEmpty,
                "A filtered page retains the original line numbers and highlights")

@@ -49,11 +49,9 @@ public struct SubtitleDifference: Sendable {
         self.removed = removed; self.added = added
     }
 
-    public init(edited: [SRTCue], originalText: [Int: String], normalization: SubtitleNormalization) throws {
+    public init(edited: [SRTCue], originalText: [Int: String], normalization: SubtitleNormalization,
+                options: SubtitleCompareOptions) throws {
         comparesOriginal = true
-        var options = SubtitleCompareOptions()
-        options.ignoreDashes = true
-        options.ignoreEllipsis = true
         func equivalentText(_ text: String) -> String {
             options.text(SubtitleNormalization.normalizeItalics(text, style: .line))
         }

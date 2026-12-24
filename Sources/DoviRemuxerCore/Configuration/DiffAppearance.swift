@@ -8,10 +8,11 @@ public struct DiffAppearance: Codable, Equatable, Sendable {
     public var bold = true
     public var underline = false
     public var italic = false
+    public var jumpByLine = false
 
     public init() {}
     enum CodingKeys: String, CodingKey {
-        case fontSize = "font_size", colorText = "color_text", background, bold, underline, italic
+        case fontSize = "font_size", colorText = "color_text", background, bold, underline, italic, jumpByLine = "jump_by_line"
     }
     public init(from decoder: Decoder) throws {
         self.init()
@@ -22,6 +23,7 @@ public struct DiffAppearance: Codable, Equatable, Sendable {
         bold = try c.decodeIfPresent(Bool.self, forKey: .bold) ?? bold
         underline = try c.decodeIfPresent(Bool.self, forKey: .underline) ?? underline
         italic = try c.decodeIfPresent(Bool.self, forKey: .italic) ?? italic
+        jumpByLine = try c.decodeIfPresent(Bool.self, forKey: .jumpByLine) ?? jumpByLine
         try validate()
     }
     func validate() throws {

@@ -103,6 +103,12 @@ public struct Track: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+extension [Track] {
+    public mutating func clearVideoTitles() {
+        for i in indices where self[i].kind == .video { self[i].title = "" }
+    }
+}
+
 public struct MediaAsset: Hashable, Sendable {
     public let url: URL
     public var tracks: [Track]

@@ -146,7 +146,7 @@ extension DoviRemuxerAppChecks {
             window.setContentSize(NSSize(width: 1200, height: 900))
             info.visiblePlot = 1
             try expect(context.session.shift(reference, second) == 0, "The ordered pair retains its resolved shift for this session")
-        }
+        } else { print("SKIP: Info with real Dolby Vision metadata requires --sample") }
         try await checkPlotAvailability(info, context: context, queue: queue, window: window)
         try await checkCutsShiftEditing(info, context: context, queue: queue, root: root, window: window)
         let l5Source = root.appendingPathComponent("info-l5-bars.mkv")
@@ -248,9 +248,9 @@ extension DoviRemuxerAppChecks {
         info.tab = .plots; info.setShift("0", session: context.session)
         info.plotTrim = 0; info.plotType = .l2; info.plotTarget = 100
         info.perform(.plots, context: context, queue: queue)
-        try await waitUntil { !info.busy }
-        try expect(info.error == nil && info.availablePlotTypes == RPUPlot.allCases
-                   && info.availablePlotTargets(.l2) == [100, 600, 1000] && info.availablePlotTargets(.l8) == [100],
+        // The window can start its own refresh between this read and its results.
+        try await waitUntil { !info.busy && (info.error != nil || info.availablePlotTypes == RPUPlot.allCases) }
+        try expect(info.error == nil && info.availablePlotTargets(.l2) == [100, 600, 1000] && info.availablePlotTargets(.l8) == [100],
                    "Plot menus expose the union of each level's real targets across the current pair")
         try expect(info.plots.count == 2 && info.plots[0] != nil && info.plots[1] == nil && info.visiblePlot == 0,
                    "Missing L2 target leaves a placeholder for B, without fabricating or requesting a plot")
@@ -515,7 +515,7 @@ extension DoviRemuxerAppChecks {
 
     @MainActor private static func infoTabsFrame(_ window: NSWindow) throws -> NSRect {
         func find(_ view: NSView) -> NSSegmentedControl? {
-            if let picker = view as? NSSegmentedControl, picker.segmentCount == InfoTab.allCases.count { return picker }
+            if let picker = view as? NSSegmentedControl, picker.segmentCount == InfoTab.allCases.filter({ $0 != .levels }).count { return picker }
             return view.subviews.lazy.compactMap(find).first
         }
         let root = window.contentView!

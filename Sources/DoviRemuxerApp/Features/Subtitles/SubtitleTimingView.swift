@@ -45,9 +45,7 @@ struct SubtitleTimingView: View {
                         tagControls(.top, count: column.topCount, side: side, highlights: highlights)
                     }
                 }
-                .padding(.horizontal, 8).frame(height: 28)
-                .background(Color(nsColor: .textBackgroundColor).opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
-                .fixedSize()
+                .textToolbarStyle()
             }.frame(height: 28)
             panel(source, timing: column, side: side, highlights: highlights.wrappedValue)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -66,20 +64,23 @@ struct SubtitleTimingView: View {
                     else { highlights.wrappedValue.insert(tag) }
                 } label: {
                     HStack(spacing: 4) {
-                        Text(tag.title).foregroundStyle(active ? Color.blue : .secondary)
-                        Text(count, format: .number.grouping(.never))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 4).padding(.vertical, 1)
-                            .background(Color.secondary.opacity(0.13), in: Capsule())
+                        Text(tag.title).foregroundStyle(count == 0 ? Color(nsColor: .disabledControlTextColor) : active ? .blue : .secondary)
+                        if count > 0 {
+                            Text(count, format: .number.grouping(.never))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 4).padding(.vertical, 1)
+                                .background(Color.secondary.opacity(0.13), in: Capsule())
+                        }
                     }
                     .font(.system(.caption, design: .monospaced))
                     .frame(height: 20).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SteadyButtonStyle())
+                .disabled(count == 0)
                 .accessibilityLabel(title)
                 .accessibilityValue(Text(count, format: .number.grouping(.never)))
                 .accessibilityAddTraits(active ? .isSelected : [])
-                .help(title)
+                .help(count == 0 ? localized("No \(tag.title) in \(side.title)") : title)
             }
             tagButton(forward: false, tag: tag, side: side).disabled(count == 0)
             tagButton(forward: true, tag: tag, side: side).disabled(count == 0)
@@ -194,6 +195,11 @@ struct SubtitleTimingView: View {
         .accessibilityValue(active ? localized("Enabled") : localized("Disabled"))
         .help(title)
     }
+}
+
+/// Unlike `.plain`, does not dim the label while pressed, so the count does not flicker.
+private struct SteadyButtonStyle: ButtonStyle {
+    func makeBody(configuration: ButtonStyleConfiguration) -> some View { configuration.label }
 }
 
 struct SubtitleAlignmentButton: View {

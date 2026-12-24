@@ -106,7 +106,7 @@ package struct RPUComparisonLevel: Equatable, Sendable {
         private let left: [Substring], right: [Substring]
         private var pairs: [(Int, Int)] = []
         private var differences: [Int] = []
-        package private(set) var blocks: [Int] = [], filteredBlocks: [Int] = []
+        private var blocks: [Int] = [], filteredBlocks: [Int] = []
         package private(set) var added = 0, removed = 0
 
         package init(_ a: String, _ b: String, level: Int) throws {
@@ -147,6 +147,11 @@ package struct RPUComparisonLevel: Equatable, Sendable {
         }
 
         package func count(differencesOnly: Bool) -> Int { differencesOnly ? differences.count : pairs.count }
+
+        package func targets(byLine: Bool, differencesOnly: Bool) -> [Int] {
+            if byLine { return differencesOnly ? Array(differences.indices) : differences }
+            return differencesOnly ? filteredBlocks : blocks
+        }
 
         package func changedPage(from start: Int, size: Int, forward: Bool) -> Int? {
             // Search changed rows, since a single block can span several pages.

@@ -14,7 +14,7 @@ extension DoviRemuxerAppChecks {
         func model(_ context: RemuxModel, _ files: [URL]) -> InfoModel {
             let value = InfoModel(configuration: context.configuration, comparison: true)
             value.setInputs(files, session: context.session)
-            value.comparisonTrim = 0; value.frameIndex = 0
+            value.tab = .information; value.comparisonTrim = 0; value.frameIndex = 0
             return value
         }
         let info = model(context, [a, b])

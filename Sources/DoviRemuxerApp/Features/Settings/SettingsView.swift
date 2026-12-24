@@ -131,12 +131,21 @@ struct SettingsView: View {
                 SettingsToggle(localized("Create title subfolder by default"), isOn: $model.configuration.createSubfolder,
                     help: localized("Creates a subfolder named after the movie title or episode, e.g. S01E01. Contains the output and copies of selected external SRT files."))
                 SettingsToggle(localized("Remember last output directory"), isOn: $model.configuration.rememberOutputDirectory)
+                SettingsToggle(localized("Clear video track title"), isOn: $model.configuration.clearVideoTitle,
+                    help: localized("Applies when Remux or Hybrid reads a source. Titles stay editable in Remux."))
                 SettingsNumberField(localized("Sample length"), value: $model.configuration.sampleLength,
                     in: Configuration.sampleLengthRange, increment: 1, unit: "s",
                     help: localized("Starting length for manually enabled samples in Remux, Export, Hybrid, Info and RPU Compare. Changes apply at the next launch."))
             }
+            SettingsCard(localized("Cleanup menu")) {
+                SettingsToggle(localized("Show confirmations and results"), isOn: $model.configuration.confirmCleanup,
+                    help: localized("When off, actions run immediately and show results in the status bar. Errors still open a dialog."))
+            }
             SettingsCard(localized("Job log")) {
                 SettingsToggle(localized("Start with log collapsed"), isOn: $model.configuration.logCollapsed)
+                SettingsNumberField(localized("Starting log height"), value: $model.configuration.logHeight,
+                    in: Configuration.logHeightRange, step: 10, unit: "pt",
+                    help: localized("Height of the expanded log at launch."))
                 SettingsToggle(localized("Pause Follow when scrolling up"), isOn: $model.configuration.pauseLogFollowOnScroll)
                 SettingsToggle(localized("Resume Follow at the bottom"), isOn: $model.configuration.resumeLogFollowAtBottom,
                     help: localized("Resumes following after a scroll pause. Follow stays off when you turn it off with the button."))
@@ -251,6 +260,13 @@ struct SettingsView: View {
                 SettingsToggle(localized("Wrap text"), isOn: $model.configuration.wrapText)
                 SettingsToggle(localized("Differences only"), isOn: $model.configuration.onlyDifferences)
                 Text(localized("Defaults for the next launch. View toggles apply only to the current session.")).foregroundStyle(.secondary)
+            }
+            SettingsCard(localized("Difference navigation")) {
+                SettingsRow(title: localized("Next / previous change"),
+                    help: localized("Block stops at each group of adjacent changes. Line stops at every changed line or subtitle cue.")) {
+                    PopUpPicker(title: localized("Next / previous change"), selection: $model.configuration.diff.jumpByLine,
+                        labels: { $0 ? localized("Line") : localized("Block") }, values: [false, true])
+                }
             }
             SettingsCard(localized("Diff appearance")) {
                 SettingsNumberField(localized("Font size"), value: $model.configuration.diff.fontSize, in: DiffAppearance.fontSizeRange, unit: "pt")

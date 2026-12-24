@@ -24,12 +24,15 @@ extension DoviRemuxerAppChecks {
         NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
         try await waitUntil { NSApp.isActive && window.isKeyWindow }
         window.contentView?.layoutSubtreeIfNeeded()
+        // SwiftUI drops onChange actions for good after a few changes of one value in the same display frame.
+        // Leave a frame between steps, as they come much faster here than from a user.
         func waitForSharedSources(line: UInt = #line, _ condition: () -> Bool) async throws {
             do {
                 try await waitUntil(line: line) {
                     window.contentView?.layoutSubtreeIfNeeded()
                     return condition()
                 }
+                try await Task.sleep(for: .milliseconds(50))
             } catch {
                 let sessionNames = local.session.inputs.map(\.lastPathComponent)
                 let exportNames = export.items.map { $0.url.lastPathComponent }
@@ -39,7 +42,7 @@ extension DoviRemuxerAppChecks {
         }
 
         try expect(local.dropInputs(Array(sources.prefix(2))), "Initial Remux sources are accepted")
-        try await waitUntil { !local.busy && export.items.count == 2 && info.comparisonSources.count == 2 }
+        try await waitForSharedSources { !local.busy && export.items.count == 2 && info.comparisonSources.count == 2 }
         local.remux.items[0].filename = "Manual output"
         local.remux.items[1].selected = false
         export.items[1].selected = false
@@ -47,7 +50,7 @@ extension DoviRemuxerAppChecks {
         try expect(local.session.availableHistory(excluding: local.session.inputs, types: Batch.inputExtensions).contains { $0.url == sources[2] },
                    "An unloaded historical source is offered")
         try expect(local.dropInputs([sources[2]]), "History appends to Remux")
-        try await waitUntil { !local.busy && export.items.count == 3 && info.comparisonSources.count == 3 }
+        try await waitForSharedSources { !local.busy && export.items.count == 3 && info.comparisonSources.count == 3 }
         try expect(local.session.inputs == sources && local.remux.items.map(\.url) == sources && export.items.map(\.url) == sources,
                    "Active and inactive views follow the same ordered list")
         try expect(local.remux.items[0].filename == "Manual output" && !local.remux.items[1].selected && !export.items[1].selected,
@@ -58,28 +61,28 @@ extension DoviRemuxerAppChecks {
         try expect(local.session.availableHistory(excluding: [alias], types: ["mp4", "ts"]).map(\.url) == [sources[2]],
                    "Input history hides unsupported types and excludes a loaded source even through its symlink")
         try expect(export.add([extra], context: local), "Export appends to the shared list")
-        try await waitUntil { !export.busy && !local.busy && local.remux.items.count == 4 && info.comparisonSources.count == 4 }
+        try await waitForSharedSources { !export.busy && !local.busy && local.remux.items.count == 4 && info.comparisonSources.count == 4 }
         try expect(local.session.inputs == sources + [extra], "Export adds at the end without publishing a replacement list")
 
         try expect(hybrid.base == sources[0] && info.captureSource == sources[0],
                    "Hybrid and L5 initially use the first eligible source")
         info.setAnalysisReference(sources[1], session: local.session)
-        try await waitUntil { hybrid.base == sources[1] && info.captureSource == sources[1] }
+        try await waitForSharedSources { hybrid.base == sources[1] && info.captureSource == sources[1] }
         try expect(local.session.inputs == [sources[1], sources[0], sources[2], extra] && export.items.first?.url == sources[1],
                    "Changing the Info reference reorders all shared views and automatic selections")
         hybrid.load(base: sources[0], donor: nil, context: local, detect: false)
         info.setCaptureInput(sources[0], session: local.session)
         local.session.makeReference(sources[2])
-        try await waitUntil { info.analysisReference == sources[2] && export.items.first?.url == sources[2] }
+        try await waitForSharedSources { info.analysisReference == sources[2] && export.items.first?.url == sources[2] }
         try expect(hybrid.base == sources[0] && info.captureSource == sources[0],
                    "Manual choices stay pinned when another view changes the reference")
         info.removeComparisonInput(sources[0], session: local.session)
-        try await waitUntil { hybrid.base == sources[2] && info.captureSource == sources[2] }
+        try await waitForSharedSources { hybrid.base == sources[2] && info.captureSource == sources[2] }
         try expect(hybrid.baseChoice.isAutomatic && info.captureChoice.isAutomatic
                    && !local.remux.items.contains { $0.url == sources[0] } && !export.items.contains { $0.url == sources[0] },
                    "Removing a pinned source resets Auto and removes that source everywhere")
         local.session.add([sources[0]])
-        try await waitUntil { local.remux.items.count == 4 }
+        try await waitForSharedSources { local.remux.items.count == 4 }
         try expect(info.captureChoice.isAutomatic, "Re-adding a removed source does not restore an old pin")
         hybrid.load(base: sources[1], donor: nil, context: local, detect: false); hybrid.useAutomaticBase(local)
         info.setCaptureInput(sources[1], session: local.session); info.useAutomaticCapture(local.session)
@@ -96,11 +99,11 @@ extension DoviRemuxerAppChecks {
         try await waitForSharedSources { export.items.contains { $0.url == donor } }
         try expect(info.comparisonSources.filter { $0 == donor }.count == 1, "A donor that is also a shared source has one Info row")
         local.session.setDonor(nil)
-        try await waitUntil { hybrid.donor == nil }
+        try await waitForSharedSources { hybrid.donor == nil }
         try expect(info.comparisonSources.contains(donor), "Removing only the donor role preserves an ordinary shared source")
         hybrid.setDonor(donor, context: local, detect: false)
         info.removeComparisonInput(donor, session: local.session)
-        try await waitUntil { hybrid.donor == nil && !info.comparisonSources.contains(donor) }
+        try await waitForSharedSources { hybrid.donor == nil && !info.comparisonSources.contains(donor) }
         try expect(local.session.donor == nil && !local.session.inputs.contains(donor), "Removing a source clears both its shared entry and donor assignment")
 
         comparison.setInputs([sources[1], donor], session: local.session)
@@ -108,7 +111,7 @@ extension DoviRemuxerAppChecks {
         comparison.setComparisonShift("12", source: donor)
         let shared = local.session.inputs
         info.removeComparisonInput(sources[1], session: local.session)
-        try await waitUntil { !export.items.contains { $0.url == sources[1] } }
+        try await waitForSharedSources { !export.items.contains { $0.url == sources[1] } }
         try expect(comparison.comparisonSources == [sources[1], donor] && comparison.comparisonReference == donor,
                    "Removing a shared source cannot alter RPU Compare's independent list or reference")
         comparison.removeComparisonInput(donor, session: local.session)
@@ -129,7 +132,7 @@ extension DoviRemuxerAppChecks {
         }
         let missing = extra.deletingLastPathComponent().appendingPathComponent("offline.mkv")
         local.session.add([missing])
-        try await waitUntil { local.remux.items.contains { $0.url == missing } }
+        try await waitForSharedSources { local.remux.items.contains { $0.url == missing } }
         try expect(local.session.inputs.contains(missing), "A missing ordinary source remains visible instead of silently disappearing")
         try expect(local.logs.allSatisfy { $0.level != .command || $0.stage == LogStage.metadata },
                    "Source synchronization shares metadata analysis without extracting or processing RPU")

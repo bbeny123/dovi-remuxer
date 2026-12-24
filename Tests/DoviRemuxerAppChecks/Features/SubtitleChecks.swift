@@ -107,7 +107,7 @@ extension DoviRemuxerAppChecks {
         try expect(NSPasteboard.general.string(forType: .string) == edited, "Ctrl-C copies native selected text")
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString("\nPasted", forType: .string)
         editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
-        other.undoManager.beginUndoGrouping(); _ = editor.performKeyEquivalent(with: shortcut("v")); other.undoManager.endUndoGrouping()
+        other.undoManager.beginUndoGrouping(); _ = window.performKeyEquivalent(with: shortcut("v")); other.undoManager.endUndoGrouping()
         try await waitUntil { other.document?.cues[0].text.hasSuffix("Pasted") == true && !model.busy }
         _ = editor.performKeyEquivalent(with: shortcut("z"))
         try await waitUntil { other.document?.cues[0].text == edited && !model.busy }
@@ -184,7 +184,7 @@ extension DoviRemuxerAppChecks {
         try expect(model.selected?.failure?.contains("Not SRT") == true, "TXT content is inspected rather than treated as SRT by extension")
         if let source = model.selected { model.remove(source) }
         model.select(other)
-        try await pressControl("Show edits", in: window, role: .checkBox)
+        try await pressControl("Show edits", in: window, role: .button)
         try await waitUntil { !model.busy }
         try expect(model.reference == nil && model.difference?.rows.allSatisfy({ $0.right == nil }) == true,
                    "The target can be edited in one column with Show edits off even with multiple inputs")

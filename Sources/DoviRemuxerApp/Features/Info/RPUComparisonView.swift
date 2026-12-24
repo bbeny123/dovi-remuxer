@@ -80,7 +80,7 @@ struct RPUComparisonView: View {
 
     private var comparisonHeader: some View {
         Picker(localized("RPU Compare tab"), selection: $info.tab) {
-            ForEach([InfoTab.information, .plots, .cuts, .levels], id: \.self) { Text($0.title).tag($0) }
+            ForEach([InfoTab.levels, .information, .plots, .cuts], id: \.self) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented).labelsHidden().controlSize(.large)
         .font(.system(size: 14, weight: .medium))

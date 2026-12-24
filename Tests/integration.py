@@ -462,11 +462,10 @@ try:
     dv8 = root / "No RPU was found - dv8.hevc"
     run(["dovi_tool", "-m", "2", "convert", "--discard", "-o", dv8, raw])
     replacement_options = ["--hevc", dv8, "--audio", "none", "--subtitles", "none", "--no-auto-subtitles", "--no-chapters", "--name", "Replacement", "--output-dir", root / "replacement"]
-    preview = cli(args.sample, *replacement_options, "--preview")
+    preview = cli(args.sample, *replacement_options, "--format", "mkv", "--preview")
     passive_commands = [shlex.split(line[4:]) for line in preview.stdout.decode().splitlines() if line.startswith("  $ ")]
     assert [pathlib.Path(command[0]).name for command in passive_commands] == ["mkvmerge"]
     assert "DV sample" not in preview.stderr.decode()
-    # Passive metadata cannot establish DV in raw HEVC; explicit MP4 authorizes validation.
     replacement_options += ["--format", "mp4"]
     preview = cli(args.sample, *replacement_options, "--preview")
     preview_commands = [shlex.split(line[4:]) for line in preview.stdout.decode().splitlines() if line.startswith("  $ ")]

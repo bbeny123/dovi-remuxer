@@ -11,6 +11,8 @@ import DoviRemuxerCore
 @main struct DoviRemuxerAppChecks {
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.regular)
+        // Hover help follows the real pointer, so only that suite takes focus.
+        if !CommandLine.arguments.contains("--hover-help-only") { SimulatedFocus.install() }
         Task { @MainActor in
             do { try await run(); exit(0) }
             catch { FileHandle.standardError.write(Data("FAIL: \(error)\n".utf8)); exit(1) }
@@ -117,6 +119,7 @@ import DoviRemuxerCore
         }
         if CommandLine.arguments.contains("--settings-only") {
             try await checkDirectorySession(context: model, root: root)
+            try await checkCleanupMenu(context: model, root: root)
             try await checkSettingsDefaults()
             try await checkSettingsLayout(root: root)
             return
@@ -166,14 +169,6 @@ import DoviRemuxerCore
         let subtitlesOnly = CommandLine.arguments.contains("--subtitles-only")
         let l5Only = CommandLine.arguments.contains("--l5-only") || CommandLine.arguments.contains("--l5-model-only")
         if !subtitlesOnly && !l5Only && !remuxOnly && !hybridOnly {
-            try await checkHoverHelp()
-            try await checkRemuxCommandList(root: root)
-            try await checkHybridL5(context: auditContext(model), root: root)
-            try await checkRemuxL5Controls(context: model, source: root.appendingPathComponent("l5-bars.mkv"))
-            try await checkAuditModels(context: model, root: root)
-            try await checkSourceExpansion(context: model, root: root)
-            try await checkInfoPlaceholders(context: model, sources: [a, b])
-            try await checkInfoAnalysisRetry(context: model, sources: [a, b, c])
             try await checkControlLayout(context: model, root: root, source: a)
             try await checkInlineLayout(context: model, sources: [a, b, c])
         }

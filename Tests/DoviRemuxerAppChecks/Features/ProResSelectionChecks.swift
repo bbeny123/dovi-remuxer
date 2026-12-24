@@ -104,9 +104,10 @@ extension DoviRemuxerAppChecks {
         try await Task.detached {
             _ = try ToolRunner(timeout: 30).run(ToolCommand(tools["dovi_tool"], ["demux", "-i", source.path, "--bl-out", bl.path, "--el-out", el.path]), job: "fixture", stage: "fixture")
         }.value
-        try expect(hybrid.asset?.tracks.first(where: { $0.kind == .video })?.dvProfile == nil,
-                   "raw FEL lacks a lightweight profile before RPU preparation")
+        // Recent MediaInfo reports the profile of raw FEL; cover inputs where only RPU preparation confirms it.
+        if let video = hybrid.asset?.tracks.firstIndex(where: { $0.kind == .video }) { hybrid.asset?.tracks[video].dvProfile = nil }
         await hybrid.refreshWorkingFiles(context: context)
+        try expect(hybrid.workingCandidates[.felLayers] == nil, "Borrowed layers stay hidden until FEL is confirmed")
         hybrid.prepare(context: context, queue: queue)
         try await waitUntil { !hybrid.analyzing && hybrid.workingCandidates[.felLayers] != nil }
         try expect(hybrid.generationPrepared?.fel == true && hybrid.workingWarning?.contains("BL + EL") == true,

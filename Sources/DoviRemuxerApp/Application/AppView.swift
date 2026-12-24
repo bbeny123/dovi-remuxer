@@ -47,7 +47,7 @@ struct AppView: View {
     @Binding var section: AppSection
     @State private var logSelection = LogSelection.current
     @State private var logCollapsed: Bool
-    @State private var logHeight = SplitPaneSize(250)
+    @State private var logHeight: SplitPaneSize
     @State private var logFollowMode = LogFollowMode.following
     @State private var hoveredSection: AppSection?
     @State private var auxiliaryNavigation = AuxiliaryNavigation()
@@ -59,6 +59,7 @@ struct AppView: View {
     private var hybrid: HybridModel { models.hybrid }
     private var watcher: WatcherModel { models.watcher }
     @State private var cleanupNotice: String?
+    @State private var cleanupStatus: String?
     @State private var pendingCleanup: CleanupAction?
     @State private var cleanupRoot: URL?
     @State private var cleanupWorkspace: WorkspaceDirectories?
@@ -67,6 +68,7 @@ struct AppView: View {
     init(model: RemuxModel, queue: JobQueue, section: Binding<AppSection>, info: InfoModel? = nil, comparison: InfoModel? = nil, subtitles: SubtitleModel? = nil, export: ExportModel? = nil, hybrid: HybridModel? = nil, watcher: WatcherModel? = nil) {
         self.model = model; self.queue = queue; _section = section
         _logCollapsed = State(initialValue: model.configuration.logCollapsed)
+        _logHeight = State(initialValue: SplitPaneSize(model.configuration.logHeight))
         _models = State(initialValue: WorkspaceModels(model: model, info: info, comparison: comparison,
                                                       subtitles: subtitles, export: export, hybrid: hybrid, watcher: watcher))
     }
@@ -85,8 +87,8 @@ struct AppView: View {
                         VStack(spacing: 0) { content(display) }
                             .frame(minHeight: section == .info || section == .subtitles ? 220 : 160).layoutPriority(1)
                         SharedLogPanel(model: model, queue: queue, selection: $logSelection, collapsed: $logCollapsed, followMode: $logFollowMode)
-                            .background(RememberSplitPaneSize(size: logHeight, isVertical: false, trailing: true, minimum: 72))
-                            .frame(minHeight: logCollapsed ? 34 : 72, idealHeight: logCollapsed ? 34 : 250, maxHeight: logCollapsed ? 34 : nil)
+                            .background(RememberSplitPaneSize(size: logHeight, isVertical: false, trailing: true, minimum: 72, collapsed: logCollapsed))
+                            .frame(minHeight: logCollapsed ? 34 : 72, idealHeight: logCollapsed ? 34 : logHeight.value, maxHeight: logCollapsed ? 34 : nil)
                     }
                     Divider()
                     footer(display)
@@ -132,6 +134,11 @@ struct AppView: View {
         .alert(localized("Cleanup"), isPresented: Binding(get: { cleanupNotice != nil }, set: { if !$0 { cleanupNotice = nil } })) {
             Button(localized("OK")) { cleanupNotice = nil }
         } message: { Text(cleanupNotice ?? "") }
+        .task(id: cleanupStatus) {
+            guard cleanupStatus != nil else { return }
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { cleanupStatus = nil }
+        }
     }
     var body: some View {
         workspaceWithCleanup
@@ -182,7 +189,7 @@ struct AppView: View {
     }
 
     private enum CleanupAction {
-        case inputs, reset, working, data, both
+        case inputs, reset, working, data, both, all
         var title: String {
             switch self {
             case .inputs: localized("Clear All Inputs")
@@ -190,10 +197,12 @@ struct AppView: View {
             case .working: localized("Clean Working Files")
             case .data: localized("Clean App Data")
             case .both: localized("Clean Working Files & App Data")
+            case .all: localized("Reset & Clean All")
             }
         }
-        var workingFiles: Bool { self == .working || self == .both }
-        var appData: Bool { self == .data || self == .both }
+        var clearsInputs: Bool { self == .inputs || self == .reset || self == .all }
+        var workingFiles: Bool { self == .working || self == .both || self == .all }
+        var appData: Bool { self == .data || self == .both || self == .all }
     }
 
     private var canReset: Bool {
@@ -204,11 +213,11 @@ struct AppView: View {
     private var cleanupMenu: some View {
         Menu {
             ForEach([CleanupAction.inputs, .reset], id: \.self) { action in
-                Button(action.title) { pendingCleanup = action }.disabled(!canReset)
+                Button(action.title) { requestCleanup(action) }.disabled(!canReset)
             }
             Divider()
-            ForEach([CleanupAction.working, .data, .both], id: \.self) { action in
-                Button(action.title + "…") {
+            ForEach([CleanupAction.working, .data, .both, .all], id: \.self) { action in
+                Button(model.configuration.confirmCleanup ? action.title + "…" : action.title) {
                     do {
                         cleanupWorkspace = switch section {
                         case .remux: model.directories.remux
@@ -218,9 +227,9 @@ struct AppView: View {
                         default: nil
                         }
                         cleanupRoot = action.workingFiles ? try cleanupWorkspace?.workingDirectory ?? model.directories.workingDirectory : nil
-                        pendingCleanup = action
+                        requestCleanup(action)
                     } catch { cleanupNotice = error.localizedDescription }
-                }.disabled(action.workingFiles && model.busy)
+                }.disabled(action.clearsInputs ? !canReset : action.workingFiles && model.busy)
             }
         } label: {
             Image(systemName: "eraser")
@@ -233,12 +242,17 @@ struct AppView: View {
         .help(localized("Cleanup")).accessibilityLabel(localized("Cleanup"))
     }
 
+    private func requestCleanup(_ action: CleanupAction) {
+        if model.configuration.confirmCleanup { pendingCleanup = action } else { performCleanup(action) }
+    }
+
     private func cleanupDescription(_ action: CleanupAction) -> String {
         switch action {
         case .inputs: return localized("Clear inputs and unsaved edits in all tabs and stop Watcher? Session settings and queue jobs will be kept.")
-        case .reset: return localized("Clear inputs and unsaved edits, stop Watcher and restore session defaults? Queue jobs and saved settings will be kept.")
+        case .reset: return resetDescription
         default:
             var lines = [localized("Active and queued jobs are protected.")]
+            if action.clearsInputs { lines.insert(resetDescription, at: 0) }
             if action.workingFiles, let cleanupRoot { lines.append(cleanupRoot.path) }
             if action.appData {
                 lines.append(AppDataStorage.root.path)
@@ -250,27 +264,34 @@ struct AppView: View {
         }
     }
 
+    private var resetDescription: String {
+        localized("Clear inputs and unsaved edits, stop Watcher and restore session defaults? Queue jobs and saved settings will be kept.")
+    }
+
     private func performCleanup(_ action: CleanupAction) {
-        if action == .inputs || action == .reset {
-            guard canReset else { return }
-            models.clear(model: model, queue: queue, reset: action == .reset)
-            (NSApp.delegate as? AppDelegate)?.watcher = watcher
-            synchronizeSharedSources()
-            return
-        }
-        runningCleanup = action
+        guard !action.clearsInputs || canReset else { return }
+        cleanupStatus = nil
+        // Start cleaning first: a reset may change the active working directory.
+        if action.workingFiles || action.appData { runningCleanup = action }
         if action.workingFiles, let cleanupRoot {
             model.cleanTemp(queue: queue, expectedRoot: cleanupRoot, workspace: cleanupWorkspace)
         }
         if action.appData { model.cleanAppData(queue: queue) }
+        if action.clearsInputs {
+            models.clear(model: model, queue: queue, reset: action != .inputs)
+            (NSApp.delegate as? AppDelegate)?.watcher = watcher
+            synchronizeSharedSources()
+        }
         finishCleanup()
     }
 
     private func finishCleanup() {
         guard let action = runningCleanup, !model.cleaningTemp, !model.cleaningAppData else { return }
         runningCleanup = nil
-        cleanupNotice = [action.workingFiles ? model.tempCleanupStatus : nil, action.appData ? model.appDataCleanupStatus : nil]
-            .compactMap { $0 }.joined(separator: "\n")
+        let results = [action.workingFiles ? model.tempCleanupStatus : nil, action.appData ? model.appDataCleanupStatus : nil].compactMap { $0 }
+        let failed = action.workingFiles && model.tempCleanupFailed || action.appData && model.appDataCleanupFailed
+        if model.configuration.confirmCleanup || failed { cleanupNotice = results.joined(separator: "\n") }
+        else { cleanupStatus = results.joined(separator: " · ").replacingOccurrences(of: "\n", with: " · ") }
     }
 
     private func setFolderSearch(_ recursive: Bool) {
@@ -449,7 +470,7 @@ struct AppView: View {
         }
         let shared = [.remux, .export, .hybrid, .info].contains(section) && model.analysis.busy
         let status = current.status.isEmpty ? queue.submissionMessage(in: section) ?? "" : current.status
-        return (shared ? model.analysis.status : status, current.error ?? validationError)
+        return (cleanupStatus ?? (shared ? model.analysis.status : status), current.error ?? validationError)
     }
     private var queueStatus: String { localized("Jobs: \(queue.jobs.count) · Waiting: \(queue.waitingCount)") }
     private func validationError(_ display: RemuxWorkspace.DisplayPlanning?) -> String? {

@@ -274,8 +274,6 @@ func checkRPUService(_ root: URL, source: URL) throws {
     print("✓ Real RPU pipeline, range cache, raw-RPU trim and frame metadata passed.")
     try checkRPUOperations(root, service: service, rpu: rpu, runner: runner)
     try checkFrameCapture(root, source: source, tools: service.tools)
-    try checkExports(root, source: source, referenceRPU: rpu, service: service, runner: runner)
     try checkHybrid(root, source: source, rpu: rpu, service: service, runner: runner)
     try checkWatcher(root, source: source, rpu: rpu, service: service, runner: runner)
-    try checkGenerateFEL(root, source: source, service: service)
 }

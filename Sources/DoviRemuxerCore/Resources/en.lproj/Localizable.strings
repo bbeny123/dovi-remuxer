@@ -131,6 +131,7 @@
 "Applies to Info/RPU comparisons. Missing or ambiguous cut matches may use shift 0 with a warning. Read and tool errors still stop the operation. Hybrid does not use this setting." = "Applies to Info/RPU comparisons. Missing or ambiguous cut matches may use shift 0 with a warning. Read and tool errors still stop the operation. Hybrid does not use this setting.";
 "Applies to Remux and Hybrid. Selected subtitles are muxed either way." = "Applies to Remux and Hybrid. Selected subtitles are muxed either way.";
 "Applies to saved reference offsets for that target, including an explicit zero. Empty offsets stay empty." = "Applies to saved reference offsets for that target, including an explicit zero. Empty offsets stay empty.";
+"Applies when Remux or Hybrid reads a source. Titles stay editable in Remux." = "Applies when Remux or Hybrid reads a source. Titles stay editable in Remux.";
 "Apply %@ filters to all sources" = "Apply %@ filters to all sources";
 "Apply %@ to all sources" = "Apply %@ to all sources";
 "Apply for this session" = "Apply for this session";
@@ -199,6 +200,8 @@
 "Beside each video" = "Beside each video";
 "Beside source" = "Beside source";
 "Black threshold" = "Black threshold";
+"Block" = "Block";
+"Block stops at each group of adjacent changes. Line stops at every changed line or subtitle cue." = "Block stops at each group of adjacent changes. Line stops at every changed line or subtitle cue.";
 "Blocks the sub-black exception when a candidate row or column contains enough adjacent pixels above the bright-detail level, even if its average is low. Stable-image refinement has priority and is unchanged. Does not change the initial black-bar scan. Default: on." = "Blocks the sub-black exception when a candidate row or column contains enough adjacent pixels above the bright-detail level, even if its average is low. Stable-image refinement has priority and is unchanged. Does not change the initial black-bar scan. Default: on.";
 "Bold" = "Bold";
 "Bottom" = "Bottom";
@@ -335,6 +338,7 @@
 "Clean working files when quitting" = "Clean working files when quitting";
 "Cleaning…" = "Cleaning…";
 "Cleanup" = "Cleanup";
+"Cleanup menu" = "Cleanup menu";
 "Clear All Inputs" = "Clear All Inputs";
 "Clear consecutive cuts at start" = "Clear consecutive cuts at start";
 "Clear consecutive cuts at start/end" = "Clear consecutive cuts at start/end";
@@ -343,6 +347,7 @@
 "Clear inputs and unsaved edits, stop Watcher and restore session defaults? Queue jobs and saved settings will be kept." = "Clear inputs and unsaved edits, stop Watcher and restore session defaults? Queue jobs and saved settings will be kept.";
 "Clear scene-cut flags" = "Clear scene-cut flags";
 "Clear sources" = "Clear sources";
+"Clear video track title" = "Clear video track title";
 "Click to choose a file." = "Click to choose a file.";
 "Click to choose a file. Right-click for options." = "Click to choose a file. Right-click for options.";
 "Click to return to the other plot" = "Click to return to the other plot";
@@ -357,7 +362,7 @@
 "Compact shows progress and errors. Detailed also shows raw FFmpeg diagnostics, commands and cm_analyze frame updates. Full commands remain in job archives. Applies immediately." = "Compact shows progress and errors. Detailed also shows raw FFmpeg diagnostics, commands and cm_analyze frame updates. Full commands remain in job archives. Applies immediately.";
 "Compare" = "Compare";
 "Compare and edit SRT text, adjust timing, or use a TopSubs folder as a placement reference. Source files stay unchanged." = "Compare and edit SRT text, adjust timing, or use a TopSubs folder as a placement reference. Source files stay unchanged.";
-"Compare the edited text with the original subtitle." = "Compare the edited text with the original subtitle.";
+"Compare the edited text with the original subtitle" = "Compare the edited text with the original subtitle";
 "Compares copies aligned to the Base, trimmed and normalized for L5/L6.\n\nInject transfers selected levels into a separate Base copy for each source. Missing blocks keep Base metadata. L2/L8/L10 replace matching targets. Matching checksums confirm identical processed copies." = "Compares copies aligned to the Base, trimmed and normalized for L5/L6.\n\nInject transfers selected levels into a separate Base copy for each source. Missing blocks keep Base metadata. L2/L8/L10 replace matching targets. Matching checksums confirm identical processed copies.";
 "Comparison reference" = "Comparison reference";
 "Comparison reference and sync base" = "Comparison reference and sync base";
@@ -473,6 +478,7 @@
 "Diff" = "Diff";
 "Diff appearance" = "Diff appearance";
 "Diff font size must be between 8 and 32 pt." = "Diff font size must be between 8 and 32 pt.";
+"Difference navigation" = "Difference navigation";
 "Differences only" = "Differences only";
 "Different results" = "Different results";
 "Different: %lld/%lld" = "Different: %lld/%lld";
@@ -691,11 +697,13 @@
 "HEVC skipped" = "HEVC skipped";
 "HEVC skipped: no output variants selected." = "HEVC skipped: no output variants selected.";
 "HEVC: input has no HEVC video." = "HEVC: input has no HEVC video.";
+"Height of the expanded log at launch." = "Height of the expanded log at launch.";
 "Hide all results" = "Hide all results";
 "Hide and restore results" = "Hide and restore results";
 "Hide ready" = "Hide ready";
 "Hide ready results" = "Hide ready results";
 "Hide result" = "Hide result";
+"Hide the original subtitle text" = "Hide the original subtitle text";
 "Higher priority" = "Higher priority";
 "Highlight %@ in %@" = "Highlight %@ in %@";
 "Highlight background" = "Highlight background";
@@ -800,6 +808,7 @@
 "Invalid file or folder name: %@" = "Invalid file or folder name: %@";
 "Invalid frame number: %@" = "Invalid frame number: %@";
 "Invalid language code: %@" = "Invalid language code: %@";
+"Invalid log height." = "Invalid log height.";
 "Invalid metadata: %@" = "Invalid metadata: %@";
 "Invalid mkvmerge metadata: %@" = "Invalid mkvmerge metadata: %@";
 "Invalid or missing TopSubs image: %@" = "Invalid or missing TopSubs image: %@";
@@ -930,6 +939,7 @@
 "Levels" = "Levels";
 "Levels must be comma-separated numbers." = "Levels must be comma-separated numbers.";
 "Limit RPU extraction, reports, frames, plots, cuts and levels to the selected duration from the start." = "Limit RPU extraction, reports, frames, plots, cuts and levels to the selected duration from the start.";
+"Line" = "Line";
 "Lines added: %lld; removed: %lld" = "Lines added: %lld; removed: %lld";
 "Loaded file" = "Loaded file";
 "Loading frame…" = "Loading frame…";
@@ -1018,11 +1028,13 @@
 "New videos in this folder and its subfolders will appear here." = "New videos in this folder and its subfolders will appear here.";
 "New videos in this folder will appear here." = "New videos in this folder will appear here.";
 "Next %@ in %@" = "Next %@ in %@";
-"Next block of differences; loops back to the first." = "Next block of differences; loops back to the first.";
+"Next / previous change" = "Next / previous change";
 "Next change" = "Next change";
+"Next difference; loops back to the first" = "Next difference; loops back to the first";
 "Next page" = "Next page";
 "Next page with differences" = "Next page with differences";
 "No" = "No";
+"No %@ in %@" = "No %@ in %@";
 "No AC-3 or E-AC-3 for: %@" = "No AC-3 or E-AC-3 for: %@";
 "No App data directory is available and writable." = "No App data directory is available and writable.";
 "No DV" = "No DV";
@@ -1189,8 +1201,8 @@
 "Preview the selected frame first" = "Preview the selected frame first";
 "Preview unavailable" = "Preview unavailable";
 "Previous %@ in %@" = "Previous %@ in %@";
-"Previous block of differences; loops back to the last." = "Previous block of differences; loops back to the last.";
 "Previous change" = "Previous change";
+"Previous difference; loops back to the last" = "Previous difference; loops back to the last";
 "Previous page" = "Previous page";
 "Previous page with differences" = "Previous page with differences";
 "ProRes" = "ProRes";
@@ -1359,6 +1371,7 @@
 "Requirements" = "Requirements";
 "Requires MKV / MP4" = "Requires MKV / MP4";
 "Reset %@ path" = "Reset %@ path";
+"Reset & Clean All" = "Reset & Clean All";
 "Reset Session" = "Reset Session";
 "Restore %@ filters for %@" = "Restore %@ filters for %@";
 "Restore all" = "Restore all";
@@ -1480,6 +1493,7 @@
 "Show Donor audio, subtitles and attachments by default. Hidden Donor content is excluded from output. Donor tracks start unchecked." = "Show Donor audio, subtitles and attachments by default. Hidden Donor content is excluded from output. Donor tracks start unchecked.";
 "Show Donor audio, subtitles and attachments. Turning this off preserves your selections but excludes them from output." = "Show Donor audio, subtitles and attachments. Turning this off preserves your selections but excludes them from output.";
 "Show all lines" = "Show all lines";
+"Show confirmations and results" = "Show confirmations and results";
 "Show differences only" = "Show differences only";
 "Show edits" = "Show edits";
 "Show full error message" = "Show full error message";
@@ -1526,6 +1540,7 @@
 "Starting / resuming job" = "Starting / resuming job";
 "Starting frame rate for SRT and TXT files added in the next session." = "Starting frame rate for SRT and TXT files added in the next session.";
 "Starting length for manually enabled samples in Remux, Export, Hybrid, Info and RPU Compare. Changes apply at the next launch." = "Starting length for manually enabled samples in Remux, Export, Hybrid, Info and RPU Compare. Changes apply at the next launch.";
+"Starting log height" = "Starting log height";
 "Starting stage." = "Starting stage.";
 "Starting values for each source. When per-source memory is off, adjustments are shared. Zoom stays separate for Full and other modes; Shadows is shared by all modes. Session adjustments are kept only in memory. Shadows: 0–100; 0 shows the original image." = "Starting values for each source. When per-source memory is off, adjustments are shared. Zoom stays separate for Full and other modes; Shadows is shared by all modes. Session adjustments are kept only in memory. Shadows: 0–100; 0 shows the original image.";
 "Starting view for new sources in Info and Inspect L5. Changes apply at the next launch." = "Starting view for new sources in Info and Inspect L5. Changes apply at the next launch.";
@@ -1730,6 +1745,7 @@
 "Watcher stopped" = "Watcher stopped";
 "Watching for videos…" = "Watching for videos…";
 "Watching: sample %@ s · timeout %@ s" = "Watching: sample %@ s · timeout %@ s";
+"When off, actions run immediately and show results in the status bar. Errors still open a dialog." = "When off, actions run immediately and show results in the status bar. Errors still open a dialog.";
 "While watching, retries automatically after the file changes." = "While watching, retries automatically after the file changes.";
 "Whole cue" = "Whole cue";
 "Without All, audio keeps the first track, the first same-language AC-3 or E-AC-3 for TrueHD and additional languages. SRT includes mov_text. Nearby SRT is not language-filtered. Export has separate language defaults." = "Without All, audio keeps the first track, the first same-language AC-3 or E-AC-3 for TrueHD and additional languages. SRT includes mov_text. Nearby SRT is not language-filtered. Export has separate language defaults.";

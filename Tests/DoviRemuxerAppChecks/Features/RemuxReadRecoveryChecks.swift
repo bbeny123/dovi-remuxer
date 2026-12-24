@@ -3,6 +3,28 @@ import DoviRemuxerCore
 @testable import DoviRemuxerApp
 
 extension DoviRemuxerAppChecks {
+    @MainActor static func checkClearedVideoTitle(context configured: RemuxModel, root: URL) async throws {
+        guard let tools = configured.tools else { throw DoviRemuxerError("Missing Remux tools") }
+        let input = root.appendingPathComponent("Titled video.mkv")
+        _ = try ToolRunner(timeout: 10).run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", root.appendingPathComponent("A.2024.mkv").path,
+            "-map", "0:v", "-map", "0:a", "-c", "copy", "-metadata:s:v:0", "title=Source video", "-metadata:s:a:0", "title=Source audio", input.path]),
+            job: "fixture", stage: "fixture")
+        for clear in [false, true] {
+            let context = auditContext(configured)
+            context.configuration.clearVideoTitle = clear
+            context.session.add([input]); context.synchronizeRemuxInputs()
+            try await context.readRemuxMetadata(tools: tools, runner: ToolRunner())
+            let hybrid = HybridModel(configuration: context.configuration)
+            hybrid.load(base: input, donor: nil, context: context)
+            try await waitUntil { !hybrid.busy && hybrid.asset != nil }
+            for tracks in [context.remux.items[0].tracks, hybrid.asset!.tracks] {
+                try expect(tracks.first { $0.kind == .video }?.title == (clear ? "" : "Source video")
+                           && tracks.first { $0.kind == .audio }?.title == "Source audio",
+                           "The setting clears only the video title in Remux and Hybrid")
+            }
+        }
+    }
+
     @MainActor static func checkRemuxReadRecovery(context configured: RemuxModel, root: URL) async throws {
         let context = auditContext(configured)
         guard let tools = context.tools else { throw DoviRemuxerError("Missing Remux tools") }

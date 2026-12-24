@@ -140,7 +140,7 @@ extension DoviRemuxerAppChecks {
             let source = root.appendingPathComponent(comparison ? "Compare Source.bin" : "Info Source.bin")
             try oldRPU.write(to: source, options: .atomic)
             let info = InfoModel(comparison: comparison)
-            info.originals = true
+            info.tab = .information; info.originals = true
             info.showingFrame = false
             try expect(info.acceptDrop(comparison ? [reference, source] : [source], session: local.session), "Initial RPU drop is accepted")
             if comparison {
@@ -317,6 +317,8 @@ extension DoviRemuxerAppChecks {
             try expect(abs(width() - expected) < 1, "Native divider must resize to \(expected), got \(width())")
         }
         try await show(.information, width: 350)
+        // AppKit asks this while validating menus. A split view that is its own delegate overflows the stack here.
+        _ = split(window.contentView!)!.responds(to: #selector(NSSplitViewController.toggleSidebar(_:)))
         try await resize(385)
         try await show(.cuts, width: 385)
         try await show(.check, width: 385)

@@ -23,7 +23,7 @@ extension DoviRemuxerAppChecks {
             }
             let info = InfoModel(configuration: context.configuration, comparison: true)
             info.setInputs(sources, session: context.session)
-            info.comparisonTrim = 0; info.frameIndex = 0; info.originals = original
+            info.tab = .information; info.comparisonTrim = 0; info.frameIndex = 0; info.originals = original
             info.setComparisonShift("0", source: sources[1])
             return (info, sources, output)
         }

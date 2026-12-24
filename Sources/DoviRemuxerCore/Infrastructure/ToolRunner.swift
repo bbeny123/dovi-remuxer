@@ -182,7 +182,7 @@ public final class ToolRunner: @unchecked Sendable {
         let output = Pipe()
         let errors = children.map { _ in Pipe() }
         let captureBuffer = ProcessCapture()
-        let readers = DispatchGroup()
+        let readers = DispatchGroup(), exits = DispatchGroup()
         // Finder may provide no UTF-8 locale; MediaInfo would then emit non-UTF-8 JSON.
         let environment = ProcessInfo.processInfo.environment.merging(["LC_ALL": "en_US.UTF-8"]) { _, utf8 in utf8 }
         for (i, p) in children.enumerated() {
@@ -252,7 +252,13 @@ public final class ToolRunner: @unchecked Sendable {
                          tool: commands.map { $0.executable.lastPathComponent }.joined(separator: " | "),
                          displayMessage: "$ " + commands.map(\.shortShellDescription).joined(separator: " | "),
                          toolRole: commands.map { toolRoles[$0.executable] ?? $0.executable.lastPathComponent }.joined(separator: " | ")))
-            for p in children.reversed() { try checkCancellation(); try p.run(); try checkCancellation() }
+            for p in children.reversed() {
+                try checkCancellation()
+                exits.enter()
+                p.terminationHandler = { _ in exits.leave() }
+                do { try p.run() } catch { p.terminationHandler = nil; exits.leave(); throw error }
+                try checkCancellation()
+            }
         } catch {
             for p in children { Self.signalGroup(p, SIGKILL) }
             closeParentPipeHandles()
@@ -261,6 +267,8 @@ public final class ToolRunner: @unchecked Sendable {
             throw error
         }
         closeParentPipeHandles()
+        // waitUntilExit alone notices the exit up to 70 ms late.
+        exits.wait()
         for p in children { p.waitUntilExit() }
         readers.wait()
         try checkCancellation()
