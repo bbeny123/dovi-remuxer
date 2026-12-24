@@ -65,6 +65,7 @@ import DoviRemuxerCore
         if CommandLine.arguments.contains("--hybrid-tracks-only") {
             try await checkHybridSubtitles(context: model, root: root)
             try checkHybridValidation(context: model, root: root)
+            try checkHybridDiskDraft(configuration: model.configuration, root: root)
             try await checkHybridReadRecovery(context: model, root: root)
             try checkBlankOutputDirectories(context: model, root: root)
             try await checkHybridAttachmentRefresh(context: model, root: root)

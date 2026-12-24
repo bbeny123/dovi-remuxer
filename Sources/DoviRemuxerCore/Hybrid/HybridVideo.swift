@@ -324,6 +324,11 @@ extension HybridJob {
                         } else { try runner.copyFile(video, to: staging[0]) }
                     }
                 }
+                // Without a record, a later job could not tell which settings produced this copy.
+                var published = metadata
+                published.appliedHEVCColorFilter = plan.outputHEVCColorFilter
+                published.baseVideoStart = nil; published.usesBaseTimestamps = nil
+                try store.remember(.hybridHEVC, recipe: recipe, files: files, owned: true, metadata: published)
                 return ([video], files)
             }
             return ([], expected)
@@ -343,7 +348,9 @@ extension HybridJob {
                 workspace.emit(localized("Donor shift"), .warning, warning)
             }
         }
-        let donorOffset = try plan.donorFrameOffset(shift: shift, fps: frameRate, baseTimeline: sampling ? nil : baseTimeline)
+        // An unchanged Base keeps its own timing despite an FPS override.
+        let shiftRate = try replaced ? frameRate : HybridPlan.fpsRate("", detected: plan.asset?.tracks.video?.frameRate)
+        let donorOffset = try plan.donorFrameOffset(shift: shift, fps: shiftRate, baseTimeline: sampling ? nil : baseTimeline)
         try plan.checkSubtitleCopies(donorOffset: donorOffset)
         let timeline = sampling || properties == nil ? nil : baseTimeline
         let isMP4 = plan.resolvedOutput == .mp4

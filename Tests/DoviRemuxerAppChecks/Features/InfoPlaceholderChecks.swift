@@ -98,7 +98,6 @@ extension DoviRemuxerAppChecks {
         let hybrid = HybridModel(configuration: local.configuration)
         hybrid.load(base: sources[0], donor: nil, context: local, detect: false)
         hybrid.options.output = .rpu
-        hybrid.detectionAllowed = true
         _ = try hybrid.plan.get()
         let hybridStatus = hybrid.status
         await hybrid.refresh(context: local, queue: queue)

@@ -44,7 +44,8 @@ extension DoviRemuxerAppChecks {
     @MainActor private static func checkAuditLateL5(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default
         for analysis in [false, true] {
-            for change in ["source", "manual", "tools", "count"] {
+            // Both kinds share the freshness check and differ only in the settings they write.
+            for change in analysis ? ["manual"] : ["source", "manual", "tools", "count"] {
                 let directory = root.appendingPathComponent("late-l5-\(analysis)-\(change)")
                 let (context, gate) = try gatedAuditContext(configured, tool: "ffmpeg", root: directory)
                 defer { gate.release() }

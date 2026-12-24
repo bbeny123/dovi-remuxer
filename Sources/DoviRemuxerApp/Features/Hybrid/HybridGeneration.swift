@@ -2,6 +2,19 @@ import AppKit
 import DoviRemuxerCore
 import Synchronization
 
+struct HybridRPUAvailabilityRequest: Equatable {
+    struct Scope: Equatable {
+        let sources: [RPUExtractionRequest]
+        let tools: ObjectIdentifier
+        let findAtSource: Bool
+        let findInOutput: Bool
+        let cleanup: Int
+    }
+    let scope: Scope
+    let revision: Int
+    let sourcesRevision: Int
+}
+
 extension HybridModel {
     var generatePlan: Result<GeneratePlan, Error> { Result {
         guard let base else { throw DoviRemuxerError(localized("Choose Base.")) }
@@ -39,6 +52,7 @@ extension HybridModel {
         value.outputDirectory = output
         return value
     }
+    var cutsFPS: String { options.fps.isEmpty ? asset?.tracks.video?.frameRate ?? "" : options.fps }
     var effectiveChapters: HybridChapterSource {
         chapterOverride ?? defaultChapters
     }
@@ -92,7 +106,30 @@ extension HybridModel {
         if operation == .generateTransfer, baseRPUState == .absent { setOperation(.generateInject) }
     }
     func rpuAvailability(_ request: RPUExtractionRequest, context: RemuxModel, queue: JobQueue) -> RPUAvailability? {
-        let availability = request.availability(context: context, queue: queue)
+        displayed(request.availability(context: context, queue: queue), for: request)
+    }
+    func rpuAvailabilityRequest(_ context: RemuxModel) -> HybridRPUAvailabilityRequest? {
+        guard let tools = context.tools, let sources = try? rpuExtractions(), !sources.isEmpty else { return nil }
+        return HybridRPUAvailabilityRequest(
+            scope: .init(sources: sources, tools: ObjectIdentifier(tools), findAtSource: context.configuration.findRPUAtSource,
+                         findInOutput: context.configuration.findRPUInOutput, cleanup: context.tempCleanupGeneration),
+            revision: context.rpuRevision, sourcesRevision: context.session.sourcesRevision)
+    }
+    func visibleRPUAvailability(_ request: HybridRPUAvailabilityRequest?, queue: JobQueue) -> [URL: RPUAvailability] {
+        guard let request, let snapshot = rpuAvailabilitySnapshot, snapshot.scope == request.scope else { return [:] }
+        let states = queue.rpuAvailability(snapshot.entries)
+        return request.scope.sources.reduce(into: [:]) { $0[$1.source] = displayed(states[$1.source], for: $1) }
+    }
+    func refreshRPUAvailability(_ request: HybridRPUAvailabilityRequest?, context: RemuxModel) async {
+        guard let request, let tools = context.tools, let temp = request.scope.sources.first?.temp else { return }
+        let entries = await Self.scan(request.scope.sources, service: context.rpuServiceFor(tools, temp: temp))
+        guard !Task.isCancelled, request == rpuAvailabilityRequest(context) else { return }
+        rpuAvailabilitySnapshot = (request.scope, entries)
+    }
+    @concurrent private static func scan(_ sources: [RPUExtractionRequest], service: RPUService) async -> [URL: RPUAvailabilityEntry] {
+        sources.reduce(into: [:]) { $0[$1.source] = $1.entry(service: service) }
+    }
+    private func displayed(_ availability: RPUAvailability?, for request: RPUExtractionRequest) -> RPUAvailability? {
         if availability == .missing, operation.generates, request.source == base, baseRPUState == .absent { return .noDV }
         return availability
     }
@@ -132,7 +169,7 @@ extension HybridModel {
         if let levels = preset.levels { options.levels = levels; levelsText = levels.map(String.init).joined(separator: ", ") }
     }
     func setOperation(_ operation: HybridOperation) {
-        self.operation = operation; generationShiftRequired = false
+        self.operation = operation
         if operation.generates { options.remux.sampleSeconds = nil }
         lastAutomaticKey = nil
     }
@@ -209,7 +246,10 @@ extension HybridModel {
                 }.value
                 try runner.checkCancellation()
                 guard isCurrent() else { return }
-                guard try FileStamp(base) == stamp else { throw DoviRemuxerError(localized("Source changed while reading metadata. Retry to update it.")) }
+                guard try FileStamp(base) == stamp else {
+                    if reportChangedSources() { return }
+                    throw DoviRemuxerError(localized("Source changed while reading metadata. Retry to update it."))
+                }
                 let area: ActiveArea?, warning: Bool, issue: String?
                 switch result {
                 case .success(let detection):
@@ -268,7 +308,8 @@ extension HybridModel {
             catch { if !(error is CancellationError) { self.error = error.localizedDescription }; return }
             guard (try? discovery.inputFiles().map(FileStamp.init)) == stamps else {
                 lastAutomaticKey = nil
-                error = localized("Source changed while reading metadata. Retry to update it."); return
+                if !reportChangedSources() { error = localized("Source changed while reading metadata. Retry to update it.") }
+                return
             }
             switch result {
             case .success(let (movies, selected, prepared)):
@@ -287,13 +328,12 @@ extension HybridModel {
                 if generationOptions.prores != selected { generationOptions.prores = selected }
                 switch prepared {
                 case .success(let value):
-                    generationPrepared = value; generationShiftRequired = false
+                    generationPrepared = value
                     if plan.options.donorSync == .auto, !value.trimsBase, let shift = value.donorShift {
                         rememberDetectedShift(shift, warning: value.shiftWarning, sources: shiftInputs, session: context.session)
                     }
                     status = value.mastering == nil ? localized("Choose an MDL preset before Generate.") : localized("Ready for Generate")
                 case .failure(let failure):
-                    generationShiftRequired = failure is DonorShiftRequired
                     donorMetadataShiftRequired = (failure as? DonorShiftRequired)?.usesDonorMetadata == true
                     if let failure = failure as? L5ResolutionError { l5PreparationError = failure }
                     else if failure is RPUExtractionRequired { status = failure.localizedDescription }
@@ -318,13 +358,13 @@ extension HybridModel {
     }
     /// Full RPU supersedes a prefix estimate without replacing a manual override.
     func refreshFullShift(context: RemuxModel) {
-        guard options.sync == .auto, let quickShiftSources, quickShiftSources == shiftSources,
+        guard options.sync == .auto, !quickShifts.isEmpty, let pair = shiftSources.map(Set.init), quickShifts.contains(pair),
               let base, let donor, context.session.manualShift(base, donor) == nil,
               let tools = context.tools, let temp = try? directories.workingDirectory else { return }
         let service = context.rpuServiceFor(tools, temp: temp)
         guard service.cachedExtraction(base, outputDirectory: rpuOutputDirectory) != nil,
               service.cachedExtraction(donor, outputDirectory: rpuOutputDirectory) != nil else { return }
-        self.quickShiftSources = nil
+        quickShifts.remove(pair)
         detectedShift = nil; context.session.rememberManualShift(nil, a: base, b: donor)
         invalidate()
     }
@@ -366,7 +406,8 @@ extension HybridModel {
                 if job.status == .done, let alignment = result.withLock({ $0 }) {
                     self.setSync(.auto, session: context.session)
                     self.rememberDetectedShift(alignment.shift, warning: alignment.warning, sources: stamps, session: context.session)
-                    self.quickShiftSources = sampled.withLock { $0 } ? stamps : nil
+                    if sampled.withLock({ $0 }) { self.quickShifts.insert(Set(stamps)) }
+                    else { self.quickShifts.remove(Set(stamps)) }
                     self.lastAutomaticKey = nil; self.status = localized("Donor shift: \(alignment.shift) frames")
                 } else if let error = job.error { self.error = error }
             }

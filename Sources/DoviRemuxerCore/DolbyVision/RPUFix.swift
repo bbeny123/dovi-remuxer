@@ -172,7 +172,6 @@ public struct RPUFixed: Sendable {
     public let l6: L6Metadata?
     public let l6Source: String
     public let l6Warning: Bool
-    public let variableL6: Bool
 }
 
 extension RPUService {
@@ -265,6 +264,6 @@ extension RPUService {
         try checkOutput()
         return RPUFixed(file: produced, l5: l5Resolution.configuration, l5Source: l5Resolution.source, l5Warning: l5Resolution.warning != nil,
                         l6: l6Resolution?.value, l6Source: l6Resolution?.source ?? localized("Keep"),
-                        l6Warning: l6Resolution?.review ?? false, variableL6: l6Resolution?.variable ?? false)
+                        l6Warning: l6Resolution?.review ?? false)
     }
 }

@@ -38,6 +38,12 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !queue.hasWork && hybrid.detectedShift == 2 }
         try expect(service.cachedExtraction(sampledDonor) == nil,
                    "A successful Quick shift sample never marks full Donor RPU as available")
+        hybrid.setDonor(donor, context: local)
+        try await waitUntil { !hybrid.busy }
+        hybrid.calculateShift(full: false, context: local, queue: queue)
+        try await waitUntil { !queue.hasWork && hybrid.detectedShift == 2 }
+        hybrid.setDonor(sampledDonor, context: local)
+        try await waitUntil { !hybrid.busy }
         _ = try service.extract(sampledDonor, runner: runner)
         hybrid.setShift(7, session: local.session)
         hybrid.refreshFullShift(context: local)
@@ -46,6 +52,16 @@ extension DoviRemuxerAppChecks {
         hybrid.refreshFullShift(context: local)
         try expect(hybrid.detectedShift == nil && local.session.shift(base, sampledDonor) == nil,
                    "Arrival of full RPU discards the provisional prefix estimate before automatic preparation")
+        hybrid.setOperation(.transfer); hybrid.options.output = .rpu; hybrid.options.fix.l5Mode = .keep
+        // The extraction above can still publish its RPU revision and make the first preview obsolete.
+        for _ in 0..<2 where hybrid.prepared == nil {
+            await hybrid.refresh(context: local, queue: queue)
+            try await waitUntil { !hybrid.analyzing }
+        }
+        try expect(hybrid.prepared != nil && hybrid.detectedShift == 2, "Automatic preview detects the shift from full RPUs: \(hybrid.error ?? hybrid.status)")
+        await hybrid.refresh(context: local, queue: queue)
+        try expect(!hybrid.analyzing && hybrid.prepared != nil, "A shift found by the preview does not start a second preview")
+        hybrid.setOperation(.generateTransfer)
         hybrid.calculateShift(full: true, context: local, queue: queue)
         try await waitUntil { !queue.hasWork && service.cachedExtraction(sampledDonor) != nil }
         try expect(hybrid.detectedShift == 2, "Full shift extracts full Donor metadata and keeps the same frame convention")
@@ -59,7 +75,7 @@ extension DoviRemuxerAppChecks {
         guard let audio = hybrid.tracks.firstIndex(where: { $0.kind == .audio && !$0.selected }) else { throw DoviRemuxerError("Missing deselected Donor audio") }
         hybrid.tracks[audio].selected = true
         await hybrid.refresh(context: local, queue: queue)
-        try await waitUntil { !hybrid.analyzing && hybrid.generationShiftRequired }
+        try await waitUntil { !hybrid.analyzing && hybrid.generationPrepared == nil && hybrid.error != nil }
         try expect(!hybrid.canRun(context: local) && hybrid.donorTimingNeeded && !hybrid.donorRPUTimingNeeded,
                    "Selecting Donor audio re-evaluates Generate timing and blocks Run until shift is resolved")
         hybrid.setShift(0, session: local.session)
@@ -69,7 +85,7 @@ extension DoviRemuxerAppChecks {
                    "Preparing a manual shift never publishes it as an automatic result")
         hybrid.setSync(.auto, session: local.session)
         await hybrid.refresh(context: local, queue: queue)
-        try await waitUntil { !hybrid.analyzing && hybrid.generationShiftRequired }
+        try await waitUntil { !hybrid.analyzing && hybrid.generationPrepared == nil && hybrid.error != nil }
         try expect(try hybrid.generatePlan.get().options.donorShift == nil && !hybrid.canRun(context: local),
                    "Returning to Auto requires Quick/Full/manual when no real automatic alignment exists")
         hybrid.setShift(0, session: local.session)

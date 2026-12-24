@@ -43,17 +43,23 @@ enum RPUAvailabilityEntry: Sendable {
 }
 
 // A badge and its action must use the same source, range and storage settings.
-@MainActor struct RPUExtractionRequest {
+struct RPUExtractionRequest: Equatable, Sendable {
     let source: URL
     let sample: RPUSample?
     let temp: URL
     let outputDirectory: URL
 
-    func availability(context: RemuxModel, queue: JobQueue) -> RPUAvailability? {
-        context.rpuAvailability([source], sample: sample, temp: temp,
-                                outputDirectory: outputDirectory, queue: queue)[source]
+    /// A sample also uses a full RPU when there is one.
+    func entry(service: RPUService) -> RPUAvailabilityEntry? {
+        if sample != nil, let full = service.cachedExtraction(source, outputDirectory: outputDirectory) { return .available(full) }
+        return RPUAvailabilityEntry.scan([source], service: service, sample: sample, outputDirectory: outputDirectory)[source]
     }
-    func enqueue(context: RemuxModel, queue: JobQueue, batchID: UUID? = nil) throws {
+    @MainActor func availability(context: RemuxModel, queue: JobQueue) -> RPUAvailability? {
+        _ = context.rpuRevision; _ = context.tempCleanupGeneration
+        guard let tools = context.tools, let entry = entry(service: context.rpuServiceFor(tools, temp: temp)) else { return nil }
+        return queue.rpuAvailability([source: entry])[source]
+    }
+    @MainActor func enqueue(context: RemuxModel, queue: JobQueue, batchID: UUID? = nil) throws {
         try context.extractRPU([source], sample: sample, temp: temp,
                                outputDirectory: outputDirectory, queue: queue, batchID: batchID)
     }

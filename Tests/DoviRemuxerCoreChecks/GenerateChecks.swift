@@ -262,9 +262,16 @@ func checkGenerate(_ root: URL) throws {
         "-c:v", "copy", rotated.path]), job: "Rotated HDR10", stage: "fixture", log: log)
     _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", cropped.path, "--cropping", "0:8,4,0,0", unrotated.path]),
         job: "Cropped HDR10", stage: "fixture", log: log)
+    let untagged = root.appendingPathComponent("Untagged.hevc"), containerTagged = root.appendingPathComponent("Container PQ.mkv")
+    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", unrotated.path, "-c:v", "copy", "-bsf:v",
+        "hevc_mp4toannexb,hevc_metadata=colour_primaries=2:transfer_characteristics=2:matrix_coefficients=2", untagged.path]),
+        job: "Container PQ", stage: "fixture", log: log)
+    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", containerTagged.path, "--default-duration", "0:24fps",
+        "--color-matrix-coefficients", "0:9", "--color-transfer-characteristics", "0:16", "--color-primaries", "0:9", untagged.path],
+        allowedExitCodes: [0, 1]), job: "Container PQ", stage: "fixture", log: log)
     var geometryOptions = encoded
     geometryOptions.output = .rpu
-    for input in [rotated, cropped] {
+    for input in [rotated, cropped, containerTagged] {
         let plan = try GeneratePlan(source: input, options: geometryOptions)
         let rpu = try plan.task(tools: tools, service: service, configuration: configuration).run(runner, log)[0]
         guard let movie = try plan.availableProRes(service: service, runner: runner).first else {
@@ -273,6 +280,17 @@ func checkGenerate(_ root: URL) throws {
         let video = try service.videoDetails(movie.url, runner: runner)
         try expect(try video.width == 130 && video.height == 98 && service.summary(rpu, runner: runner).frames == 12,
                    "Generate keeps the HEVC picture and all frames of \(input.lastPathComponent)")
+        try expect(video.transfer == "smpte2084", "ProRes declares PQ for cm_analyze even if only the container of \(input.lastPathComponent) does")
+        if input == containerTagged {
+            let stale = movie.url.deletingLastPathComponent().appendingPathComponent(input.lastPathComponent + ".ProRes-stale.mov")
+            _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", movie.url.path, "-c", "copy", "-map_metadata", "0",
+                "-movflags", "use_metadata_tags", "-bsf:v", "prores_metadata=color_primaries=unknown:color_trc=unknown:colorspace=unknown", stale.path]),
+                job: "Stale ProRes", stage: "fixture", log: log)
+            try patchColor(in: stale)
+            try expect(try service.videoDetails(stale, runner: runner).transfer != "smpte2084", "stale ProRes fixture has no PQ tag")
+            try expect(try plan.availableProRes(service: service, runner: runner).map(\.url.lastPathComponent) == [movie.url.lastPathComponent],
+                       "A render without PQ tags from an earlier version is not reused")
+        }
     }
     try FileManager.default.removeItem(at: encodedRPU)
     encoded.output = .hevc; encoded.mastering = nil
@@ -710,4 +728,12 @@ func checkProResLocations(_ root: URL, source: URL, cuts: URL, tools: Tools) thr
     _ = try TemporaryStorage.clean(temp)
     try expect(movies(temp).isEmpty && kept.allSatisfy { manager.fileExists(atPath: $0.path) }, "cleanup deletes managed ProRes and preserves all external ProRes locations")
     print("✓ Real ProRes temp/source/output/custom placement, checkpoint reuse and cleanup passed.")
+}
+
+/// Clears the primaries, transfer and matrix in the MOV color atom.
+private func patchColor(in movie: URL) throws {
+    var data = try Data(contentsOf: movie)
+    guard let atom = data.range(of: Data("colrnclc".utf8)) else { throw DoviRemuxerError("ProRes fixture has no color atom") }
+    data.replaceSubrange(atom.upperBound..<atom.upperBound + 6, with: [0, 2, 0, 2, 0, 2])
+    try data.write(to: movie)
 }

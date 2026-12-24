@@ -207,7 +207,8 @@ private func checkDonorChapterRequirements(_ root: URL, raw: URL, rpu: URL, tool
             let original = try service.extract(container, runner: runner)
             options.sync = .manual; options.fps = "25"
             options.fix.firstCut = false; options.fix.edgeCuts = false; options.fix.lastCut = false
-            options.fix.l5Mode = .base
+            options.fix.l5Mode = .base; options.shift = 6
+            options.remux.outputDirectory = root.appendingPathComponent("Chapter timing")
             for changed in [false, true] {
                 let first = try service.cuts(original, runner: runner).frames.contains(0)
                 options.fix.clearCuts = changed && first ? "0" : ""
@@ -217,6 +218,15 @@ private func checkDonorChapterRequirements(_ root: URL, raw: URL, rpu: URL, tool
                 let run = try timed.prepare(service: service, runner: runner)
                 try expect(preview.usesOriginalTiming == !changed && run.unchangedBaseRPU == !changed,
                            "An explicit FPS override applies only when fixes replace the original Base video")
+                let movie = try HybridJob(plan: timed, tools: tools, service: service, runner: runner).run()[0]
+                let data = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-show_chapters", "-of", "json", movie.path]),
+                                          job: "Donor chapters", stage: "Verify", capture: true)
+                let chapters = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["chapters"] as? [[String: Any]]
+                let start = (chapters?.first?["start_time"] as? String).flatMap(Double.init)
+                let expected = 0.5 - 6.0 / (changed ? 25 : 24)
+                try expect(start.map { abs($0 - expected) < 0.002 } == true,
+                           "Donor chapters shift at the frame rate of the output video: \(start ?? -1) instead of \(expected)")
+                try FileManager.default.removeItem(at: movie)
             }
             do { _ = try plan.prepare(service: service, runner: runner); throw DoviRemuxerError("Unaligned Donor chapters accepted") }
             catch is DonorShiftRequired { }

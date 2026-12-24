@@ -111,6 +111,7 @@ func checkHybridResumption(_ root: URL, tools: Tools, runner: ToolRunner, raw: U
     try checkHybridInjectionFrameCount(root, source: source, rpu: rpu, tools: tools, runner: runner)
     try checkHybridRawSampleFPS(root, source: source, asset: asset, raw: raw, rpu: rpu, service: service, runner: runner)
     try checkHybridDonorSample(root, base: source, asset: asset, raw: raw, rpu: rpu, service: service, runner: runner)
+    try checkHybridSidecarSample(root, source: source, raw: raw, rpu: rpu, service: service, runner: runner)
     try checkHybridReorderedSample(root, rpu: rpu, service: service, runner: runner)
     print("✓ Backward resumption from Hybrid HEVC and Mux MKV passed with real muxers and missing upstream artifacts.")
 }
@@ -360,6 +361,29 @@ private func checkHybridDonorSample(_ root: URL, base: URL, asset: MediaAsset, r
                && Data(contentsOf: cold.fixed.rpu) == Data(contentsOf: warm.fixed.rpu),
                "Auto L5 uses the same Donor range with or without a cached full extraction")
 
+}
+
+private func checkHybridSidecarSample(_ root: URL, source: URL, raw: URL, rpu: URL, service: RPUService, runner: ToolRunner) throws {
+    let folder = root.appendingPathComponent("Sidecar sample")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let edited = try service.edit(rpu, json: Data(#"{"active_area":{"presets":[{"id":0,"top":7,"bottom":7,"left":0,"right":0}],"edits":{"all":0}}}"#.utf8), runner: runner)
+    // The first Base has its own RPU. The second gets one only from the file beside it.
+    for (name, video) in [("DV8", source), ("HDR10", raw)] {
+        let base = folder.appendingPathComponent(name + ".mkv")
+        _ = try runner.run(ToolCommand(service.tools["mkvmerge"], ["-o", base.path, "--default-duration", "0:24fps", "=" + video.path],
+                                       allowedExitCodes: [0, 1]), job: "Sidecar sample", stage: "Fixture")
+        try FileManager.default.copyItem(at: edited, to: folder.appendingPathComponent(TemporaryStorage.originalName(base)))
+        var options = HybridOptions(input: base, configuration: service.configuration)
+        options.output = .rpu; options.useDonorRPU = false; options.sync = .manual; options.fps = "24"
+        options.fix.l5Mode = .keep; options.fix.fixL6 = false; options.fix.firstCut = false; options.fix.edgeCuts = false
+        options.remux.sampleSeconds = 4.0 / 24; options.remux.outputDirectory = folder.appendingPathComponent("out")
+        let plan = try HybridPlan(base: base, options: options)
+        try expect(try plan.preview(service: service, runner: runner).frames == 4, "A \(name) sample preview reads the full RPU without extraction")
+        let result = try HybridJob(plan: plan, tools: service.tools, service: service, runner: runner).run()[0]
+        let area = try service.activeArea(result, runner: runner)
+        try expect(try service.summary(result, runner: runner).frames == 4 && area.segments(frames: 4).map(\.area.top) == [7],
+                   "A \(name) sample uses the same Original RPU beside the source as a full run")
+    }
 }
 
 private func checkHybridReorderedSample(_ root: URL, rpu: URL, service: RPUService, runner: ToolRunner) throws {
@@ -806,6 +830,21 @@ private func checkPublishedHybridReuse(_ root: URL, source: URL, tools: Tools, r
         try expect((try? FileStamp(hevc)) == retained, "A published HEVC survives later \(format.rawValue) reuse")
         try expect(try FileChecksum.sha256(service.extract(movie, runner: runner)) == FileChecksum.sha256(service.extract(hevc, runner: runner)),
                    "Reusing a published HEVC preserves all RPU bytes")
+        if format == .hevc {
+            try FileManager.default.removeItem(at: hevc)
+            _ = try TemporaryStorage.clean(configuration.tempURL)
+            func injections(_ options: HybridOptions) throws -> Int {
+                let commands = Mutex(0), fresh = RPUService(tools: tools, temp: configuration.tempURL, configuration: configuration)
+                _ = try HybridJob(plan: HybridPlan(base: base, asset: asset, options: options), tools: tools, service: fresh, runner: runner) { event in
+                    if event.level == .command, event.message.contains("inject-rpu") { commands.withLock { $0 += 1 } }
+                }.run()
+                return commands.withLock { $0 }
+            }
+            options.output = .mkv
+            try expect(try injections(options) == 0, "A published copy is reused after the original result and working files are gone")
+            options.fix.area = ActiveArea(top: 4); options.remux.filename = "Changed L5"
+            try expect(try injections(options) == 1, "A published copy is not reused for different L5")
+        }
     }
 }
 

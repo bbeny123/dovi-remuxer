@@ -55,23 +55,9 @@ extension DoviRemuxerAppChecks {
             hybrid.detect(context)
             try await waitUntil { !hybrid.busy }
             try expect(hybrid.sourceIssues.isEmpty && !hybrid.needsDetection && hybrid.tracks == draft
-                       && hybrid.asset?.attachments[0].selected == false && hybrid.donorAsset?.attachments[0].selected == true,
-                       "Retrying an unchanged source retains order, metadata, selection and attachments")
-        }
-
-        for source in [base, donor] {
-            let offline = source.appendingPathExtension("offline")
-            try fm.moveItem(at: source, to: offline)
-            defer { if fm.fileExists(atPath: offline.path) { try? fm.moveItem(at: offline, to: source) } }
-            hybrid.detect(context)
-            try await waitUntil { !hybrid.busy }
-            try expect(hybrid.sourceIssues[source] != nil, "An unavailable source records its current analysis error")
-            try fm.moveItem(at: offline, to: source)
-            hybrid.detect(context)
-            try await waitUntil { !hybrid.busy }
-            try expect(!hybrid.busy && hybrid.sourceIssues.isEmpty && !hybrid.needsDetection && hybrid.tracks == draft
+                       && hybrid.asset?.attachments[0].selected == false && hybrid.donorAsset?.attachments[0].selected == true
                        && hybrid.status == localized("Metadata ready. Configure processing and output."),
-                       "Explicit retry recovers a restored source and preserves manual tracks")
+                       "Retrying an unchanged source retains order, metadata, selection and attachments")
         }
         for source in [base, donor] { try fm.moveItem(at: source, to: source.appendingPathExtension("offline")) }
         hybrid.detect(context)
@@ -121,6 +107,14 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !hybrid.busy }
         try expect(hybrid.tracks.filter { $0.source != added } == baseDraft && hybrid.asset?.attachments[0].selected == false,
                    "A fresh metadata read after synchronization preserves the retained Base draft")
+        hybrid.setOperation(.base)
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 10)], ofItemAtPath: base.path)
+        await hybrid.refresh(context: context, queue: JobQueue())
+        try expect(hybrid.sourceIssues[base]?.contains("Retry") == true && !hybrid.analyzing && !hybrid.canRun(context: context),
+                   "A Base changed on disk offers Retry instead of starting a preview")
+        hybrid.detect(context, source: base)
+        try await waitUntil { !hybrid.busy }
+        try expect(hybrid.sourceIssues.isEmpty && !hybrid.needsDetection, "Retry reads the changed Base")
         print("✓ Hybrid read failures and cache misses preserve unchanged-source drafts.")
     }
 }

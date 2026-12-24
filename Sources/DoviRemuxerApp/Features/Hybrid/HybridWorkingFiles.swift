@@ -85,11 +85,16 @@ extension HybridModel {
         let recipe: String
         let movies: [URL]
     }
+    /// Run needs the copy that matches the final RPU, so only that one saves disk space.
+    func selectBaseHEVC(losesEL: Bool) {
+        guard workingCandidates[.baseHEVC] != nil else { return }
+        workingCandidates[.baseHEVC] = baseHEVCCandidates[losesEL]
+    }
     @discardableResult
     func refreshWorkingFiles(context: RemuxModel) async -> Bool {
         guard let base, rpuSource != nil, !Task.isCancelled else { return false }
         do {
-            let store: WorkingFileStore, recipe: String, layerRecipe: String, baseRecipes: [String]
+            let store: WorkingFileStore, recipe: String, layerRecipe: String, baseRecipes: [(losesEL: Bool, recipe: String)]
             let generation: GeneratePlan?
             if operation.generates {
                 let plan = try generatePlan.get()
@@ -97,12 +102,13 @@ extension HybridModel {
                 store = try WorkingFileStore(source: base, output: plan.outputURL().deletingLastPathComponent(), temp: plan.options.remux.tempDirectory, options: plan.options.remux.workingFiles)
                 recipe = try plan.workingRecipe(configuration: context.configuration)
                 layerRecipe = try plan.felLayerRecipe()
-                baseRecipes = [try plan.baseHEVCRecipe(losesEL: asset?.tracks.video?.dvProfile == 7 && !plan.options.transferLevels)]
+                let losesEL = asset?.tracks.video?.dvProfile == 7 && !plan.options.transferLevels
+                baseRecipes = [(losesEL, try plan.baseHEVCRecipe(losesEL: losesEL))]
             } else {
                 let plan = try plan.get(); store = try plan.workingStore(); recipe = try plan.workingRecipe(configuration: context.configuration)
                 layerRecipe = recipe
                 // The final RPU decides whether a Profile 7 Base keeps its EL.
-                baseRecipes = try (asset?.tracks.video?.dvProfile == 7 ? [false, true] : [false]).map { try plan.baseHEVCRecipe(recipe, losesEL: $0) }
+                baseRecipes = try (asset?.tracks.video?.dvProfile == 7 ? [false, true] : [false]).map { ($0, try plan.baseHEVCRecipe(recipe, losesEL: $0)) }
                 generation = nil
             }
             let key = workingKey(context, recipe: recipe)
@@ -111,16 +117,19 @@ extension HybridModel {
             let kinds = Array(Set(workingKinds + [.finalRPU, .hybridHEVC, .muxMKV])).filter { $0 != .prores }
             let result = await Task.detached { Result {
                 var found: [WorkingFileKind: WorkingFileCandidate] = [:]
-                for kind in kinds {
-                    let recipes = switch kind { case .baseHEVC: baseRecipes; case .felLayers: [layerRecipe]; default: [recipe] }
-                    found[kind] = try recipes.flatMap { try store.candidates(kind, recipe: $0, loadL5: false) }.first
+                var bases: [Bool: WorkingFileCandidate] = [:]
+                if kinds.contains(.baseHEVC) {
+                    for (losesEL, recipe) in baseRecipes { bases[losesEL] = try store.candidates(.baseHEVC, recipe: recipe, loadL5: false).first }
+                }
+                for kind in kinds where kind != .baseHEVC {
+                    found[kind] = try store.candidates(kind, recipe: kind == .felLayers ? layerRecipe : recipe, loadL5: false).first
                         ?? (kind == .felLayers ? generation?.exportedFELLayers() : nil)
                 }
                 let movies = base.pathExtension.lowercased() == "mov" ? [] : generation?.proResFiles(in: store.output) ?? []
-                return (found, movies)
+                return (found, bases, movies)
             } }.value
             guard !Task.isCancelled, key == workingKey(context, recipe: recipe) else { return false }
-            let (found, movies) = try result.get()
+            let (found, bases, movies) = try result.get()
             let currentRecipe = try operation.generates
                 ? generatePlan.get().workingRecipe(configuration: context.configuration)
                 : plan.get().workingRecipe(configuration: context.configuration)
@@ -128,6 +137,9 @@ extension HybridModel {
             lastWorkingKey = key
             workingFolder = outputSubfolder
             workingCandidates = found
+            baseHEVCCandidates = bases
+            workingCandidates[.baseHEVC] = bases[false] ?? bases[true]
+            if let prepared { selectBaseHEVC(losesEL: prepared.losesEL) }
             previewInputs = PreviewInputs(recipe: recipe, movies: movies)
             if canResume { error = nil }
         } catch {

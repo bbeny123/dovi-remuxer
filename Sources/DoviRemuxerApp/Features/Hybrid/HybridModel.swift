@@ -64,7 +64,8 @@ private extension HybridOptions {
     var baseRPUState = SourceRPUState.unknown { didSet { updateAutomaticCuts() } }
     var donorRPUState = SourceRPUState.unknown
     private var detectedTiming: (sources: [FileStamp], shift: Int, warning: String?)?
-    @ObservationIgnored var quickShiftSources: [FileStamp]?
+    /// Pairs whose shift comes from a short Donor sample.
+    @ObservationIgnored var quickShifts: Set<Set<FileStamp>> = []
     var shiftSources: [FileStamp]? {
         guard let base, let donor else { return nil }
         return try? [base, donor].map(FileStamp.init)
@@ -81,7 +82,6 @@ private extension HybridOptions {
         if let warning = generationPrepared?.shiftWarning { return warning }
         return detectedShift == nil ? nil : detectedTiming?.warning
     }
-    var generationShiftRequired = false
     var donorMetadataShiftRequired = false
     var tracksExpanded = true
     var showDonor: Bool {
@@ -139,7 +139,10 @@ private extension HybridOptions {
         if let generationPrepared { return generationPrepared.prores }
         return proresMovies.first
     }
+    var rpuAvailabilitySnapshot: (scope: HybridRPUAvailabilityRequest.Scope, entries: [URL: RPUAvailabilityEntry])?
     var workingCandidates: [WorkingFileKind: WorkingFileCandidate] = [:]
+    /// A Profile 7 Base can have a copy with EL and another without it.
+    @ObservationIgnored var baseHEVCCandidates: [Bool: WorkingFileCandidate] = [:]
     @ObservationIgnored var lastWorkingKey: String?
     func invalidate() {
         prepared = nil; generationPrepared = nil; l5PreparationError = nil; donorMetadataShiftRequired = false
@@ -156,7 +159,6 @@ private extension HybridOptions {
     var scanningSources: Bool { busy && !readingMetadata }
     var canEditSources: Bool { !busy || readingMetadata }
     var analyzing = false
-    var detectionAllowed = true
     var needsDetection: Bool {
         guard let base else { return false }
         func needsMetadata(_ source: URL, asset: MediaAsset?) -> Bool {
@@ -166,8 +168,18 @@ private extension HybridOptions {
             return asset.tracks.first?.sourceStamp.map { $0 != (try? FileStamp(source)) } ?? false
         }
         if let donor, needsMetadata(donor, asset: donorAsset) { return true }
-        if base.isRPU { return !detectionAllowed }
         return needsMetadata(base, asset: asset)
+    }
+    /// Offers Retry on each source that no longer matches its loaded metadata.
+    @discardableResult func reportChangedSources() -> Bool {
+        var changed = false
+        for (source, asset) in [(base, asset), (donor, donorAsset)] {
+            guard let source, !source.isRPU, sourceIssues[source] == nil,
+                  let stamp = asset?.tracks.first?.sourceStamp, stamp != (try? FileStamp(source)) else { continue }
+            sourceIssues[source] = localized("Source changed. Retry to read it again.")
+            changed = true
+        }
+        return changed
     }
     var error: String?
     var sourceIssues: [URL: String] = [:]
@@ -293,7 +305,6 @@ private extension HybridOptions {
         deferredInheritance = false
         let failed = [base, donor].compactMap { $0 }.contains { sourceIssues[$0] != nil && context.analysis.reads[$0]?.status == .failed }
         if let base, needsDetection, !failed {
-            detectionAllowed = true
             readMetadata(base, context: context)
         }
     }
@@ -439,8 +450,7 @@ private extension HybridOptions {
         let changedBase = self.base != base, changedDonor = self.donor != donor
         self.base = base; self.donor = donor
         sourceIssues = sourceIssues.filter { $0.key == base || $0.key == donor }
-        generationShiftRequired = false
-        invalidate(); detectedShift = nil; detectionAllowed = detect
+        invalidate(); detectedShift = nil
         if levelPreset != .custom, let levels = levelPreset.levels {
             options.levels = levels; levelsText = levels.map(String.init).joined(separator: ", ")
         }
@@ -492,8 +502,7 @@ private extension HybridOptions {
         }
         let first = read(base), second = read(donor)
         applyMetadata(first.asset, donor: second.asset, nearbyBase: first.subtitles, nearbyDonor: second.subtitles, context: context)
-        if asset != nil { detectionAllowed = true }
-        if sourceIssues.isEmpty, !needsDetection, status == localized("Review source analysis.") {
+        if sourceIssues.isEmpty, !needsDetection {
             status = localized("Metadata ready. Configure processing and output.")
         }
     }
@@ -502,7 +511,6 @@ private extension HybridOptions {
         for input in source.map({ [$0] }) ?? [base, donor].compactMap({ $0 }) { context.analysis.retry(input, context: context) }
         deferredInheritance = false
         stopAnalysis(); prepared = nil
-        detectionAllowed = true
         if !base.isRPU || donor != nil { readMetadata(base, context: context, completion: completion) }
         else { completion?() }
     }
@@ -678,7 +686,7 @@ private extension HybridOptions {
         let effects = previewEffects
         return [String(describing: effectiveChapters), String(describing: detectedShift), String(describing: rpuSource), operation.rawValue, generationSettings,
                 [base, donor].compactMap { $0?.path }.joined(separator: "|"), levelsText, settings, effects.output.rawValue, String(effects.timedDonor),
-                tempPath, outputPath, String(createSubfolder), String(detectionAllowed)].joined(separator: "|")
+                tempPath, outputPath, String(createSubfolder)].joined(separator: "|")
     }
     @ObservationIgnored var lastAutomaticKey: String?
     var workingFolder: String?
@@ -689,7 +697,7 @@ private extension HybridOptions {
     }
     func refresh(context: RemuxModel, queue: JobQueue) async {
         applyL5DetectionSettings(context.configuration.l5Settings)
-        guard rpuSource != nil, dualTrackIssue == nil, !busy, !analyzing, sourceIssues.isEmpty, detectionAllowed else { return }
+        guard rpuSource != nil, dualTrackIssue == nil, !busy, !analyzing, !reportChangedSources(), !needsDetection else { return }
         updateCapabilities(context)
         let key = refreshKey(context)
         let sameAnalysis = key == lastAutomaticKey
@@ -727,10 +735,10 @@ private extension HybridOptions {
         if let base, asset == nil, !base.isRPU {
             detect(context) { [weak self] in self?.extractRPU(side: side, context: context, queue: queue) }; return
         }
-        detectionAllowed = true
         do {
             let batchID = side == nil ? UUID() : nil
             for request in try rpuExtractions() where side == nil || request.source == (side == 0 ? base : donor) {
+                if request.availability(context: context, queue: queue) == .available { continue }
                 if operation.generates, request.source == base {
                     try extractGenerationBase(request, context: context, queue: queue, batchID: batchID)
                 } else { try request.enqueue(context: context, queue: queue, batchID: batchID) }
@@ -762,15 +770,20 @@ private extension HybridOptions {
                 catch { if !(error is CancellationError) { self.error = error.localizedDescription }; return }
                 guard (try? plan.inputFiles().map(FileStamp.init)) == stamps else {
                     lastAutomaticKey = nil
-                    error = localized("Source changed while reading metadata. Retry to update it."); return
+                    if !reportChangedSources() { error = localized("Source changed while reading metadata. Retry to update it.") }
+                    return
                 }
                 switch result {
                 case .success(let value):
                     prepared = value
+                    selectBaseHEVC(losesEL: value.losesEL)
                     status = localized("Preview") + " · " + value.summary.profileName + " · " + outputFrameCount(value.frames)
                     donorMetadataShiftRequired = value.usesVariableDonorMetadata
                     if let shift = value.automaticShift {
                         rememberDetectedShift(shift, warning: value.shiftWarning, sources: shiftInputs, session: context.session)
+                        // This preview already used the detected shift.
+                        lastAutomaticKey = refreshKey(context)
+                        if !folderChanged { await refreshWorkingFiles(context: context) }
                     }
                 case .failure(let missing as RPUExtractionRequired): status = missing.localizedDescription
                 case .failure(is VideoScanRequired): status = VideoScanRequired().localizedDescription

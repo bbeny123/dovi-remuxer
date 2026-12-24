@@ -29,44 +29,42 @@ extension DoviRemuxerAppChecks {
             try store.remember(kind, recipe: recipe, files: [path], owned: true)
             return path
         }
-        func refresh(_ kind: WorkingFileKind, present: Bool) async throws {
+        func refresh(_ kind: WorkingFileKind) async throws {
             hybrid.lastWorkingKey = nil; await hybrid.refreshWorkingFiles(context: context)
-            try await waitUntil { (hybrid.workingCandidates[kind] != nil) == present }
+            try expect(hybrid.workingCandidates[kind] != nil, "\(kind.title) is discovered")
         }
         let rpu = try RPUFixtures.file("profile8.bin")
         let generated = try cache(.generatedRPU, from: rpu)
-        try await refresh(.generatedRPU, present: true)
+        try await refresh(.generatedRPU)
         try expect(hybrid.workingStatuses[.prores]?.state == .notNeeded
                    && hybrid.workingStatuses[.felLayers]?.state == .notNeeded
                    && hybrid.workingStatuses[.baseHEVC] == nil,
                    "Ready generated RPU skips rendering while leaving video extraction available")
         let fixed = try cache(.finalRPU, from: rpu)
-        try await refresh(.finalRPU, present: true)
+        try await refresh(.finalRPU)
         try expect(hybrid.workingStatuses[.generatedRPU]?.state == .notNeeded
                    && hybrid.workingStatuses[.finalRPU]?.state == .verified,
                    "Final RPU bypasses generation and remains the reused stage")
         let video = try cache(.hybridHEVC, from: root.appendingPathComponent("replacement2.hevc"))
-        try await refresh(.hybridHEVC, present: true)
+        try await refresh(.hybridHEVC)
         try expect(hybrid.workingStatuses[.baseHEVC]?.state == .notNeeded
                    && hybrid.workingStatuses[.finalRPU]?.state == .notNeeded
                    && hybrid.workingStatuses[.hybridHEVC]?.state == .verified
                    && hybrid.workingStatuses[.muxMKV] == nil,
                    "Ready Hybrid HEVC skips earlier stages without skipping the later MP4 preparation")
         let mux = try cache(.muxMKV, from: asset.url)
-        try await refresh(.muxMKV, present: true)
+        try await refresh(.muxMKV)
         try expect(hybrid.workingStatuses[.hybridHEVC]?.state == .notNeeded
                    && hybrid.workingStatuses[.muxMKV]?.state == .verified,
                    "Ready Mux MKV also bypasses HEVC injection")
         hybrid.options.output = .rpu
         await hybrid.refreshWorkingFiles(context: context)
-        try await waitUntil { hybrid.workingCandidates[.finalRPU] != nil }
         try expect(hybrid.workingStatuses[.finalRPU]?.state == .verified && hybrid.workingStatuses[.muxMKV] == nil,
                    "RPU-only output ignores video checkpoints")
         hybrid.options.output = .mp4
-        try await refresh(.muxMKV, present: true)
+        try await refresh(.muxMKV)
         for path in [mux, video, fixed, generated] { try fm.removeItem(at: path) }
         hybrid.lastWorkingKey = nil; await hybrid.refreshWorkingFiles(context: context)
-        try await waitUntil { hybrid.workingCandidates.isEmpty }
         try expect(hybrid.workingStatuses[.prores] == nil && hybrid.options.remux.workingFiles == destinations,
                    "Losing later checkpoints restores a needed ProRes destination without changing its configured directory")
 
@@ -78,8 +76,8 @@ extension DoviRemuxerAppChecks {
         try fm.createDirectory(at: borrowed.deletingLastPathComponent(), withIntermediateDirectories: true)
         try fm.copyItem(at: rpu, to: borrowed)
         await hybrid.refreshWorkingFiles(context: context)
-        try await waitUntil { hybrid.workingCandidates[.generatedRPU]?.verified == false }
-        try expect(hybrid.canResume, "Enabling the shared title subfolder discovers its unrecorded Generated RPU")
+        try expect(hybrid.canResume && hybrid.workingCandidates[.generatedRPU]?.verified == false,
+                   "Enabling the shared title subfolder discovers its unrecorded Generated RPU")
         hybrid.options.remux.title = "Another destination"
         try expect(hybrid.workingStatuses[.generatedRPU] != nil && !hybrid.canResume && !hybrid.canRun(context: context),
                    "Previous checkpoints remain visible but cannot run during a folder change")
@@ -87,8 +85,7 @@ extension DoviRemuxerAppChecks {
         try expect(hybrid.workingCandidates[.generatedRPU] == nil, "The new folder replaces the previous checkpoint list")
         directories.export.createSubfolder = false
         await hybrid.refreshWorkingFiles(context: context)
-        try await waitUntil { !hybrid.canResume }
-        try expect(fm.fileExists(atPath: borrowed.path), "Disabling the title subfolder clears stale recovery without touching the borrowed RPU")
+        try expect(!hybrid.canResume && fm.fileExists(atPath: borrowed.path), "Disabling the title subfolder clears stale recovery without touching the borrowed RPU")
         print("PASS: working-file dependency chain, downstream MP4 preparation, RPU-only output and preserved destinations")
     }
 }

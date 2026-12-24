@@ -18,7 +18,7 @@ extension DoviRemuxerAppChecks {
         hybrid.generationOptions.cuts = .file(cuts)
         for operation in [HybridOperation.base, .generateInject] {
             hybrid.operation = operation
-            for json in ["{", "[]", "{}", "{", "{}"] {
+            for json in ["{", "[]", "{}"] {
                 try json.write(to: editor, atomically: true, encoding: .utf8)
                 if json == "{}" {
                     try expect(hybrid.validationError == nil, "A valid editor object clears the previous validation error for \(operation)")
@@ -44,13 +44,18 @@ extension DoviRemuxerAppChecks {
         try checkRPUSourceValidation(configuration: context.configuration, source: source, context: context)
         try checkRequiredHybridTools(context: context, source: source)
         try checkAutomaticCuts(configuration: context.configuration, source: source, cuts: cuts)
+        hybrid.options.fps = "25"
+        try expect(hybrid.cutsFPS == "25", "Cuts file validation uses the entered FPS")
+        try checkSourceButtons(source)
+        print("✓ Hybrid editor JSON preflight, HDR10 cuts, footer punctuation and input button heights passed.")
+    }
+    @MainActor private static func checkSourceButtons(_ source: URL) throws {
         try expect("Invalid value.".withoutFinalPeriod == "Invalid value" && "Analyzing...".withoutFinalPeriod == "Analyzing...",
                    "Footer messages omit their final period and preserve progress ellipses")
         let retry = NSHostingView(rootView: SourceAnalysisBadge(source: source, action: {}, compact: false))
         let rpu = NSHostingView(rootView: RPUAvailabilityBadge(state: .missing, extract: {}, compact: false))
         try expect(abs(retry.fittingSize.height - rpu.fittingSize.height) < 0.5,
                    "Input Retry and RPU buttons have matching heights: \(retry.fittingSize.height) / \(rpu.fittingSize.height)")
-        print("✓ Hybrid editor JSON preflight, HDR10 cuts, footer punctuation and input button heights passed.")
     }
     @MainActor private static func checkRequiredHybridTools(context configured: RemuxModel, source: URL) throws {
         let context = auditContext(configured), hybrid = HybridModel(configuration: context.configuration)

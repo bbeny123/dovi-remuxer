@@ -21,6 +21,8 @@ public struct HybridJob: Sendable {
         let automaticShift = automaticShift ?? (plan.options.sync == .auto ? plan.options.automaticShift : nil)
         let knownShift = plan.options.sync == .manual ? plan.options.shift : automaticShift
         let muxesContainer = [.mkv, .mp4].contains(plan.resolvedOutput)
+        // An FPS override applies to the shift only if the fixes turn out to replace the Base video.
+        let knowsTiming = plan.options.useDonorRPU || plan.options.fps.isEmpty || plan.base.pathExtension.lowercased() == "hevc"
         let muxDonorTracks = muxesContainer ? plan.donorAsset?.tracks ?? [] : []
         for stamp in Set(((plan.asset?.tracks ?? []) + muxDonorTracks + plan.tracks).compactMap(\.sourceStamp)) {
             guard try FileStamp(URL(fileURLWithPath: stamp.path)) == stamp else { throw DoviRemuxerError(localized("Input changed since metadata was read. Reload it before Hybrid.")) }
@@ -63,7 +65,7 @@ public struct HybridJob: Sendable {
                 temporary = result.temporary.filter(workspace.owns)
                 return result.files
             }
-            if muxesContainer, let knownShift {
+            if muxesContainer, knowsTiming, let knownShift {
                 try plan.checkSubtitleCopies(shift: knownShift, fps: fpsRate(), tools: tools, runner: runner, log: log)
             }
             if plan.options.useDonorRPU { try checkBasePreroll() }
@@ -106,7 +108,9 @@ public struct HybridJob: Sendable {
             }
             if plan.resolvedOutput == .rpu {
                 return try workspace.withInputs([rpuStamp]) {
-                    try workspace.stage("Hybrid RPU", inputs: [rpu], outputs: files) { try FileManager.default.copyItem(at: rpu, to: $0[0]) }
+                    let copies = try workspace.stage("Hybrid RPU", inputs: [rpu], outputs: files) { try FileManager.default.copyItem(at: rpu, to: $0[0]) }
+                    try store.remember(.finalRPU, recipe: recipe, files: copies, owned: true, metadata: metadata)
+                    return copies
                 }
             }
             // Preserve the direct-remux path on retry, even without the earlier Original RPU.
@@ -127,15 +131,12 @@ public struct HybridJob: Sendable {
             if plan.resolvedOutput == .hevc, plan.options.remux.sampleSeconds == nil, metadata.unchangedBaseRPU {
                 let isRaw = plan.base.pathExtension.lowercased() == "hevc"
                 if try isRaw || store.candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(recipe, losesEL: false)).isEmpty {
-                    let copied = try finish(video: plan.base, isMKV: !isRaw, metadata: metadata, outputs: files, store: store,
-                                            recipe: recipe, workspace: workspace, expected: [rpuStamp]).files
-                    metadata.appliedHEVCColorFilter = plan.outputHEVCColorFilter
-                    try store.remember(.hybridHEVC, recipe: recipe, files: copied, owned: true, metadata: metadata)
-                    return copied
+                    return try finish(video: plan.base, isMKV: !isRaw, metadata: metadata, outputs: files, store: store,
+                                      recipe: recipe, workspace: workspace, expected: [rpuStamp]).files
                 }
             }
-            if muxesContainer, knownShift == nil {
-                let shift = try metadata.automaticShift ?? donorShiftForMux()
+            if muxesContainer, !knowsTiming || knownShift == nil {
+                let shift = try knownShift ?? metadata.automaticShift ?? donorShiftForMux()
                 try plan.checkSubtitleCopies(shift: shift, fps: fpsRate(), tools: tools, runner: runner, log: log)
             }
             // Base mode can only tell it needs a rebuild after applying the RPU rules.

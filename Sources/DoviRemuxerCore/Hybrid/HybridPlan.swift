@@ -173,8 +173,6 @@ public struct HybridPrepared: Sendable {
     public let baseFrames: Int
     public let baseProfile: Int?
     public let unchangedBaseRPU: Bool
-    public let usesVariableDonorMetadata: Bool
-    public var losesEL: Bool { baseProfile == 7 && summary.profile != 7 }
 }
 
 extension HybridPlan {
@@ -272,13 +270,12 @@ extension HybridPlan {
         // A Donor L5 fallback may require full cuts. During Run, start with the prefix
         // unless alignment is mandatory or the full Base RPU is already available.
         let useFullBase = sampling.fullBase && (full || !allowExtraction || service.cachedExtraction(base, outputDirectory: outputDirectory) != nil)
-        func prefix(_ source: URL, _ sample: RPUSample?) -> RPUSample? {
-            // A preview can read a prefix in memory from a full RPU.
-            if !allowExtraction, sample != nil, automaticShift != nil, options.fix.l5Mode == .auto,
-               service.cachedExtraction(source, outputDirectory: outputDirectory) != nil { return nil }
-            return sample
+        // A sample must read the same Original RPU as a full run, including one beside the source.
+        func prefix(_ source: URL, _ sample: RPUSample?) throws -> RPUSample? {
+            guard sample != nil else { return nil }
+            return try service.existingOriginal(source, outputDirectory: outputDirectory, runner: runner, log: log) == nil ? sample : nil
         }
-        let baseSample = useFullBase ? nil : prefix(base, sampling.basePrefix)
+        let baseSample = try useFullBase ? nil : prefix(base, sampling.basePrefix)
         var baseRPU: URL?
         do {
             if baseHasNoEmbeddedRPU {
@@ -494,7 +491,7 @@ extension HybridPlan {
         }
         let result = HybridPrepared(fixed: fixed, summary: summary, shift: generatedRPU == nil ? shift : options.shift, matches: input.sync.matches, automaticShift: input.sync.automaticShift,
                                     padded: input.sync.padded, trimmed: input.sync.trimmed, baseFrames: frameCount, baseProfile: originalBaseSummary?.profile,
-                                    unchangedBaseRPU: unchangedBaseRPU, usesVariableDonorMetadata: input.usesVariableDonorMetadata)
+                                    unchangedBaseRPU: unchangedBaseRPU)
         log(LogEvent(job: base.lastPathComponent, stage: "Hybrid RPU", source: base, level: .success, message: localized("\(summary.profileName) · shift \(shift) · RPU trimmed \(input.sync.trimmed) · RPU added \(input.sync.padded)")))
         log(LogEvent(job: base.lastPathComponent, stage: "L5", source: base, level: fixed.l5Warning ? .warning : .success, message: fixed.l5Source))
         if let l6 = fixed.l6 { log(LogEvent(job: base.lastPathComponent, stage: "L6", source: base, level: .success, message: l6.text + " · " + fixed.l6Source)) }

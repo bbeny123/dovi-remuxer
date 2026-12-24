@@ -26,7 +26,7 @@ extension DoviRemuxerAppChecks {
                 && context.analysis.reads.count == 3 && textReports(context) == 2
         }
         try expect(context.remux.items.allSatisfy { $0.status == .ready } && export.items.allSatisfy { $0.status == .ready }
-                   && hybrid.asset != nil && hybrid.detectionAllowed, "All workspaces receive the shared result")
+                   && hybrid.asset != nil && !hybrid.needsDetection, "All workspaces receive the shared result")
         try expect(probes(context) == 3, "Attaching workspaces runs one ffprobe per source")
         let count = context.logs.filter { $0.level == .command }.count
         context.inheritRemuxInputs(); export.inherit(context); hybrid.inherit(context)

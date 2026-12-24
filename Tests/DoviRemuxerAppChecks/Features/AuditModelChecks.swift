@@ -47,7 +47,7 @@ extension DoviRemuxerAppChecks {
         let rpu = try RPUFixtures.file("profile8.bin")
         let retry = HybridModel(configuration: context.configuration)
         retry.load(base: rpu, donor: movie, context: context, detect: false)
-        retry.donorAsset = nil; retry.detectionAllowed = true
+        retry.donorAsset = nil
         try expect(retry.needsDetection, "A standalone RPU Base does not hide an unread video Donor")
         retry.detect(context)
         try await waitUntil { !retry.busy }

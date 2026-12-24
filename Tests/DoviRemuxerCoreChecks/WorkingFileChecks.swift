@@ -88,6 +88,12 @@ func checkWorkingFiles(_ root: URL) throws {
         do { try workspace.removeTemporary(retained); throw NSError(domain: "Retained RPU/ProRes removed", code: 1) } catch is DoviRemuxerError { }
         try expect(FileManager.default.fileExists(atPath: retained.path), "RPU and ProRes are retained")
     }
+    let results = try WorkingFileStore(source: input, output: output, temp: root, options: WorkingFiles())
+    try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    for (kind, name) in [(WorkingFileKind.generatedRPU, "Movie.mkv.Generated.bin"), (.hybridHEVC, "Movie.mkv.Hybrid.hevc")] {
+        try Data("published result".utf8).write(to: output.appendingPathComponent(name))
+        try expect(try results.candidates(kind, recipe: layerRecipe).isEmpty, "A published \(name) with unknown settings is not a working file")
+    }
     let longInput = root.appendingPathComponent(String(repeating: "L", count: 246) + ".hevc")
     try Data("source".utf8).write(to: longInput)
     let longStore = try WorkingFileStore(source: longInput, output: output, temp: root, options: WorkingFiles())

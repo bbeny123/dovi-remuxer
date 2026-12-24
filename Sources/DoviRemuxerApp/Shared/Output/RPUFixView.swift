@@ -11,6 +11,7 @@ struct RPUFixView: View {
     let inspectL5: () -> Void
     var analysisEnabled: Binding<Bool>? = nil
     var detectL5: (() -> Void)? = nil
+    var detectL5Disabled = false
     var l5Error: String? = nil
     var resolvedL5: L5Configuration? = nil
     var resolvedL5Source: String? = nil
@@ -32,7 +33,7 @@ struct RPUFixView: View {
                 }
                 Spacer(minLength: 0)
                 if enabled {
-                    if let detectL5 { Button(localized("Detect"), action: detectL5) }
+                    if let detectL5 { Button(localized("Detect"), action: detectL5).disabled(detectL5Disabled) }
                     Button(localized("Inspect L5"), action: inspectL5)
                 }
             }.frame(minHeight: 24)

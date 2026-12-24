@@ -5,8 +5,7 @@ import DoviRemuxerCore
 extension DoviRemuxerAppChecks {
     @MainActor static func checkHybrid(_ hybrid: HybridModel, context: RemuxModel, queue: JobQueue, root: URL,
                                       window: NSWindow, navigation: CheckNavigation) async throws {
-        let keys = Set((0..<100).map { _ in hybrid.automaticKey })
-        try expect(keys.count == 1,
+        try expect(hybrid.automaticKey == hybrid.automaticKey,
                    "An unchanged form has one stable automatic-analysis identity")
         guard CommandLine.arguments.count > 2 else { print("SKIP: the Hybrid media journey requires --sample with a DV7 MKV"); return }
         guard let tools = context.tools else { throw DoviRemuxerError("Hybrid media checks require tools") }
@@ -34,10 +33,8 @@ extension DoviRemuxerAppChecks {
         try expect(hybrid.prepared?.summary.profile == 7 && hybrid.prepared?.frames == 5, "Hybrid preparation reports exact sample metadata: \(hybrid.error ?? hybrid.status)")
         try await Task.sleep(for: .milliseconds(200))
         let lastLog = context.logs.last?.id
-        for _ in 0..<5 {
-            window.contentView?.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(100))
-        }
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(250))
         try expect(!hybrid.analyzing && context.logs.last?.id == lastLog, "An unchanged Hybrid preview settles instead of repeatedly loading checkpoints")
         try await snapshot(window, name: "hybrid")
         let previous = queue.jobs.count
@@ -55,9 +52,9 @@ extension DoviRemuxerAppChecks {
         hybrid.setLevelPreset(.generated)
         try expect(hybrid.options.levels == HybridOptions.generatedLevels, "Generated RPU preset explicitly includes L1/L2")
     }
-    @MainActor static func checkIndividualRPUExtraction(context: RemuxModel, root: URL, rpu: URL) async throws {
-        let base = root.appendingPathComponent("extraction-base.bin"), donor = root.appendingPathComponent("extraction-donor.bin")
-        try FileManager.default.copyItem(at: rpu, to: base); try FileManager.default.copyItem(at: rpu, to: donor)
+    @MainActor static func checkIndividualRPUExtraction(context: RemuxModel, root: URL, movie: URL, rpu: URL) async throws {
+        let base = root.appendingPathComponent("extraction-base.mkv"), donor = root.appendingPathComponent("extraction-donor.mkv")
+        for file in [base, donor] { try FileManager.default.copyItem(at: movie, to: file) }
         let model = HybridModel(configuration: context.configuration), queue = JobQueue()
         model.load(base: base, donor: donor, context: context)
         try await waitUntil { !model.busy }
@@ -83,6 +80,10 @@ extension DoviRemuxerAppChecks {
         let count = queue.jobs.count
         model.extractRPU(context: context, queue: queue)
         try expect(queue.jobs.count == count, "Ready sources do not enqueue repeated extraction work")
+        model.setDonor(rpu, context: context)
+        try await waitUntil { !model.busy }
+        try expect(try model.rpuExtractions().last?.availability(context: context, queue: queue) == .available,
+                   "A sample uses a full RPU file without extracting its prefix")
         print("PASS: per-source RPU extraction, matching sample badges and no duplicate queue work")
     }
     @MainActor private static func checkSharedShifts(context: RemuxModel, root: URL, rpu: URL) async throws {

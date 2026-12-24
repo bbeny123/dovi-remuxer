@@ -4,7 +4,6 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkHybridAttachmentRefresh(context configured: RemuxModel, root: URL) async throws {
-        try checkHybridDiskDraft(configuration: configured.configuration, root: root)
         let context = auditContext(configured), fm = FileManager.default
         context.configuration.hybrid.attachments = .base
         context.configuration.hybrid.output = .mkv

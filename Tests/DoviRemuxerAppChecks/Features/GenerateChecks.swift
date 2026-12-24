@@ -41,10 +41,8 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !generate.analyzing && generate.canRun(context: context) }
         try await Task.sleep(for: .milliseconds(200))
         let lastLog = context.logs.last { $0.job == movie.lastPathComponent }?.id
-        for _ in 0..<5 {
-            window.contentView?.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(100))
-        }
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(250))
         try expect(!generate.analyzing && context.logs.last { $0.job == movie.lastPathComponent }?.id == lastLog, "An unchanged Generate preview settles instead of repeatedly loading metadata: " + context.logs.suffix(5).map { $0.stage + ": " + $0.message }.joined(separator: "\n"))
         try await snapshot(window, name: "generate")
         let previous = queue.jobs.count
@@ -124,10 +122,9 @@ extension DoviRemuxerAppChecks {
                    "Choosing a recorded ProRes shows its parameters and keeps the render preferences available")
         await generate.refresh(context: context, queue: queue)
         try await waitUntil { !generate.analyzing && generate.selectedProRes?.url == alternative }
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(200))
         let last = context.logs.last?.id
         await generate.refresh(context: context, queue: queue)
-        try await Task.sleep(for: .milliseconds(200))
         try expect(!generate.analyzing && context.logs.last?.id == last && generate.selectedProRes?.profile == 1 && (try FileStamp(rendered)) == stamp,
                    "manual MOV selection persists, automatic preview settles and no original render is modified")
         try FileManager.default.removeItem(at: alternative)

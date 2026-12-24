@@ -7,8 +7,9 @@ struct HybridView: View {
     let queue: JobQueue
     @State private var l5Review: (inspection: L5Inspection, analysis: Bool)?
     var body: some View {
-        let requests = (try? hybrid.rpuExtractions()) ?? []
-        let states = requests.reduce(into: [URL: RPUAvailability]()) { $0[$1.source] = hybrid.rpuAvailability($1, context: context, queue: queue) }
+        let availability = hybrid.rpuAvailabilityRequest(context)
+        let requests = availability?.scope.sources ?? []
+        let states = hybrid.visibleRPUAvailability(availability, queue: queue)
         let allocations = hybrid.diskAllocations
         let kinds = hybrid.workingKinds
         let workingDirectory = try? hybrid.directories.workingDirectory
@@ -38,7 +39,7 @@ struct HybridView: View {
                     }
                     RPUFixView(options: $hybrid.options.fix, prepared: hybrid.prepared,
                                baseRPUAvailable: hybrid.baseRPUAvailable, donorRPUAvailable: hybrid.donorRPUAvailable,
-                               chooseJSON: { hybrid.chooseJSON(l5: $0) }, saveJSON: { hybrid.saveJSON($0, name: $1) }, inspectL5: { inspectL5(false) }, detectL5: { hybrid.detectL5(analysis: false, context: context) }, l5Error: hybrid.l5Error(analysis: false), resolvedL5: hybrid.generationPrepared?.outputL5, resolvedL5Source: hybrid.generationPrepared?.outputL5Source,
+                               chooseJSON: { hybrid.chooseJSON(l5: $0) }, saveJSON: { hybrid.saveJSON($0, name: $1) }, inspectL5: { inspectL5(false) }, detectL5: { hybrid.detectL5(analysis: false, context: context) }, detectL5Disabled: hybrid.analyzing, l5Error: hybrid.l5Error(analysis: false), resolvedL5: hybrid.generationPrepared?.outputL5, resolvedL5Source: hybrid.generationPrepared?.outputL5Source,
                                resolvedL5Warning: hybrid.generationPrepared?.outputL5Warning,
                                sourceCount: [hybrid.base, hybrid.donor].compactMap { $0 }.count).disabled(hybrid.rpuSource == nil)
                 }.padding([.horizontal, .bottom], 20).padding(.top, 8).disabled(hybrid.busy) }.frame(width: 340)
@@ -113,6 +114,7 @@ struct HybridView: View {
                 }.padding([.horizontal, .bottom], 20).padding(.top, 8).disabled(hybrid.busy) }.frame(minWidth: 610, idealWidth: 740)
             }
         }.onAppear { hybrid.inherit(context) }
+        .task(id: availability) { await hybrid.refreshRPUAvailability(availability, context: context) }
         .task(id: [hybrid.refreshKey(context), hybrid.outputSubfolder]) {
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
             await hybrid.refresh(context: context, queue: queue)

@@ -36,6 +36,7 @@ public struct ProResMovie: Sendable, Identifiable {
     public var reconstructedFEL: Bool? { needsReview ? nil : provenance?.fel }
     var provenance: ProResProvenance?
     public private(set) var needsReview = false
+    let declaresPQ: Bool
     private let codec: String
     private let codecTag: String
     private let width: Int
@@ -57,7 +58,7 @@ public struct ProResMovie: Sendable, Identifiable {
         guard try FileStamp(url) == stamp else { throw DoviRemuxerError(localized("ProRes changed while reading metadata.")) }
         return Self(stamp: stamp, frames: frames,
                     fps: (stream["avg_frame_rate"] as? String).flatMap { try? MediaTime.fps($0) } ?? 0,
-                    provenance: provenance, codec: stream["codec_name"] as? String ?? "", codecTag: stream["codec_tag_string"] as? String ?? "",
+                    provenance: provenance, declaresPQ: stream["color_transfer"] as? String == "smpte2084", codec: stream["codec_name"] as? String ?? "", codecTag: stream["codec_tag_string"] as? String ?? "",
                     width: stream["width"] as? Int ?? 0, height: stream["height"] as? Int ?? 0)
     }
     func accepting(_ expected: ProResProvenance?, review: Bool) -> Self {
@@ -140,8 +141,9 @@ extension GeneratePlan {
         let resultDirectory = try outputURL().deletingLastPathComponent()
         let store = try WorkingFileStore(source: source, output: resultDirectory, temp: options.remux.tempDirectory, options: options.remux.workingFiles)
         var directories = [folder, try store.directory(.prores), source.deletingLastPathComponent(), resultDirectory]
-        for path in [options.remux.workingFiles.prores.customDirectory] where !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            directories.append(URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
+        let custom = options.remux.workingFiles.prores.customDirectory
+        if !custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            directories.append(URL(fileURLWithPath: (custom as NSString).expandingTildeInPath))
         }
         var seenDirectories: Set<String> = []
         for directory in directories where seenDirectories.insert(directory.resolvingSymlinksInPath().path).inserted {
@@ -169,6 +171,8 @@ extension GeneratePlan {
                              message: localized("Ignoring an unreadable working file: ") + candidate.path))
                 continue
             }
+            // Our own render without PQ tags came from a source tagged only in its container, so cm_analyze would read it as SDR.
+            if movie.provenance != nil, !movie.declaresPQ { continue }
             if movie.provenance == nil {
                 let expected = try records[movie.stamp.path]?.provenance ?? ProResProvenance(plan: self, video: video, fel: expectedFEL ?? false,
                     profile: options.prores == movie.stamp ? movie.bitstreamProfile : nil)

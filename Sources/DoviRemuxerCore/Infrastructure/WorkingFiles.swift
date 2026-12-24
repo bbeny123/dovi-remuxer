@@ -190,9 +190,10 @@ public struct WorkingFileStore: Sendable {
                 }
                 continue
             }
-            let plain = try filename(kind)
+            // Generate RPU and Hybrid HEVC results use the plain name, which says nothing about their settings.
+            let plain = try [.generatedRPU, .hybridHEVC].contains(kind) ? nil : filename(kind)
             let exact = try filename(kind, recipe: recipe)
-            for name in [plain, exact] {
+            for name in [plain, exact].compactMap({ $0 }) {
                 let file = directory.appendingPathComponent(name)
                 guard seen.insert(file.resolvingSymlinksInPath().path).inserted else { continue }
                 guard let current = try? FileStamp(file), !known.contains(current.path) else { continue }

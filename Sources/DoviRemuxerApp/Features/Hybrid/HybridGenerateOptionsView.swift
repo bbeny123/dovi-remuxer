@@ -31,7 +31,7 @@ struct HybridGenerateOptionsView: View {
                             movie?.url ?? hybrid.generationOptions.prores.map { URL(fileURLWithPath: $0.path) }
                         }, set: { _ in hybrid.selectProRes(nil) }),
                             error: movie == nil && hybrid.generationOptions.prores != nil ? hybrid.error : nil,
-                            validating: movie == nil && hybrid.generationOptions.prores != nil,
+                            validating: hybrid.analyzing && movie == nil && hybrid.generationOptions.prores != nil,
                             details: movieDetails,
                             removeTitle: localized("Render new"), choose: { hybrid.chooseProRes() })
                     }
@@ -118,14 +118,14 @@ struct HybridGenerateOptionsView: View {
             }
             RPUFixView(options: $hybrid.generationOptions.analysisL5, prepared: nil, baseRPUAvailable: false, donorRPUAvailable: false,
                        chooseJSON: { _ in hybrid.chooseAnalysisJSON() }, saveJSON: { hybrid.saveJSON($0, name: $1) }, inspectL5: { inspectL5(true) },
-                       analysisEnabled: $hybrid.generationOptions.separateAnalysisL5, detectL5: { hybrid.detectL5(analysis: true, context: context) }, l5Error: hybrid.l5Error(analysis: true), resolvedL5: hybrid.generationPrepared?.analysisL5, resolvedL5Source: hybrid.generationPrepared?.analysisL5Source,
+                       analysisEnabled: $hybrid.generationOptions.separateAnalysisL5, detectL5: { hybrid.detectL5(analysis: true, context: context) }, detectL5Disabled: hybrid.analyzing, l5Error: hybrid.l5Error(analysis: true), resolvedL5: hybrid.generationPrepared?.analysisL5, resolvedL5Source: hybrid.generationPrepared?.analysisL5Source,
                        resolvedL5Warning: hybrid.generationPrepared?.analysisL5Warning, sourceCount: hybrid.base == nil ? 0 : 1)
             Divider()
         }
         .task(id: cutsIdentity) {
             cutsValidation = nil
             guard let file = hybrid.generationOptions.cuts.url else { return }
-            let identity = cutsIdentity, fps = cutsFPS
+            let identity = cutsIdentity, fps = hybrid.cutsFPS
             let error = await Task.detached(priority: .utility) {
                 do { _ = try SceneCuts.read(file, fps: fps); return nil as String? }
                 catch { return error.localizedDescription }
@@ -143,12 +143,9 @@ struct HybridGenerateOptionsView: View {
         if case .file = hybrid.generationOptions.cuts { return true }
         return false
     }
-    private var cutsFPS: String {
-        hybrid.generationOptions.fps.isEmpty ? hybrid.asset?.tracks.video?.frameRate ?? "" : hybrid.generationOptions.fps
-    }
     private var cutsIdentity: String {
         guard let file = hybrid.generationOptions.cuts.url else { return "" }
-        return ((try? FileStamp(file).key) ?? file.path) + "|" + cutsFPS
+        return ((try? FileStamp(file).key) ?? file.path) + "|" + hybrid.cutsFPS
     }
     private func setting<Content: View>(_ title: String, tip: String? = nil, @ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: 8) {

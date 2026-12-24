@@ -1,6 +1,9 @@
 import Foundation
 
 extension GenerateJob {
+    // The encoder copies color tags from frames. When only the container declares PQ, cm_analyze would read the MOV as SDR.
+    private static let pqTags = "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc"
+
     private func dependency(_ tool: GenerateDependencies.FELTool) throws -> URL {
         guard let found = GenerateDependencies.dependency(tool, configuration: configuration) else {
             throw DoviRemuxerError(localized("FEL requires \(tool.name). Configure it in Settings → Tools."))
@@ -50,6 +53,7 @@ extension GenerateJob {
             return retained
         }
         if let movie = prepared.prores {
+            if !movie.declaresPQ { workspace.emit("ProRes", .warning, localized("Input does not declare PQ. Check HDR and source validity before analysis.")) }
             return try workspace.withInputs([movie.stamp]) {
                 try rememberProRes(at: movie.url, workspace: workspace, provenance: movie.provenance)
                 let bl = try removeLayers()
@@ -58,13 +62,15 @@ extension GenerateJob {
             }
         }
         if plan.source.pathExtension.lowercased() == "mov" {
+            if prepared.video.transfer != "smpte2084" { workspace.emit("ProRes", .warning, localized("Input does not declare PQ. Check HDR and source validity before analysis.")) }
             workspace.emit("ProRes", .reused, localized("Using existing ProRes without copying or re-encoding."))
             return (plan.source, prepared.frames, try FileStamp(plan.source), nil)
         }
         let profile = plan.options.profile ?? plan.options.encoder.defaultProfile
         let provenance = try ProResProvenance(plan: plan, prepared: prepared)
         let metadata = try provenance.json()
-        let signature = metadata + (plan.options.newProResID.map { "|" + $0.uuidString } ?? "")
+        // Renders without PQ tags used the previous signature.
+        let signature = "pq-tags|" + metadata + (plan.options.newProResID.map { "|" + $0.uuidString } ?? "")
         let output = try intermediateProRes(signature: signature)
         func checked(_ movie: ProResMovie) throws -> Int {
             guard movie.matches(provenance, video: prepared.video) else { throw DoviRemuxerError(localized("ProRes has a mismatched format or provenance.")) }
@@ -103,7 +109,7 @@ extension GenerateJob {
                 if sourceExtension == "hevc" { args += ["-r", rate] }
                 // FFmpeg rebases TS video and corrects transport discontinuities without -copyts.
                 if timing != nil, !isTransport { args.append("-copyts") }
-                args += ["-i", plan.source.path, "-map", "0:V:0", "-vf", "settb=expr=1/(\(rate)),setpts=N", "-r", rate, "-fps_mode", "cfr"]
+                args += ["-i", plan.source.path, "-map", "0:V:0", "-vf", "settb=expr=1/(\(rate)),setpts=N," + Self.pqTags, "-r", rate, "-fps_mode", "cfr"]
                 args += encoding + [movie.path]
                 if let raw {
                     if prepared.summary?.profile == 7, keepsBL {

@@ -55,14 +55,17 @@ public struct GenerateJob: Sendable {
                         resumeFiles: ready.files, preserveBaseTiming: plan.options.fps.isEmpty)
                 } else if plan.resolvedOutput == .rpu, let readyRPU {
                     return try workspace.withInputs(readyRPU.files) {
+                        var metadata = readyRPU.metadata
                         if !readyRPU.verified {
                             let summary = try service.summary(readyRPU.url, runner: runner, log: log)
                             try workspace.checkInputs()
-                            try store.remember(.finalRPU, recipe: recipe, files: readyRPU.files, owned: false,
-                                metadata: WorkingFileMetadata(profile: summary.profile, frames: summary.frames))
+                            metadata = WorkingFileMetadata(profile: summary.profile, frames: summary.frames)
+                            try store.remember(.finalRPU, recipe: recipe, files: readyRPU.files, owned: false, metadata: metadata)
                             workspace.emit(localized("Final RPU"), .warning, localized("Run accepted a matching working file without provenance: ") + readyRPU.url.path)
                         }
-                        return try workspace.stage("Generate RPU", inputs: [readyRPU.url], outputs: files) { try FileManager.default.copyItem(at: readyRPU.url, to: $0[0]) }
+                        let copies = try workspace.stage("Generate RPU", inputs: [readyRPU.url], outputs: files) { try FileManager.default.copyItem(at: readyRPU.url, to: $0[0]) }
+                        try store.remember(.finalRPU, recipe: recipe, files: copies, owned: true, metadata: metadata)
+                        return copies
                     }
                 } else if let generated {
                     workspace.emit(localized("Generated RPU"), .reused, generated.url.path)

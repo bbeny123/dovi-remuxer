@@ -1518,6 +1518,7 @@
 "Source changed during checks. Run Check again." = "Source changed during checks. Run Check again.";
 "Source changed while reading metadata. Retry to update it." = "Source changed while reading metadata. Retry to update it.";
 "Source changed — preview again" = "Source changed — preview again";
+"Source changed. Retry to read it again." = "Source changed. Retry to read it again.";
 "Source contains no Dolby Vision RPU." = "Source contains no Dolby Vision RPU.";
 "Source directories removed: %lld · In use: %lld" = "Source directories removed: %lld · In use: %lld";
 "Source directory is being cleaned." = "Source directory is being cleaned.";
