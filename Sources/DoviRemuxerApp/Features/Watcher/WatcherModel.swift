@@ -188,6 +188,7 @@ struct WatchedFile: Identifiable {
                               scanLevels(context.session) == maxLevels else { break }
                         guard let i = files.firstIndex(where: { $0.id == path && $0.isVisible && $0.needsProbe }) else { continue }
                         let revision = files[i].sampleRevision
+                        let shortened = remaining() < settings.timeout
                         let url = files[i].url, attempted = files[i].stamp, probe = ToolRunner(timeout: min(settings.timeout, remaining())), probeID = UUID()
                         files[i].attempted = files[i].stamp; files[i].active = true; runner = probe; context.lightRunners[probeID] = probe; context.lightInputs[probeID] = [url]
                         do {
@@ -200,7 +201,9 @@ struct WatchedFile: Identifiable {
                             }
                         } catch {
                             if generation == token, let index = files.firstIndex(where: { $0.id == path && $0.sampleRevision == revision }) {
-                                files[index].error = error.localizedDescription
+                                // The Watcher limit ended this probe early, so the next Start tries the file again.
+                                if shortened && remaining() < 0.5 { files[index].attempted = nil }
+                                else { files[index].error = error.localizedDescription }
                             }
                         }
                         context.lightRunners.removeValue(forKey: probeID); context.lightInputs.removeValue(forKey: probeID)

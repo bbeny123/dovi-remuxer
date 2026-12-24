@@ -149,11 +149,7 @@ extension RPUService {
         return try value.aligned(sourceFrames: count, frames: frames, shift: shift)
     }
 
-    public func activeArea(_ rpu: URL, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> L5Configuration {
-        try activeArea(rpu, alongside: [], runner: runner, log: log)
-    }
-
-    func activeArea(_ rpu: URL, alongside exports: [RPUExport], runner: ToolRunner, log: @escaping LogSink) throws -> L5Configuration {
-        try readExport(rpu, type: .l5, alongside: exports, runner: runner, log: log) { try L5Configuration(data: Data(contentsOf: $0)) }
+    public func activeArea(_ rpu: URL, alongside exports: [RPUExport] = [], runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> L5Configuration {
+        try readExport(rpu, type: .l5, alongside: exports, runner: runner, log: log)
     }
 }

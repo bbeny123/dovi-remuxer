@@ -24,6 +24,7 @@ struct RPUComparisonView: View {
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
             info.refresh(context: context, queue: queue)
         }
+        .onChange(of: info.scanning) { if !info.scanning { info.refresh(context: context, queue: queue) } }
         .onChange(of: info.busy) { if !info.busy { info.refresh(context: context, queue: queue) } }
         .dropDestination(for: URL.self) { urls, _ in info.acceptDrop(urls, session: context.session) }
     }
@@ -31,7 +32,7 @@ struct RPUComparisonView: View {
     private func comparisonColumns(_ availability: [URL: RPUAvailability]) -> some View {
         let comparedSource = info.analysisInputs.dropFirst().first
         let reference = info.comparisonReference.flatMap { source in
-            availability[source] == .available ? info.comparisonItem(source) : nil
+            availability[source] == .available ? info.loadedComparisonItem(source) : nil
         }
         return RememberingHSplitView(size: info.sourceColumnSize, limits: 355...440, otherMinimum: 520) {
             VStack(alignment: .leading, spacing: 10) {
@@ -130,7 +131,7 @@ struct RPUComparisonView: View {
         let isReference = source == info.comparisonReference
         let rpuAvailable = state == .available
         let badgeWidth: CGFloat = 52
-        let item = info.comparisonItem(source)
+        let item = info.loadedComparisonItem(source)
         let showsControls = !isBase && !info.originals
         let status: (title: String, detail: String, color: Color)?
         if rpuAvailable, let item, let reference {

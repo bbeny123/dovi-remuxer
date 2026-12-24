@@ -31,34 +31,31 @@ extension RPUService {
         })
     }
     func readExport<Value: Sendable>(_ rpu: URL, type: RPUExport, alongside related: [RPUExport] = [],
-                           runner: ToolRunner, log: @escaping LogSink,
-                           read: (URL) throws -> Value) throws -> Value {
+                           runner: ToolRunner, log: @escaping LogSink) throws -> Value {
         let lease = try TemporarySourceLease(input: rpu, root: temp)
         defer { withExtendedLifetime(lease) {} }
         let input = try FileStamp(rpu)
         let stamp = try Self.withOperationLock(Self.exportLock, runner: runner) {
             try exportMetadataLocked(rpu, types: [type] + related, runner: runner, log: log)[type]!
         }
-        return try readExport(rpu, input: input, stamp: stamp, runner: runner, read: read)
+        return try readExport(rpu, type: type, input: input, stamp: stamp, runner: runner)
     }
 
     /// Reads existing checkpoints through the same parsed cache, without creating files or running tools.
-    func readCachedExport<Value: Sendable>(_ rpu: URL, type: RPUExport, runner: ToolRunner,
-                                          read: (URL) throws -> Value) throws -> Value? {
+    func readCachedExport<Value: Sendable>(_ rpu: URL, type: RPUExport, runner: ToolRunner) throws -> Value? {
         let lease = try TemporarySourceLease(input: rpu, root: temp, createDirectory: false)
         defer { withExtendedLifetime(lease) {} }
         let input = try FileStamp(rpu)
         guard let stamp = cachedExportFiles(rpu)[type] else { return nil }
-        return try readExport(rpu, input: input, stamp: stamp, runner: runner, read: read)
+        return try readExport(rpu, type: type, input: input, stamp: stamp, runner: runner)
     }
 
-    private func readExport<Value: Sendable>(_ rpu: URL, input: FileStamp, stamp: FileStamp, runner: ToolRunner,
-                                            read: (URL) throws -> Value) throws -> Value {
+    private func readExport<Value: Sendable>(_ rpu: URL, type: RPUExport, input: FileStamp, stamp: FileStamp, runner: ToolRunner) throws -> Value {
         try runner.checkCancellation()
         let file = URL(fileURLWithPath: stamp.path)
         guard try FileStamp(rpu) == input, try FileStamp(file) == stamp else { throw DoviRemuxerError(localized("RPU export changed while reading metadata.")) }
         if let cached: Value = cachedExport(stamp: stamp) { return cached }
-        let value = try read(file)
+        let value = try type.read(file) as! Value
         try runner.checkCancellation()
         guard try FileStamp(rpu) == input, try FileStamp(file) == stamp else { throw DoviRemuxerError(localized("RPU export changed while reading metadata.")) }
         rememberExport(value, stamp: stamp)

@@ -157,7 +157,16 @@ public struct CapturedFrame: Sendable {
         let rawHEVC = source.pathExtension.lowercased() == "hevc"
         guard !source.isRPU else { throw DoviRemuxerError(localized("Standalone RPU contains no video. Choose a video for the L5 preview.")) }
         guard !rawHEVC || seconds == 0 else { throw DoviRemuxerError(localized("Raw HEVC has no index for fast seeking. Choose a video in a container or frame 0.")) }
-        try runner.checkCancellation()
+        // Info, Remux and queued jobs can capture the same video together, but its working folder allows one job.
+        return try RPUService.withOperationLock(frameLock, runner: runner) {
+            try captureKeyframe(source, seconds: seconds, toneMap: toneMap, videoDetails: videoDetails, tools: tools, temp: temp, runner: runner, log: log)
+        }
+    }
+
+    private static let frameLock = NSLock()
+    private static func captureKeyframe(_ source: URL, seconds: Double, toneMap: HDRToneMap, videoDetails: VideoDetails?, tools: Tools, temp: URL, runner: ToolRunner,
+                                        log: @escaping LogSink) throws -> Self {
+        let rawHEVC = source.pathExtension.lowercased() == "hevc"
         let sourceStamp = try FileStamp(source)
         let seconds = tools.l5.seek(source: sourceStamp, seconds: seconds, toneMap: toneMap, temp: temp)
         let workspace = try TaskWorkspace(input: source, kind: "frame", root: temp, runner: runner) { event in

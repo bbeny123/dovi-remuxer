@@ -7,17 +7,22 @@ extension InfoModel {
         if preparedL5Settings != settings { clearL5(keepingVideoDetails: true); preparedL5Settings = settings }
         updateL5Video(context: context)
         guard let source = captureSource else { return }
-        if !busy, let result = context.l5Preview.detection(source, settings: settings) {
+        if !capturing, let result = context.l5Preview.detection(source, settings: settings) {
             l5Detection = result; captureStamp = try? FileStamp(source)
         }
         if let tools = context.tools { automaticL5Detection = L5Detection.cached(source, settings: settings, tools: tools) }
         if l5Detection == nil, let automaticL5Detection {
             l5Detection = automaticL5Detection; captureStamp = try? FileStamp(source)
         }
+        // Restoring a frame would discard the one being read.
+        guard !capturing else { return }
         if let last = context.l5Preview.lastFrame(source, settings: settings) {
             if captured?.image != last.frame.image { captureIssue = nil }
+            // Margins typed on an undetected frame are not saved, so keep the ones already shown.
+            let keepsArea = last.area == nil && !captureDetected && captured?.image == last.frame.image
             captureStamp = last.source; captured = last.frame
-            area = last.area ?? ActiveArea(); captureDetected = last.area != nil
+            if !keepsArea { area = last.area ?? ActiveArea() }
+            captureDetected = last.area != nil
             selectedL5Sample = l5Detection?.samples.firstIndex { $0.frame?.image == last.frame.image }
             captureIndex = Int((last.frame.seconds * last.frame.video.fps).rounded())
         } else if captured == nil, l5Detection != nil { selectL5Sample(0) }
@@ -90,6 +95,7 @@ extension InfoModel {
         min(Double(Int.max / 2), max(1, (captureDuration ?? 0) * captureFPS))
     }
     func clearL5(keepingVideoDetails: Bool = false) {
+        captureGeneration += 1; captureError = nil
         captureVideo = keepingVideoDetails ? (captureVideo ?? captured?.video ?? l5Detection?.video) : nil
         captureStamp = nil
         captured = nil; captureDetected = false; captureIssue = nil; area = ActiveArea()

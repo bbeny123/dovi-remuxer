@@ -45,7 +45,7 @@ extension DoviRemuxerAppChecks {
         }
         try expect(first.findings.contains { $0.rule == .containerTitle && $0.status == .error }
                    && first.findings.contains { $0.rule == .lossless && $0.status == .info }, "GUI receives fixed severities for title and audio")
-        try expect(first.languages == ["pol", "eng"], "Check uses its own required languages instead of Remux languages")
+        try expect(first.options.subtitleLanguages == ["pol", "eng"], "Check uses its own required languages instead of Remux languages")
         info.tab = .check; info.check.selected = a
         window.setContentSize(NSSize(width: 1050, height: 800))
         try await snapshot(window, name: "info-check-small")
@@ -61,9 +61,9 @@ extension DoviRemuxerAppChecks {
         try await snapshot(window, name: "info-check-collapsed")
         info.check.selected = b
         info.tab = .information
-        try await Task.sleep(for: .milliseconds(50))
+        try await waitUntil { controlElement(window.contentView!, title: "Check section: " + CheckGroup.audio.title) == nil }
         info.tab = .check
-        try await Task.sleep(for: .milliseconds(50))
+        try await waitUntil { controlElement(window.contentView!, title: "Check section: " + CheckGroup.audio.title) != nil }
         try expect(info.check.collapsedGroups.contains(.audio), "Check section expansion survives source and tab changes")
         info.check.selected = a
         window.contentView?.layoutSubtreeIfNeeded()

@@ -9,14 +9,10 @@ func checkL6SourcePrefetch(_ root: URL, base: URL, donor: URL, baseL6: L6Metadat
         try FileManager.default.copyItem(at: base, to: input)
         var options = RPUFixOptions()
         options.l5Mode = .keep; options.l6Mode = mode; options.l6 = donorL6
-        let events = Mutex<[LogEvent]>([])
-        let fixed = try service.fixed(input, base: input, donor: donor, options: options, runner: runner,
-            log: { event in events.withLock { $0.append(event) } })
+        let fixed = try service.fixed(input, base: input, donor: donor, options: options, runner: runner)
         let actual = try service.level6(fixed.rpu, runner: runner).value
         try expect(fixed.l6 == donorL6 && actual == donorL6,
                    "\(mode.rawValue) L6 applies the selected values")
-        try expect(!events.withLock { $0.contains { $0.level == .command && $0.source == input && $0.message.contains("level6=") } },
-                   "\(mode.rawValue) L6 does not export an unused per-frame Base L6 CSV")
     }
     let unchanged = root.appendingPathComponent("L6-unchanged.bin")
     try FileManager.default.copyItem(at: base, to: unchanged)

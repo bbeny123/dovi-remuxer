@@ -29,6 +29,7 @@ struct InfoView: View {
             guard !Task.isCancelled else { return }
             info.refresh(context: context, queue: queue)
         }
+        .onChange(of: info.scanning) { if !info.scanning { info.refresh(context: context, queue: queue) } }
         .onChange(of: info.busy) { if !info.busy { info.refresh(context: context, queue: queue) } }
         .dropDestination(for: URL.self) { urls, _ in
             urls.allSatisfy { $0.pathExtension.lowercased() == "srt" } ? openSubtitles(urls) : info.acceptDrop(urls, session: context.session)

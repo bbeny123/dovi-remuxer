@@ -174,20 +174,31 @@ for (source, title) in [("Blade.Runner.2049.2017.2160p.mkv", "Blade Runner 2049"
     try expect(MediaName(URL(fileURLWithPath: "/" + source)).title == title, "clean title for \(source)")
 }
 try expect(MediaName(URL(fileURLWithPath: "/Series.S01E02.2160p.mkv")).episode == "S01E02", "episode folder token")
-try expect(MediaName.matchesSubtitle(URL(fileURLWithPath: "/Example.Film.pol.srt"), title: "Example Film"), "matching subtitle")
-try expect(!MediaName.matchesSubtitle(URL(fileURLWithPath: "/ExampleXFilm.pol.srt"), title: "Example Film"), "dots are literal")
+for (file, title) in [("Blade.Runner.2049.2017.2160p", "Blade Runner 2049"), ("Blade.Runner.2049.2160p", "Blade Runner"), ("Dune.2021.2160p", "Dune"),
+                      ("Blade Runner 2049", "Blade Runner 2049"), ("Wonder Woman 1984", "Wonder Woman 1984")] {
+    try expect(MediaName(URL(fileURLWithPath: "/\(file).mkv")).title == title, "title of \(file)")
+}
+func matchesSubtitle(_ file: String, _ title: String, year: String? = nil) -> Bool {
+    SubtitleName(URL(fileURLWithPath: "/\(file).srt")).matches(SubtitleName.normalized(title), year: year)
+}
+try expect(matchesSubtitle("Example.Film.pol", "Example Film"), "matching subtitle")
+try expect(!matchesSubtitle("ExampleXFilm.pol", "Example Film"), "dots are literal")
 for (subtitle, title, year, expected) in [("Avatar.The.Way.of.Water.2022.pl", "Avatar", "2009", false), ("Rocky.II.1979.en", "Rocky", "1976", false),
                                           ("Avatar.2009.pl", "Avatar", "2009", true), ("Avatar.pl", "Avatar", "2009", true),
                                           ("Avatar.2022.pl", "Avatar", nil, true), ("Blade.Runner.2049.2017.pl", "Blade Runner 2049", "2017", true),
                                           ("1917.2019.pl", "1917", "2019", true), ("Film.2010.Remastered.2015.pl", "Film", "2010", true)] {
-    try expect(MediaName.matchesSubtitle(URL(fileURLWithPath: "/\(subtitle).srt"), title: title, year: year) == expected,
+    try expect(matchesSubtitle(subtitle, title, year: year) == expected,
                "subtitle \(subtitle) for \(title) \(year ?? "without a year")")
 }
-try expect(!MediaName.matchesSubtitle(URL(fileURLWithPath: "/Example.Film2.pol.srt"), title: "Example Film"), "title boundary")
-try expect(MediaName.matchesSubtitle(URL(fileURLWithPath: "/Film.[Cut].eng.srt"), title: "Film [Cut]"), "regex metacharacters are literal")
+try expect(!matchesSubtitle("Example.Film2.pol", "Example Film"), "title boundary")
+try expect(matchesSubtitle("Film.[Cut].eng", "Film [Cut]"), "regex metacharacters are literal")
 for name in ["Film.pol.forced.srt", "Film-FORCED.pl.srt", "Film.FORCED.pol.srt"] {
     let track = Subtitles.track(at: URL(fileURLWithPath: "/" + name))
     try expect(track.language == "pol" && track.forced, "language and forced are independent: \(name)")
+}
+for (name, language, sdh) in [("Film.en.hi.srt", "eng", true), ("Film.en.sdh.srt", "eng", true), ("Film.hi.srt", "hin", false)] {
+    let track = Subtitles.track(at: URL(fileURLWithPath: "/" + name))
+    try expect(track.language == language && track.hearingImpaired == sdh, "HI beside a language means hearing impaired: \(name) \(track.language)")
 }
 try expect(!Subtitles.track(at: URL(fileURLWithPath: "/Forced.Notice.pol.srt")).forced, "forced in the movie title is not a suffix flag")
 for (source, expected) in [

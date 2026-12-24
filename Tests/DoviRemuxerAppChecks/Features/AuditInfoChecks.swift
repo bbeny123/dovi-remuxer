@@ -110,7 +110,7 @@ extension DoviRemuxerAppChecks {
         try fm.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: b)
         let info = InfoModel(), session = SourceSession(), queue = JobQueue()
         info.setInputs([a, b], session: session); info.reports = ["Previous report"]
-        info.perform(.report, context: context, queue: queue, analyzeAll: true)
+        info.perform(.report, context: context, queue: queue)
         try await waitUntil { fm.fileExists(atPath: gate.entered.path) }
         try Data("Replaced RPU".utf8).write(to: a)
         gate.release()
@@ -130,7 +130,7 @@ extension DoviRemuxerAppChecks {
         try fm.removeItem(at: source); try fm.copyItem(at: fixture, to: source)
         captureGate.release()
         try await waitUntil { !l5.busy }
-        try expect(l5.l5Detection == nil && l5.captured == nil && l5.error != nil,
+        try expect(l5.l5Detection == nil && l5.captured == nil && l5.captureError != nil,
                    "A source replaced between L5 samples cannot publish mixed detection data")
         l5.perform(.detectL5, context: l5Context, queue: queue)
         try await waitUntil { !l5.busy }

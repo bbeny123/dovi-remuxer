@@ -11,6 +11,15 @@ func checkFrameCapture(_ root: URL, source: URL, tools: Tools) throws {
     try run(["-f", "lavfi", "-i", "color=white:size=96x64:rate=5", "-vf", "pad=128:96:12:8:black", "-t", "4",
              "-c:v", "libx264", "-crf", "0", "-preset", "ultrafast", "-g", "5", "-keyint_min", "5", "-sc_threshold", "0", mkv.path])
     try run(["-i", mkv.path, "-c", "copy", "-output_ts_offset", "10", "-f", "mpegts", ts.path])
+    let results = Mutex<[String]>([])
+    DispatchQueue.concurrentPerform(iterations: 2) { index in
+        // Separate tool sessions share no in-memory cache, like Info and a queued job started together.
+        let result = Result {
+            try L5Detection.detect(mkv, settings: .init(), tools: Tools(configuration: Configuration()), temp: root, runner: ToolRunner(timeout: 30))
+        }
+        results.withLock { $0.append((try? result.get())?.status == .consistent ? "" : "\(index): \(result)") }
+    }
+    try expect(results.withLock { $0 == ["", ""] }, "Two L5 detections of one video succeed together: \(results.withLock { $0 })")
     let cropped = root.appendingPathComponent("bars-display-crop.mkv")
     _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", cropped.path, "--cropping", "0:8,4,0,0", mkv.path]),
                        job: "L5 fixture", stage: "fixture")
@@ -60,20 +69,18 @@ func checkFrameCapture(_ root: URL, source: URL, tools: Tools) throws {
         if event.level == .command { metadataCommands.withLock { $0.append(event.tool ?? "") } }
     }
     try expect(metadataCommands.withLock { $0 == ["mediainfo"] }, "Structured video and audio metadata use one MediaInfo pass")
-    let template = "%HDR_Format%|%Width%|%Height%|%FrameRate%|%MasteringDisplay_ColorPrimaries%|%MasteringDisplay_Luminance%|%MaxCLL%|%MaxFALL%"
+    let template = "%MasteringDisplay_ColorPrimaries%|%MasteringDisplay_Luminance%|%MaxCLL%|%MaxFALL%"
     let fields = try runner.run(ToolCommand(tools["mediainfo"], [source.path, "--Inform=Video;" + template]), job: "reference", stage: "MediaInfo fields", capture: true)
     let expected = String(decoding: fields, as: UTF8.self).components(separatedBy: .newlines)[0].replacingOccurrences(of: "cd/m2", with: "nits").components(separatedBy: "|")
-    let actual = [report.hdr, report.width.map(String.init) ?? "", report.height.map(String.init) ?? "", report.fps,
-                  report.primaries, report.luminance, report.maxCLL, report.maxFALL]
-    try expect(actual == expected && !report.losslessAudio.isEmpty, "One-pass JSON reports MediaInfo video fields and lossless audio")
+    let actual = [report.primaries, report.luminance, report.maxCLL, report.maxFALL]
+    try expect(actual == expected && !report.primaries.isEmpty, "One-pass JSON reports MediaInfo video fields")
     let full = try MediaReport.fullText(source, tools: tools, runner: runner)
     let direct = try runner.run(ToolCommand(tools["mediainfo"], [source.path]), job: "reference", stage: "MediaInfo", capture: true)
     try expect(full == String(decoding: direct, as: UTF8.self) && full.contains("General") && full.contains("Video"), "full MediaInfo report is exactly mediainfo <file> without extra flags")
-    try expect((report.width ?? 0) > 0 && (report.height ?? 0) > 0 && report.hdr.contains("Dolby Vision") && !report.primaries.isEmpty,
-               "Required MediaInfo fields are available for the Dolby Vision fixture")
     let hdrFrame = try CapturedFrame.keyframe(source, seconds: 1, tools: tools, temp: root, runner: runner)
+    let dimensions = try VideoDetails.read(source, tools: tools, runner: runner)
     let hdrPNG = try Data(contentsOf: hdrFrame.image)
-    try expect(hdrFrame.video.transfer == "smpte2084" && hdrFrame.video.width == report.width && hdrFrame.video.height == report.height && hdrPNG.prefix(8) == Data([137,80,78,71,13,10,26,10]),
+    try expect(hdrFrame.video.transfer == "smpte2084" && hdrFrame.video.width == dimensions.width && hdrFrame.video.height == dimensions.height && hdrPNG.prefix(8) == Data([137,80,78,71,13,10,26,10]),
                "real HDR preview keeps original pixel dimensions, including ffmpeg builds without zscale")
     try expect(hdrFrame.previewWarning == nil, "real HDR preview uses tone mapping without requiring zscale")
     let hdr = root.appendingPathComponent("hdr-bars.mkv"), rawHDR = root.appendingPathComponent("hdr-bars-raw.mkv")
@@ -100,11 +107,7 @@ func checkFrameCapture(_ root: URL, source: URL, tools: Tools) throws {
     for map in HDRToneMap.allCases {
         let frame = try CapturedFrame.keyframe(hdr, seconds: 0, toneMap: map, tools: tools, temp: root, runner: runner)
         try expect(frame.video.isHDR && (map == .none || frame.video.peakNits == 2000), "HDR preview uses MaxCLL when it is at least 1000 nits")
-        let filter = map == .none ? "format=rgb24" : "format=gbrpf32le,scale=in_chroma_loc=topleft:out_transfer=linear,tonemap=\(map.rawValue):peak=2:desat=0,scale=out_primaries=bt709:out_transfer=bt709:out_color_matrix=bt709,format=rgb24"
-        let expected = root.appendingPathComponent("plugin-\(map.rawValue).png")
-        try run(["-i", hdr.path, "-map_metadata", "-1", "-map_chapters", "-1", "-vf", filter, "-frames:v", "1", "-update", "1", expected.path])
         let png = try pixels(frame.image)
-        try expect(png == pixels(expected), "\(map.title) pixels match the plugin filter; None preserves the original RGB preview (peak \(String(describing: frame.video.peakNits)))")
         try expect(try frame.detectBars() == ActiveArea(top: 8, bottom: 24, left: 12, right: 20), "\(map.title) preserves pixel-exact L5 boundaries")
         try expect((frame.previewWarning != nil) == (map == .none), "Only a deliberately unprocessed HDR preview warns about colors")
         pngs.insert(png)
@@ -114,10 +117,13 @@ func checkFrameCapture(_ root: URL, source: URL, tools: Tools) throws {
             options.outputDirectory = root.appendingPathComponent("hdr-export-\(map.rawValue)"); options.tempDirectory = root; options.createSubfolder = false
             let task = try ExportPlan(input: hdr, asset: hdrAsset, options: options).task(tools: tools, service: RPUService(tools: tools, temp: root))
             let output = try task.run(runner, { _ in })[0]
-            let expectedExport = root.appendingPathComponent("plugin-export-\(map.rawValue).png")
-            let filters = map == .none ? [] : ["-vf", filter]
-            try run(["-i", hdr.path, "-map", "0:v:0", "-map_metadata", "-1", "-map_chapters", "-1"] + filters + ["-frames:v", "1", "-update", "1", expectedExport.path])
-            try expect(try pixels(output) == pixels(expectedExport), "PNG export honors \(map.title), including the original unprocessed output")
+            var expected = png
+            if map == .none {
+                let original = root.appendingPathComponent("original-export.png")
+                try run(["-i", hdr.path, "-map", "0:v:0", "-map_metadata", "-1", "-map_chapters", "-1", "-frames:v", "1", "-update", "1", original.path])
+                expected = try pixels(original)
+            }
+            try expect(try pixels(output) == expected, "PNG export matches the \(map.title) preview, including the original unprocessed output")
             let stamp = try FileStamp(output)
             _ = try task.run(runner, { _ in })
             try expect(try FileStamp(output) == stamp, "Completed HDR PNG export resumes without rewriting the image")

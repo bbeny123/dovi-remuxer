@@ -44,7 +44,7 @@ struct CheckView: View {
     }
     private func card(_ source: URL, state: RPUAvailability?) -> some View {
         let selected = check.selected == source
-        func select() { check.selected = source; info.detectionAllowed = true }
+        func select() { check.selected = source }
         let assessment: CheckAssessment? = if case .report(let report) = check.outcomes[source] { report.assessment } else { nil }
         let status: CheckStatus? = if check.activeSource == source || check.queuedRPUCheck(source) { nil }
             else if case .failure = check.outcomes[source] { .error }

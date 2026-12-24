@@ -244,7 +244,7 @@ extension DoviRemuxerAppChecks {
         let context = RemuxModel(), hybrid = HybridModel(configuration: context.configuration), info = InfoModel()
         context.session.add([base, donor, alternate]); context.session.setDonor(donor)
         hybrid.synchronizeSources(context)
-        info.inherit(context.session, detect: false)
+        info.inherit(context.session)
         info.setAnalysisReference(donor, session: context.session)
         hybrid.synchronizeSources(context)
         try expect(context.session.inputs.first == donor && hybrid.base == base && hybrid.donor == donor,

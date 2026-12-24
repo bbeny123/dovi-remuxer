@@ -25,7 +25,7 @@ extension DoviRemuxerAppChecks {
             switch workspace {
             case "Export": exports.synchronizeSources(context); exports.analyzeSelected(context: context)
             case "Hybrid": hybrid.load(base: a, donor: b, context: context)
-            default: info.inherit(context.session, detect: false); info.detect(context: context, queue: queue)
+            default: info.inherit(context.session); info.perform(.report, context: context, queue: queue)
             }
             try await waitUntil { FileManager.default.fileExists(atPath: gate.entered.path) }
             guard let operation = context.lightRunners.first(where: {

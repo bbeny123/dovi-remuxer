@@ -62,7 +62,7 @@ extension DoviRemuxerAppChecks {
             try expect(info.comparisonItem(files[2]) != nil, "Stopping one pair does not suppress a different selected pair")
             info.comparedSource = files[1]
             if inject {
-                info.detect(context: context, queue: queue)
+                info.prepareComparison(context: context, queue: queue)
                 try await waitUntil { !info.busy }
                 try expect(info.comparisonItem(files[1]) != nil, "Explicit processing retries a stopped pair")
             } else {

@@ -71,7 +71,7 @@ extension DoviRemuxerAppChecks {
         info.perform(.detectL5, context: context, queue: queue)
         try await waitUntil { !info.busy }
         let area = ActiveArea(top: 8, bottom: 24, left: 12, right: 20)
-        try expect(info.error == nil && info.l5Detection?.status == .consistent && info.l5Detection?.samples.count == 3 && info.area == area,
+        try expect(info.captureError == nil && info.l5Detection?.status == .consistent && info.l5Detection?.samples.count == 3 && info.area == area,
                    "L5 auto detection displays the consensus from three real keyframes")
         try expect(info.l5Detection?.samples.map(\.requestedSeconds) == [1,2,3], "Auto detection uses source duration independently of the global sample")
         var majority = info.l5Detection!
@@ -141,12 +141,12 @@ extension DoviRemuxerAppChecks {
         info.captureIndex = 0
         info.perform(.capture, context: context, queue: queue)
         try await waitUntil { !info.busy }
-        try expect(info.error == nil && info.captured?.seconds == 0 && info.l5Detection?.samples[1].frame?.seconds == 2,
+        try expect(info.captureError == nil && info.captured?.seconds == 0 && info.l5Detection?.samples[1].frame?.seconds == 2,
                    "Capturing a preview leaves the selected sample unchanged")
         let captureCommands = context.logs.filter { $0.level == .command }.count
         info.changeL5Sample(context: context)
         try expect(context.logs.filter { $0.level == .command }.count == captureCommands, "Replacing a sample uses the displayed cached frame without another tool call")
-        try expect(info.error == nil && info.l5Detection?.samples[1].frame?.seconds == 0 && info.l5Detection?.status == .consistent,
+        try expect(info.captureError == nil && info.l5Detection?.samples[1].frame?.seconds == 0 && info.l5Detection?.status == .consistent,
                    "Replacing one selected sample updates the consensus")
         try expect(try images.map { try FileStamp($0) } == stamps, "Replacement retains the other cached frames without rewriting them")
         info.captureIndex = 5
@@ -380,11 +380,11 @@ extension DoviRemuxerAppChecks {
         try expect(info.l5Detection == nil && info.captured == nil, "Changing the source clears previous sample results")
         info.perform(.detectL5, context: context, queue: queue)
         try await waitUntil { !info.busy }
-        try expect(info.error?.contains("no index") == true, "Raw HEVC auto detection explains the seeking limitation")
+        try expect(info.captureError?.contains("no index") == true, "Raw HEVC auto detection explains the seeking limitation")
         info.captureIndex = 0
         info.perform(.capture, context: context, queue: queue)
         try await waitUntil { !info.busy }
-        try expect(info.captured != nil && info.error == nil, "Raw HEVC retains its manual first-frame preview")
+        try expect(info.captured != nil && info.captureError == nil, "Raw HEVC retains its manual first-frame preview")
         let backgroundSource = root.appendingPathComponent("l5-background.mkv")
         try FileManager.default.copyItem(at: source, to: backgroundSource)
         let tools = context.tools!, settings = context.configuration.l5Settings
@@ -469,7 +469,7 @@ extension DoviRemuxerAppChecks {
         try expect(info.busy && info.captureDuration == 4, "Shared metadata arrives while the first L5 detection is still running")
         gate.release()
         try await waitUntil { !info.busy }
-        try expect(info.error == nil && info.l5Detection?.samples.count == 3 && info.captured != nil,
+        try expect(info.captureError == nil && info.l5Detection?.samples.count == 3 && info.captured != nil,
                    "The first detection publishes samples and preview even when shared metadata arrives during capture")
 
         let (shared, sharedGate) = try gatedAuditContext(configured, tool: "ffprobe", root: root.appendingPathComponent("l5-shared-preview"))

@@ -68,50 +68,14 @@ extension DoviRemuxerAppChecks {
             try await waitUntil { !info.busy }
             try expect(info.error == nil && info.reports.count == 2 && info.reports.allSatisfy { $0.contains("Frames:") && $0.contains("MediaInfo\n\nNot applicable") },
                        "Standalone RPU reports retain the RPU summary and include a MediaInfo section anchor for mixed-source diffs")
-            context.configuration.comparisonAutoShiftFallback = false
-            info.showingFrame = true
-            info.perform(.frame, context: context, queue: queue)
-            try await waitUntil { !info.busy }
-            try expect(info.error != nil && info.frameReports.isEmpty, "Ambiguous short cuts require a manual shift")
             context.configuration.comparisonAutoShiftFallback = true
-            info.perform(.frame, context: context, queue: queue)
-            try await waitUntil { !info.busy }
-            try expect(info.error == nil && info.resolvedShift == 0 && !info.warnings.isEmpty && info.shift.isEmpty
-                       && context.session.shift(reference, second) == nil,
-                       "Optional Auto fallback shows a warning, leaves Auto empty and never remembers zero as a detected shift")
-            try await snapshot(window, name: "info-fallback-footer")
-            info.perform(.frame, context: context, queue: queue)
-            try await waitUntil { !info.busy }
-            try expect(!info.warnings.isEmpty && context.session.shift(reference, second) == nil,
-                       "Cached fallback retains its warning and cannot poison the app-wide shift cache")
-            context.session.rememberShift(1, a: reference, b: second)
-            info.perform(.frame, context: context, queue: queue)
-            try await waitUntil { !info.busy }
-            try expect(info.resolvedShift == 1 && info.warnings.isEmpty && info.shift.isEmpty,
-                       "A later app-wide detected shift supersedes a cached fallback while preserving Auto")
-            info.setShift("", session: context.session)
-            let fallbackComparison = try service.compare([RPUComparisonInput(reference, shift: 0), RPUComparisonInput(second)],
-                trimStart: 0, trimEnd: 0, allowZeroShiftFallback: true, runner: ToolRunner())
-            try expect(fallbackComparison[1].shiftFallback && !fallbackComparison[0].shiftFallback,
-                       "RPU normalization identifies the specific donor that needed fallback")
             var hybridOptions = HybridOptions(input: reference, configuration: context.configuration)
             hybridOptions.output = .rpu
             let hybridPlan = try HybridPlan(base: reference, donor: second, options: hybridOptions)
             do { _ = try hybridPlan.prepare(service: service, runner: ToolRunner()); throw DoviRemuxerError("Hybrid used Info fallback") }
             catch CutAlignmentError.insufficientCuts { }
             context.configuration.comparisonAutoShiftFallback = false
-            info.setShift("-", session: context.session)
-            info.perform(.frame, context: context, queue: queue)
-            try expect(!info.busy && info.error?.contains("Invalid shift") == true, "Incomplete manual shift is rejected rather than treated as Auto")
-            info.frameIndex = 0; info.setShift("-1", session: context.session)
-            info.perform(.frame, context: context, queue: queue)
-            try await waitUntil { !info.busy }
-            try expect(info.error == nil && info.resolvedShift == -1 && info.frameReports.count == 2 && info.frameReports[1] == nil,
-                       "Negative manual shift maps A frame zero outside B without substituting a different frame")
-            info.setShift("", session: context.session)
-            info.perform(.frame, context: context, queue: queue)
-            try await waitUntil { !info.busy }
-            try expect(info.error != nil && info.resolvedShift == nil && info.shift.isEmpty, "Clearing shift restores automatic alignment instead of retaining the manual value")
+            info.showingFrame = true
             info.frameIndex = 5; info.setShift("0", session: context.session)
             info.perform(.frame, context: context, queue: queue)
             try await waitUntil { !info.busy }
@@ -157,7 +121,7 @@ extension DoviRemuxerAppChecks {
         info.captureIndex = 10
         info.perform(.capture, context: context, queue: queue)
         try await waitUntil { !info.busy }
-        try expect(info.captured?.video.width == 128 && info.area == ActiveArea(top: 8, bottom: 24, left: 12, right: 20) && info.error == nil,
+        try expect(info.captured?.video.width == 128 && info.area == ActiveArea(top: 8, bottom: 24, left: 12, right: 20) && info.captureError == nil,
                    "L5 decodes a bounded real keyframe and shows exact detected geometry without requiring Dolby Vision")
         try expect(info.captureFPS == 5 && abs((info.captured?.seconds ?? -1) - 2) < 0.001 && !info.needsFPSOverride,
                    "L5 selects frame 10 at 2 seconds without manual FPS: frame \(info.captureIndex), time \(info.captured?.seconds ?? -1), FPS \(info.captureFPS)")
@@ -354,7 +318,7 @@ extension DoviRemuxerAppChecks {
         info.perform(.report, context: context, queue: queue, cachedOnly: true)
         try expect(info.analysisInputs == [a] && info.reports == [original[0]] && queue.jobs.count == jobs,
                    "Selecting the reference previews one cached report without scheduling work")
-        info.selectAnalysisSource(b); info.addComparisonInputs([c], session: context.session)
+        info.selectAnalysisSource(b); info.setInputs([c], session: context.session)
         info.perform(.report, context: context, queue: queue, cachedOnly: true)
         try expect(info.usesSourceList && info.analysisInputs == [a, b] && info.reports == original,
                    "Adding source three switches layouts without discarding the active pair or reports")
@@ -449,8 +413,8 @@ extension DoviRemuxerAppChecks {
             } == ["Not selected", "Selected"]
         }
         try await pressControl("Inject \(sources[1].lastPathComponent)", in: window)
-        try await Task.sleep(for: .milliseconds(20))
-        try expect(model.comparisonInject.contains(sources[1]) && model.comparedSource == sources[2], "Inject checkbox toggles without selecting its card")
+        try await waitUntil { model.comparisonInject.contains(sources[1]) }
+        try expect(model.comparedSource == sources[2], "Inject checkbox toggles without selecting its card")
         guard let inject = controlElement(host, title: "Inject \(sources[1].lastPathComponent)") else { throw DoviRemuxerError("Missing Inject control") }
         let injectFrame = controlFrame(inject)
         let labelPoint = window.convertPoint(fromScreen: NSPoint(x: injectFrame.maxX - 3, y: injectFrame.midY))
@@ -480,34 +444,28 @@ extension DoviRemuxerAppChecks {
         try expect(model.comparedSource == sources[2], "A native click in another field commits the previous Shift and transfers focus without selecting its card")
         window.makeFirstResponder(nil)
         try await pressControl("Comparison reference: \(sources[1].lastPathComponent)", in: window)
-        try await Task.sleep(for: .milliseconds(20))
-        try expect(model.comparisonReference == sources[1] && model.comparedSource == sources[2], "The reference button changes only the comparison reference")
+        try await waitUntil { model.comparisonReference == sources[1] }
+        try expect(model.comparedSource == sources[2], "The reference button changes only the comparison reference")
         try await pressControl("Remove \(sources[2].lastPathComponent)", in: window)
-        try await Task.sleep(for: .milliseconds(20))
-        try expect(!model.comparisonSources.contains(sources[2]) && model.comparedSource != sources[2], "Remove deletes the source without reselecting it")
+        try await waitUntil { !model.comparisonSources.contains(sources[2]) }
+        try expect(model.comparedSource != sources[2], "Remove deletes the source without reselecting it")
         model.comparedSource = sources[0]
         model.comparisonInject = [sources[1]]; model.setComparisonShift("24", source: sources[1])
         try await pressControl("Working base: \(sources[1].lastPathComponent)", in: window)
-        try await Task.sleep(for: .milliseconds(20))
-        try expect(model.comparisonBase == sources[1] && model.comparisonReference == sources[1]
+        try await waitUntil { model.comparisonBase == sources[1] }
+        try expect(model.comparisonReference == sources[1]
                    && model.comparedSource == sources[0] && model.comparisonInject.isEmpty,
                    "The Base pin changes the working base without selecting its card or changing the comparison reference")
-        let pinned = try sources.prefix(2).map { source -> CGFloat in
-            guard let control = controlElement(host, title: "Working base: \(source.lastPathComponent)") else {
-                throw DoviRemuxerError("Missing Base pin")
-            }
-            return controlFrame(control).midY
+        func basePositions() -> [CGFloat] {
+            host.layoutSubtreeIfNeeded()
+            return sources.prefix(2).compactMap { controlElement(host, title: "Working base: \($0.lastPathComponent)").map { controlFrame($0).midY } }
         }
-        try expect(pinned[1] > pinned[0] && model.comparisonSources == Array(sources.prefix(2)),
-                   "The Base is displayed first without changing the stored insertion order")
+        // The Base is displayed first without changing the stored insertion order.
+        try await waitUntil { let y = basePositions(); return y.count == 2 && y[1] > y[0] }
+        try expect(model.comparisonSources == Array(sources.prefix(2)), "Pinning the Base keeps the stored insertion order")
         try await pressControl("Working base: \(sources[0].lastPathComponent)", in: window)
-        try await Task.sleep(for: .milliseconds(20))
-        guard let firstPin = controlElement(host, title: "Working base: \(sources[0].lastPathComponent)"),
-              let secondPin = controlElement(host, title: "Working base: \(sources[1].lastPathComponent)") else {
-            throw DoviRemuxerError("Missing Base pins after restoring Base")
-        }
-        try expect(controlFrame(firstPin).midY > controlFrame(secondPin).midY
-                   && model.comparisonReference == sources[1] && model.comparedSource == sources[0],
+        try await waitUntil { let y = basePositions(); return y.count == 2 && y[0] > y[1] }
+        try expect(model.comparisonReference == sources[1] && model.comparedSource == sources[0],
                    "Changing Base back restores insertion order and preserves both preview choices")
         print("PASS: compact source cards preserve Inject, Shift editing, independent reference/Base selection, display-only pinning and removal")
         try await checkInfoSourceLayout(context: context, sources: sources, window: window)

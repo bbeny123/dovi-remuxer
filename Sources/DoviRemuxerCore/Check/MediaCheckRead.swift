@@ -2,7 +2,7 @@ import Foundation
 
 extension CheckReport {
     public static func read(_ source: URL, inspector: Inspector, service: RPUService, options: CheckOptions,
-                            languages: [String], outputDirectory: URL? = nil, cachedRPUOnly: Bool = false,
+                            outputDirectory: URL? = nil, cachedRPUOnly: Bool = false,
                             metadata: MediaAsset? = nil, metadataStamp: FileStamp? = nil, videoDetails: VideoDetails? = nil,
                             runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> CheckReport {
         var subtitleStamps: [CheckSubtitleInput]?
@@ -66,7 +66,7 @@ extension CheckReport {
             if let subtitleStamps, try Subtitles.discover(beside: source).map({ CheckSubtitleInput($0.source, readContents: options.checksExternalSubtitleContents) }) != subtitleStamps {
                 throw DoviRemuxerError(localized("Source changed during checks. Run Check again."))
             }
-            let findings = facts.evaluate(source: source, options: options, languages: languages)
+            let findings = facts.evaluate(source: source, options: options)
             let audio = facts.asset?.tracks.filter { $0.kind == .audio } ?? []
             let audioText: String
             if raw { audioText = "" }
@@ -78,7 +78,7 @@ extension CheckReport {
                                      video: video,
                                      cm: facts.summary == nil ? "" : facts.cm, audio: audioText,
                                      duration: facts.asset?.duration.flatMap { $0.isFinite && $0 > 0 && $0 < 10_000_000_000 ? $0 : nil },
-                                     checkedAt: Date(), options: options, languages: languages)
+                                     checkedAt: Date(), options: options)
         } catch is CancellationError { throw CancellationError() }
         catch { throw CheckReadFailure(error.localizedDescription, externalSubtitles: subtitleStamps) }
     }
@@ -99,12 +99,12 @@ extension CheckReport {
             }
             // Filename and language checks also include nearby SRT files.
             let rules: Set<CheckRule> = [.externalSubtitles, .subtitleEncoding, .subtitleSyntax, .italics, .topAlignment, .filename, .languages]
-            let updated = Dictionary(grouping: facts.evaluate(source: source, options: options, languages: languages), by: \.rule)
+            let updated = Dictionary(grouping: facts.evaluate(source: source, options: options), by: \.rule)
             let previous = Dictionary(grouping: findings, by: \.rule)
             let findings = CheckRule.allCases.flatMap { (rules.contains($0) ? updated[$0] : previous[$0]) ?? [] }
             return CheckReport(source: source, stamp: stamp, rpuStamp: rpuStamp, noRPU: noRPU, rpuUnchecked: rpuUnchecked,
                                externalSubtitles: subtitleStamps, findings: findings, video: video, cm: cm, audio: audio,
-                               duration: duration, checkedAt: Date(), options: options, languages: languages)
+                               duration: duration, checkedAt: Date(), options: options)
         } catch is CancellationError { throw CancellationError() }
         catch { throw CheckReadFailure(error.localizedDescription, externalSubtitles: subtitleStamps) }
     }
@@ -127,12 +127,12 @@ private extension CheckFacts {
         summary = service.cachedSummary(rpu)
         let cutRules: [CheckRule] = [.firstCut, .lastCut, .startCuts, .endCuts]
         if cutRules.contains(where: options.enabled) {
-            do { cuts = try service.readCachedExport(rpu, type: .cuts, runner: runner) { try SceneCuts.read($0) } }
+            do { cuts = try service.readCachedExport(rpu, type: .cuts, runner: runner) }
             catch is CancellationError { throw CancellationError() }
             catch { for rule in cutRules { failures[rule] = error.localizedDescription } }
         }
         if options.enabled(.l5) {
-            do { l5 = try service.readCachedExport(rpu, type: .l5, runner: runner) { try L5Configuration(data: Data(contentsOf: $0)) } }
+            do { l5 = try service.readCachedExport(rpu, type: .l5, runner: runner) }
             catch is CancellationError { throw CancellationError() }
             catch { failures[.l5] = error.localizedDescription }
         }

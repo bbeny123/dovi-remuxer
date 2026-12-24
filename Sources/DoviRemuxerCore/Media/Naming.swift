@@ -5,8 +5,11 @@ public struct MediaName: Sendable {
     public let episode: String?
     /// Release year removed from a film title.
     let year: String?
-    public init(_ input: URL) {
-        let stem = input.deletingPathExtension().lastPathComponent
+    public init(_ input: URL) { self.init(stem: input.deletingPathExtension().lastPathComponent) }
+    init(stem: String) {
+        // Release names use dots. In a name with spaces, a year is part of the title, as in Blade Runner 2049.
+        let removesYear = !stem.contains(where: \.isWhitespace)
+        func withoutYear(_ text: String) -> String { removesYear ? Self.withoutYear(text) : text }
         let episodePattern = #"(?i)\bS([0-9]{1,3})E([0-9]{1,3})\b"#
         let dotted = stem.replacingOccurrences(of: ".", with: " ").replacingOccurrences(of: "_", with: " ")
         if let regex = try? NSRegularExpression(pattern: episodePattern),
@@ -15,14 +18,14 @@ public struct MediaName: Sendable {
            let season = Range(match.range(at: 1), in: dotted), let number = Range(match.range(at: 2), in: dotted) {
             let token = String(format: "S%02dE%02d", Int(dotted[season])!, Int(dotted[number])!)
             episode = token; year = nil
-            title = Self.spaces(Self.withoutYear(String(dotted[..<range.lowerBound])) + " " + token)
+            title = Self.spaces(withoutYear(String(dotted[..<range.lowerBound])) + " " + token)
         } else {
             episode = nil
-            title = Self.spaces(Self.withoutYear(dotted))
+            title = Self.spaces(withoutYear(dotted))
             year = title == Self.spaces(dotted) ? nil : Self.years(dotted).last.map(String.init)
         }
     }
-    private static func years(_ text: String) -> [Substring] {
+    fileprivate static func years(_ text: String) -> [Substring] {
         text.split(whereSeparator: \.isWhitespace).filter { $0.wholeMatch(of: #/(?:19|20)[0-9]{2}/#) != nil }
     }
     private static func withoutYear(_ text: String) -> String {
@@ -30,7 +33,7 @@ public struct MediaName: Sendable {
         let title = text[..<year.startIndex]
         return title.allSatisfy(\.isWhitespace) ? text : String(title)
     }
-    private static func spaces(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    fileprivate static func spaces(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
     private static func cleaned(_ text: String) -> String {
         let parts = text.components(separatedBy: CharacterSet(charactersIn: "/:\0"))
         return parts.count == 1 ? text.trimmingCharacters(in: .whitespacesAndNewlines) : spaces(parts.joined())
@@ -52,23 +55,37 @@ public struct MediaName: Sendable {
     public static func derivedName(_ input: URL, suffix: String) throws -> String {
         try safeComponent(input.lastPathComponent + "." + suffix)
     }
-    /// With a release year, a different year after the title means another film, such as a sequel.
-    public static func matchesSubtitle(_ subtitle: URL, title: String, year: String? = nil) -> Bool {
-        func normalized(_ value: String) -> String {
-            spaces(value.replacingOccurrences(of: ".", with: " ").replacingOccurrences(of: "_", with: " ")).lowercased()
-        }
-        let name = normalized(subtitle.deletingPathExtension().lastPathComponent)
-        let base = normalized(title)
-        guard subtitle.pathExtension.lowercased() == "srt",
-              name == base || name.hasPrefix(base + " ") || name.hasPrefix(base + "-") else { return false }
-        let years = years(String(name.dropFirst(base.count)))
-        return year.map { years.isEmpty || years.contains(Substring($0)) } ?? true
+    /// Removes release tags or a trailing year in parentheses from a container title.
+    static func cleanTitle(_ title: String) -> String {
+        let name = MediaName(stem: title)
+        if name.episode != nil || !title.contains(where: \.isWhitespace) { return name.title }
+        return spaces(title.replacing(#/\s*\((?:19|20)[0-9]{2}\)\s*$/#, with: ""))
+    }
+}
+
+/// Subtitle filename prepared once, then matched against every film in its folder.
+public struct SubtitleName {
+    let file: URL
+    private let name: String
+    public init(_ file: URL) { self.file = file; name = Self.normalized(file.deletingPathExtension().lastPathComponent) }
+    public static func normalized(_ text: String) -> String {
+        text.lowercased().split { $0 == "." || $0 == "_" || $0.isWhitespace }.joined(separator: " ")
+    }
+    /// Expects a normalized title. With a release year, a different year after the title means another film, such as a sequel.
+    public func matches(_ title: String, year: String? = nil) -> Bool {
+        guard name.hasPrefix(title) else { return false }
+        let rest = name.dropFirst(title.count)
+        guard rest.isEmpty || rest.first == " " || rest.first == "-" else { return false }
+        guard let year else { return true }
+        let years = MediaName.years(String(rest))
+        return years.isEmpty || years.contains(Substring(year))
     }
 }
 
 public enum Subtitles {
     private static let remuxCopies = "remux-subtitle-copies"
     private struct FilenameSuffix {
+        var hearingImpaired = false
         var language: (code: String, label: String)?
         /// Full BCP 47 tag, only when the name has a script or region.
         var languageTag: String?
@@ -132,6 +149,8 @@ public enum Subtitles {
             }
             break
         }
+        // HI is Hindi on its own and hearing impaired beside another language.
+        suffix.hearingImpaired = !suffix.flags.isDisjoint(with: ["sdh", "cc"]) || suffix.language != nil && suffix.flags.contains("hi")
         if suffix.language == nil, let fallback {
             suffix.language = languageTag(word(fallback)); languageIndex = fallback
         }
@@ -165,7 +184,7 @@ public enum Subtitles {
         track.isExternal = true; track.selected = true
         let suffix = filenameSuffix(url.deletingPathExtension().lastPathComponent)
         track.forced = suffix.flags.contains("forced")
-        track.hearingImpaired = !suffix.flags.isDisjoint(with: ["sdh", "cc"])
+        track.hearingImpaired = suffix.hearingImpaired
         if suffix.flags.contains("commentary") { track.isCommentary = true }
         track.mkvLanguageTag = suffix.languageTag
         if let tag = suffix.language {
@@ -178,15 +197,13 @@ public enum Subtitles {
             includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]))
     }
     public static func discover(beside input: URL, among files: [URL]) -> [Track] {
-        let name = MediaName(input), names = [input.lastPathComponent, input.deletingPathExtension().lastPathComponent]
+        SubtitleFolder(files).tracks(beside: input)
+    }
+    fileprivate static func tracks(_ files: [URL], beside input: URL) -> [Track] {
         let copies = try? AppDataStorage.directory(source: input, kind: remuxCopies, recovery: true, create: false)
         var seen = Set<String>()
         return files
-            .filter { file in
-                file.pathExtension.lowercased() == "srt"
-                    && (names.contains { MediaName.matchesSubtitle(file, title: $0) } || MediaName.matchesSubtitle(file, title: name.title, year: name.year))
-                    && (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
-            }
+            .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
             .filter { file in
                 guard let copies, let stamp = try? FileStamp(file), let key = remuxCopyKey(stamp) else { return true }
                 return !FileManager.default.fileExists(atPath: copies.appendingPathComponent(key).path)
@@ -194,5 +211,28 @@ public enum Subtitles {
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
             .map { track(at: $0) }
             .filter { seen.insert($0.id).inserted }
+    }
+}
+
+/// Prepared names from one folder listing, shared by all its films.
+public struct SubtitleFolder {
+    private let subtitles: [SubtitleName]
+    private let films: [(title: String, year: String?)]
+    public init(_ files: [URL]) {
+        subtitles = files.filter { $0.pathExtension.lowercased() == "srt" }.map(SubtitleName.init)
+        films = subtitles.isEmpty ? [] : files.filter { Batch.inputExtensions.contains($0.pathExtension.lowercased()) }.map {
+            let name = MediaName($0); return (SubtitleName.normalized(name.title), name.year)
+        }
+    }
+    public func tracks(beside input: URL) -> [Track] {
+        let name = MediaName(input)
+        let stems = [input.lastPathComponent, input.deletingPathExtension().lastPathComponent].map { (text: SubtitleName.normalized($0), year: String?.none) }
+        let keys = stems + [(SubtitleName.normalized(name.title), name.year)]
+        let matching = subtitles.filter { subtitle in
+            guard let length = keys.filter({ subtitle.matches($0.text, year: $0.year) }).map(\.text.count).max() else { return false }
+            // A film with a longer matching title owns the file: Dune Part Two beside Dune.
+            return !films.contains { $0.title.count > length && subtitle.matches($0.title, year: $0.year) }
+        }
+        return Subtitles.tracks(matching.map(\.file), beside: input)
     }
 }

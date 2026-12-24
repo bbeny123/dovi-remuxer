@@ -74,11 +74,7 @@ extension RPUService {
     public func level6(_ rpu: URL, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> RPUL6 {
         try RPUL6(summary: summary(rpu, runner: runner, log: log))
     }
-    public func activeAreaIfPresent(_ rpu: URL, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> L5Configuration? {
-        try activeAreaIfPresent(rpu, alongside: [], runner: runner, log: log)
-    }
-
-    func activeAreaIfPresent(_ rpu: URL, alongside exports: [RPUExport], runner: ToolRunner, log: @escaping LogSink) throws -> L5Configuration? {
+    public func activeAreaIfPresent(_ rpu: URL, alongside exports: [RPUExport] = [], runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> L5Configuration? {
         // The summary reflects all L5 presets; an absent level must not hide an invalid JSON/tool failure.
         let summary = try summary(rpu, runner: runner, log: log)
         guard summary.hasL5 else { return nil }

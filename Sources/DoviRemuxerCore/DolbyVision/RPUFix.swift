@@ -137,15 +137,18 @@ public struct RPUFixOptions: Sendable, Codable, Equatable {
         var updated = original
         let values = cuts.frames.filter { $0 < frames }
         if edgeCuts, !values.isEmpty {
-            func clearMiddle(_ run: [Int]) { updated.subtract(run.dropFirst().dropLast()) }
+            // Two adjacent flags would remain consecutive, so keep only the one on the outer frame.
+            func clear(_ run: [Int], keeping edge: Int?) {
+                updated.subtract(run.count == 2 && edge != nil ? run.filter { $0 != edge } : Array(run.dropFirst().dropLast()))
+            }
             var start: [Int] = []
             for value in values { if let last = start.last, value != last + 1 { break }; start.append(value) }
             if firstCut, start.first == 1 { start.insert(0, at: 0) }
-            if start.first == 0 { clearMiddle(start) }
+            if start.first == 0 { clear(start, keeping: 0) }
             if includeConsecutiveEndCuts {
                 var end: [Int] = []
                 for value in values.reversed() { if let last = end.last, value != last - 1 { break }; end.append(value) }
-                if end.first == frames - 1 { clearMiddle(end.reversed()) }
+                if end.first == frames - 1 { clear(end.reversed(), keeping: lastCut ? nil : frames - 1) }
             }
         }
         if firstCut { updated.insert(0) }

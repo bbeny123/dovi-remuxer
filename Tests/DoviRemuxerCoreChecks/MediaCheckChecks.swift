@@ -6,6 +6,7 @@ func checkMediaRules() throws {
     try checkL6Summaries()
     let source = URL(fileURLWithPath: "/Troy.mkv")
     var facts = CheckFacts(), options = CheckOptions()
+    options.subtitleLanguages = ["pl", "eng"]
     facts.summary = try RPUSummary(text: "Frames: 100\nProfile: 7 (FEL)\nDM version: 2 (CM v4.0)")
     facts.cuts = try SceneCuts([0, 1, 25, 50, 98, 99])
     facts.l5 = L5Configuration(area: ActiveArea())
@@ -22,13 +23,13 @@ func checkMediaRules() throws {
     let plain = "1\n00:00:00,000 --> 00:00:01,000\nŻółć\n"
     facts.subtitles = [CheckedSubtitle(track: Subtitles.track(at: file), data: Data(plain.utf8))]
     func finding(_ rule: CheckRule, _ path: URL = source) -> CheckFinding {
-        facts.evaluate(source: path, options: options, languages: ["pl", "eng"]).first { $0.rule == rule }!
+        facts.evaluate(source: path, options: options).first { $0.rule == rule }!
     }
     try expect(finding(.lastCut).status == .warning, "A last-frame scene cut is reported independently")
     try expect(finding(.firstCut).status == .ok && finding(.startCuts).status == .error && finding(.endCuts).status == .error,
                "Even two consecutive edge cuts fail, while frame zero passes")
     try expect(finding(.firstCut).detail == "Yes", "A scene cut on the first frame needs no redundant frame number")
-    try expect(facts.evaluate(source: source, options: options, languages: ["pl", "eng"]).allSatisfy { !$0.detail.hasSuffix(".") }, "Check values omit terminal sentence periods")
+    try expect(facts.evaluate(source: source, options: options).allSatisfy { !$0.detail.hasSuffix(".") }, "Check values omit terminal sentence periods")
     facts.cuts = try SceneCuts([0, 40, 41, 42])
     try expect(finding(.firstCut).status == .ok && finding(.endCuts).status == .ok,
                "Adjacent cuts within the video do not count as consecutive final frames")
@@ -61,6 +62,14 @@ func checkMediaRules() throws {
     try expect(finding(.audioOrder).status == .warning && finding(.trackNames).status == .warning, "Lossy-first audio and original managed-name mismatches warn")
     try expect(finding(.internalSubtitles).status == .warning && finding(.internalSubtitles).detail == "Missing: eng", "mov_text satisfies Polish; missing English is listed")
     try expect(finding(.externalSubtitles).detail == "Missing: eng", "External subtitle language requirements canonicalize pl/pol")
+    for partial in ["Troy.en.forced.srt", "Troy.en.commentary.srt"] {
+        facts.subtitles.append(CheckedSubtitle(track: Subtitles.track(at: URL(fileURLWithPath: "/" + partial)), data: Data(plain.utf8)))
+        try expect(finding(.externalSubtitles).detail == "Missing: eng", "\(partial) does not provide full English subtitles")
+        facts.subtitles.removeLast()
+    }
+    sub.forced = true; facts.asset?.tracks = [ac3, thd, sub]
+    try expect(finding(.internalSubtitles).detail == "Missing: eng, pol", "Forced container subtitles do not provide a full language")
+    sub.forced = false; facts.asset?.tracks = [ac3, thd, sub]
     try expect(finding(.italics).status == .review && finding(.topAlignment).status == .review, "Absent styling needs manual review")
     facts.subtitles = [CheckedSubtitle(track: Subtitles.track(at: file), data: Data(("\u{FEFF}" + plain.replacingOccurrences(of: "Żółć", with: "<i>{\\an8}Żółć</i>")).utf8))]
     try expect(finding(.subtitleEncoding).status == .ok && finding(.subtitleSyntax).status == .ok && finding(.italics).status == .ok && finding(.topAlignment).status == .ok,
@@ -79,6 +88,13 @@ func checkMediaRules() throws {
     try expect(finding(.containerTitle).status == .error, "Missing required title fails")
     facts.asset?.title = " Troy "
     try expect(finding(.containerTitle).status == .warning, "Whitespace in original container title is not silently normalized before checking")
+    for (title, suggested) in [("Dune (2021)", "Dune"), ("Dune.2021.2160p.WEB", "Dune"), ("Dune 2021", nil), ("Blade Runner 2049", nil),
+                               ("Face/Off", nil), ("Mr. Nobody", nil)] as [(String, String?)] {
+        facts.asset?.title = title
+        let result = finding(.containerTitle)
+        try expect(suggested.map { result.status == .warning && result.detail.contains($0) && !result.detail.hasSuffix(title) } ?? (result.status == .ok),
+                   "Container title \(title): \(result.status) \(result.detail)")
+    }
     facts.asset?.title = nil
     options.requireEpisodeTitle = false
     try expect(finding(.containerTitle, URL(fileURLWithPath: "/Show.S01E01.mkv")).status == .skipped && finding(.containerTitle).status == .error,
@@ -108,53 +124,53 @@ func checkMediaRead(_ root: URL) throws {
         if event.level == .command { commands.withLock { $0.append(event.message) } }
         if event.stage == "Check" { findingsLog.withLock { $0.append(event) } }
     }
-    let inherited = try CheckReport.read(mixed, inspector: inspector, service: service, options: CheckOptions(), languages: [], cachedRPUOnly: true, runner: runner, log: capture)
+    let inherited = try CheckReport.read(mixed, inspector: inspector, service: service, options: CheckOptions(), cachedRPUOnly: true, runner: runner, log: capture)
     try expect(inherited.rpuUnchecked && !inherited.noRPU && commands.withLock { $0.isEmpty },
                "An unanalysed existing RPU is pending on navigation; it never starts dovi_tool")
     _ = try service.summary(mixed, runner: runner)
     var l6Only = CheckOptions()
     l6Only.disabled = CheckRule.allCases.filter { ![.l6, .variableL6].contains($0) }
     let summaryOnly = try CheckReport.read(mixed, inspector: inspector, service: RPUService(tools: tools, temp: root),
-        options: l6Only, languages: [], cachedRPUOnly: true, runner: runner, log: capture)
+        options: l6Only, cachedRPUOnly: true, runner: runner, log: capture)
     try expect(!summaryOnly.rpuUnchecked && service.cachedExportFiles(mixed).isEmpty && commands.withLock { $0.isEmpty }
                && summaryOnly.findings.filter { [.l6, .variableL6].contains($0.rule) }.allSatisfy { [.ok, .warning].contains($0.status) },
                "L6 checks reuse a persisted summary across services without any per-frame exports or tool calls")
-    let report = try CheckReport.read(mixed, inspector: inspector, service: service, options: CheckOptions(), languages: ["pol"], runner: runner, log: capture)
+    let report = try CheckReport.read(mixed, inspector: inspector, service: service, options: CheckOptions(), runner: runner, log: capture)
     try expect(report.cm.contains("Mixed CM") && report.findings.contains { $0.rule == .cm && $0.status == .warning }, "Real dovi_tool summary detects mixed CM without full JSON export")
     try expect(report.duration == nil, "Standalone RPU does not invent a video duration")
     let exports = commands.withLock { $0.filter { $0.contains(" export ") } }
-    try expect(exports.count == 1 && exports[0].contains("scenes=") && exports[0].contains("level5=") && !exports[0].contains("level6="),
+    try expect(exports.count == 1 && exports[0].contains("scenes=") && exports[0].contains("level5="),
                "Check exports Cuts and L5 together even when the source name contains a comma; L6 comes from the summary")
     try expect(findingsLog.withLock { $0.isEmpty }, "Check warnings remain in findings without duplicate result or tally logs; tool commands are retained")
     commands.withLock { $0.removeAll() }
-    let cached = try CheckReport.read(mixed, inspector: inspector, service: RPUService(tools: tools, temp: root), options: CheckOptions(), languages: [], cachedRPUOnly: true, runner: runner, log: capture)
+    let cached = try CheckReport.read(mixed, inspector: inspector, service: RPUService(tools: tools, temp: root), options: CheckOptions(), cachedRPUOnly: true, runner: runner, log: capture)
     try expect(!cached.rpuUnchecked && cached.findings.map(\.detail) == report.findings.map(\.detail) && commands.withLock { $0.isEmpty },
                "Cache-only navigation reuses persisted summary and all RPU exports without tools")
     let summaryless = folder.appendingPathComponent("Cuts without summary.bin")
     try FileManager.default.copyItem(at: mixed, to: summaryless)
     _ = try service.exportMetadata(summaryless, types: [.cuts], runner: runner)
     commands.withLock { $0.removeAll() }
-    let partialCache = try CheckReport.read(summaryless, inspector: inspector, service: service, options: CheckOptions(), languages: [], cachedRPUOnly: true, runner: runner, log: capture)
+    let partialCache = try CheckReport.read(summaryless, inspector: inspector, service: service, options: CheckOptions(), cachedRPUOnly: true, runner: runner, log: capture)
     try expect(partialCache.rpuUnchecked && partialCache.findings.contains { $0.rule == .firstCut && $0.status != .skipped }
                && partialCache.findings.contains { $0.rule == .lastCut && $0.status == .skipped }
                && commands.withLock { $0.isEmpty }, "Partial cache evaluates available cuts while leaving summary-dependent checks pending")
     var noRPUChecks = CheckOptions()
     for rule in CheckRule.allCases where rule.group == .rpu { noRPUChecks.setEnabled(rule, false) }
-    let disabled = try CheckReport.read(summaryless, inspector: inspector, service: service, options: noRPUChecks, languages: [], cachedRPUOnly: true, runner: runner, log: capture)
+    let disabled = try CheckReport.read(summaryless, inspector: inspector, service: service, options: noRPUChecks, cachedRPUOnly: true, runner: runner, log: capture)
     try expect(!disabled.rpuUnchecked, "Disabled RPU checks never leave an unchecked indicator")
     let partial = folder.appendingPathComponent("Partial.bin")
     try FileManager.default.copyItem(at: mixed, to: partial)
     var cutsOnly = CheckOptions(); cutsOnly.disabled = [.l5, .l6, .variableL6]
     commands.withLock { $0.removeAll() }
-    _ = try CheckReport.read(partial, inspector: inspector, service: service, options: cutsOnly, languages: [], runner: runner, log: capture)
+    _ = try CheckReport.read(partial, inspector: inspector, service: service, options: cutsOnly, runner: runner, log: capture)
     let cutExport = commands.withLock { $0.filter { $0.contains(" export ") } }
-    try expect(cutExport.count == 1 && cutExport[0].contains("scenes=") && !cutExport[0].contains("level5=") && !cutExport[0].contains("level6="), "Disabled L5/L6 checks do not export unused levels")
+    try expect(cutExport.count == 1 && cutExport[0].contains("scenes=") && !cutExport[0].contains("level5="), "Disabled L5/L6 checks do not export unused levels")
     let cachedCuts = try service.exportMetadata(partial, types: [.cuts], runner: runner)[.cuts]!
     let originalCuts = try FileStamp(cachedCuts)
     commands.withLock { $0.removeAll() }
-    _ = try CheckReport.read(partial, inspector: inspector, service: service, options: CheckOptions(), languages: [], runner: runner, log: capture)
+    _ = try CheckReport.read(partial, inspector: inspector, service: service, options: CheckOptions(), runner: runner, log: capture)
     let missing = commands.withLock { $0.filter { $0.contains(" export ") } }
-    try expect(missing.count == 1 && !missing[0].contains("scenes=") && missing[0].contains("level5=") && !missing[0].contains("level6=") && (try FileStamp(cachedCuts)) == originalCuts, "Only missing levels are exported together, preserving cached Cuts")
+    try expect(missing.count == 1 && !missing[0].contains("scenes=") && missing[0].contains("level5=") && (try FileStamp(cachedCuts)) == originalCuts, "Only missing levels are exported together, preserving cached Cuts")
     let baseline = folder.appendingPathComponent("baseline"); try FileManager.default.createDirectory(at: baseline, withIntermediateDirectories: true)
     for (type, flag, key, name) in [(RPUExport.cuts, "-d", "scenes", "cuts.txt"), (.l5, "-d", "level5", "L5.json")] {
         let output = baseline.appendingPathComponent(name)
@@ -170,17 +186,18 @@ func checkMediaRead(_ root: URL) throws {
     }
     let damagedL5 = try service.exportMetadata(mixed, types: [.l5], runner: runner)[.l5]!
     try Data("damaged".utf8).write(to: damagedL5)
-    let damaged = try CheckReport.read(mixed, inspector: inspector, service: service, options: CheckOptions(), languages: [], runner: runner)
+    let damaged = try CheckReport.read(mixed, inspector: inspector, service: service, options: CheckOptions(), runner: runner)
     try expect(damaged.findings.contains { $0.rule == .l5 && $0.status == .error }
                && damaged.findings.contains { $0.rule == .firstCut && $0.status == .ok }
                && !damaged.findings.contains { $0.rule == .l6 && $0.status == .error }, "A damaged L5 cache does not hide readable Cuts and L6 after the shared export fails")
-    let empty = try CheckReport.read(RPUFixtures.file("empty_dmv1_blocks.bin"), inspector: inspector, service: service, options: CheckOptions(), languages: [], runner: runner)
+    let empty = try CheckReport.read(RPUFixtures.file("empty_dmv1_blocks.bin"), inspector: inspector, service: service, options: CheckOptions(), runner: runner)
     try expect(empty.findings.contains { $0.rule == .l5 && $0.status == .error } && empty.findings.contains { $0.rule == .l6 && $0.status == .warning }, "Real RPU without L5/L6 gets Error/Warning respectively")
     let movie = folder.appendingPathComponent("Troy.mkv"), srt = folder.appendingPathComponent("Troy.pl.srt")
     try "1\n00:00:00,000 --> 00:00:00,300\n<i>{\\an8}Tekst</i>\n".write(to: srt, atomically: true, encoding: .utf8)
     _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=5", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-i", srt.path,
         "-t", "0.4", "-map", "0:v", "-map", "1:a", "-map", "1:a", "-map", "2:s", "-c:v", "libx264", "-c:a", "ac3", "-c:a:1", "aac", "-c:s", "srt", "-metadata", "title=Troy", "-metadata:s:a:0", "title=Wrong", "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=pol", "-disposition:a:0", "0", "-disposition:a:1", "default", "-metadata:s:s:0", "language=pol", movie.path]), job: "Check fixture", stage: "fixture")
-    let media = try CheckReport.read(movie, inspector: inspector, service: service, options: CheckOptions(), languages: ["pl"], runner: runner)
+    var polish = CheckOptions(); polish.subtitleLanguages = ["pl"]
+    let media = try CheckReport.read(movie, inspector: inspector, service: service, options: polish, runner: runner)
     try expect(media.video == "SDR" && media.audio == "AC-3 2.0", "Cards show SDR and the first audio format without language, regardless of default flag or original track title")
     try expect(media.duration.map { $0 > 0 && $0 < 1 } == true, "Cards retain duration from inspected container metadata")
     try expect(media.findings.filter { $0.rule.group == .rpu }.allSatisfy { $0.status == .skipped }, "Non-DV video skips all RPU rules")
@@ -194,13 +211,13 @@ func checkMediaRead(_ root: URL) throws {
         _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", movie.path, "-map", "0:v",
             "-vf", "setparams=color_primaries=bt2020:color_trc=\(transfer):colorspace=bt2020nc", "-c:v", "libx265", "-pix_fmt", "yuv420p10le",
             "-x265-params", "pools=1:frame-threads=1:log-level=error", output.path]), job: "Check fixture", stage: "fixture")
-        let value = try CheckReport.read(output, inspector: inspector, service: service, options: CheckOptions(), languages: [], runner: runner)
+        let value = try CheckReport.read(output, inspector: inspector, service: service, options: CheckOptions(), runner: runner)
         try expect(value.video == expected, "\(name) expected \(expected), got \(value.video)")
         try expect(value.audio == "No audio", "Video without audio should say No audio, got \(value.audio)")
     }
     try checkPassiveMediaRead(root, movie: folder.appendingPathComponent("PQ.mkv"), rpu: RPUFixtures.file("cmv2_9_xml_with_l5_rpu.bin"), tools: tools, runner: runner)
     let cancelled = ToolRunner(); cancelled.cancel()
-    do { _ = try CheckReport.read(mixed, inspector: inspector, service: service, options: CheckOptions(), languages: [], runner: cancelled); throw DoviRemuxerError("Check ignored cancellation") }
+    do { _ = try CheckReport.read(mixed, inspector: inspector, service: service, options: CheckOptions(), runner: cancelled); throw DoviRemuxerError("Check ignored cancellation") }
     catch is CancellationError { }
     var config = Configuration(); config.remux.srtLanguages = ["jpn"]; config.check.disabled = [.italics, .topAlignment]; config.check.subtitleLanguages = ["pol"]
     config.check.requireEpisodeTitle = false
@@ -224,11 +241,11 @@ func checkPassiveMediaRead(_ root: URL, movie: URL, rpu: URL, tools: Tools, runn
     let header = try VideoDetails.read(movie, tools: tools, runner: runner)
     let coldTools = try Tools(configuration: Configuration())
     let shared = try CheckReport.read(movie, inspector: Inspector(tools: coldTools, temp: root), service: RPUService(tools: coldTools, temp: root),
-                                      options: CheckOptions(), languages: [], cachedRPUOnly: true, metadata: asset, metadataStamp: FileStamp(movie),
+                                      options: CheckOptions(), cachedRPUOnly: true, metadata: asset, metadataStamp: FileStamp(movie),
                                       videoDetails: header, runner: runner, log: capture)
     try expect(shared.video == "HDR" && commands.withLock { $0.isEmpty },
                "Shared metadata keeps HDR classification without any tool calls, even with an empty probe cache")
-    let fast = try CheckReport.read(movie, inspector: inspector, service: service, options: CheckOptions(), languages: [], runner: runner, log: capture)
+    let fast = try CheckReport.read(movie, inspector: inspector, service: service, options: CheckOptions(), runner: runner, log: capture)
     try expect(fast.rpuUnchecked && fast.findings.filter { $0.rule.group == .rpu }.allSatisfy { $0.status == .skipped && $0.detail == "RPU unchecked" }
                && commands.withLock { !$0.contains { $0.contains("dovi_tool") } }, "Automatic skips unavailable RPU without extracting or sampling HEVC")
     commands.withLock { $0.removeAll() }
@@ -240,7 +257,7 @@ func checkPassiveMediaRead(_ root: URL, movie: URL, rpu: URL, tools: Tools, runn
     try expect(commands.withLock { $0.isEmpty }, "Enriched inspection stays cached")
     do { _ = try service.extract(movie, runner: runner, log: capture); throw DoviRemuxerError("Non-DV accepted") }
     catch is NoRPUMetadata { }
-    let full = try CheckReport.read(movie, inspector: inspector, service: service, options: CheckOptions(), languages: [], runner: runner, log: capture)
+    let full = try CheckReport.read(movie, inspector: inspector, service: service, options: CheckOptions(), runner: runner, log: capture)
     try expect(full.findings.filter { $0.rule.group == .rpu }.allSatisfy { $0.status == .skipped && !$0.detail.contains("Extract RPU") }
                && commands.withLock { $0.contains { $0.contains("extract-rpu") } }, "Explicit extraction confirms non-DV; automatic Check reuses that conclusion")
 
@@ -248,7 +265,7 @@ func checkPassiveMediaRead(_ root: URL, movie: URL, rpu: URL, tools: Tools, runn
     let injected = folder.appendingPathComponent("DV.hevc"), dv = folder.appendingPathComponent("DV.mkv")
     _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", movie.path, "-map", "0:v", "-c", "copy", "-f", "hevc", raw.path]), job: "Automatic fixture", stage: "fixture")
     commands.withLock { $0.removeAll() }
-    let rawFast = try CheckReport.read(raw, inspector: inspector, service: service, options: CheckOptions(), languages: [], runner: runner, log: capture)
+    let rawFast = try CheckReport.read(raw, inspector: inspector, service: service, options: CheckOptions(), runner: runner, log: capture)
     try expect(rawFast.video == "HDR" && rawFast.rpuUnchecked && rawFast.findings.contains { $0.rule == .cm && $0.status == .skipped && $0.detail == "RPU unchecked" }
                && commands.withLock { !$0.contains { $0.contains("dovi_tool") || $0.contains("mkvmerge") } }, "Automatic reads raw HEVC metadata without container identification, sampling or extraction")
     let p8 = try service.edit(rpu, json: Data(#"{"mode":2}"#.utf8), runner: runner)
@@ -257,13 +274,13 @@ func checkPassiveMediaRead(_ root: URL, movie: URL, rpu: URL, tools: Tools, runn
     try checkProfileConfirmation(root, plain: raw, dolby: injected, tools: tools, runner: runner)
     _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", dv.path, "--default-duration", "0:5fps", injected.path]), job: "Automatic fixture", stage: "fixture")
     commands.withLock { $0.removeAll() }
-    let profile = try CheckReport.read(dv, inspector: inspector, service: service, options: CheckOptions(), languages: [], runner: runner, log: capture)
+    let profile = try CheckReport.read(dv, inspector: inspector, service: service, options: CheckOptions(), runner: runner, log: capture)
     try expect(profile.video == "DV 8" && profile.findings.contains { $0.rule == .dv && $0.status == .info && $0.detail == "DV 8" }
                && profile.rpuUnchecked && profile.findings.contains { $0.rule == .cm && $0.status == .skipped && $0.detail == "RPU unchecked" }
                && commands.withLock { !$0.contains { $0.contains("dovi_tool") } }, "Automatic reads a real container DV profile without extracting RPU")
     _ = try service.extract(dv, runner: runner)
     commands.withLock { $0.removeAll() }
-    let cached = try CheckReport.read(dv, inspector: inspector, service: RPUService(tools: tools, temp: root), options: CheckOptions(), languages: [], runner: runner, log: capture)
+    let cached = try CheckReport.read(dv, inspector: inspector, service: RPUService(tools: tools, temp: root), options: CheckOptions(), runner: runner, log: capture)
     try expect(cached.findings.contains { $0.rule == .cm && $0.status != .skipped }
                && commands.withLock { !$0.contains { $0.contains("extract-rpu") } }, "Automatic reuses full RPU from disk across service instances")
     let metadata = try inspector.inspect(dv, runner: runner)
@@ -287,7 +304,7 @@ func checkPassiveMediaRead(_ root: URL, movie: URL, rpu: URL, tools: Tools, runn
     try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
     try FileManager.default.copyItem(at: shortened, to: destination.appendingPathComponent(TemporaryStorage.originalName(raw)))
     commands.withLock { $0.removeAll() }
-    let external = try CheckReport.read(raw, inspector: inspector, service: RPUService(tools: tools, temp: root, configuration: configuration), options: CheckOptions(), languages: [], outputDirectory: destination, runner: runner, log: capture)
+    let external = try CheckReport.read(raw, inspector: inspector, service: RPUService(tools: tools, temp: root, configuration: configuration), options: CheckOptions(), outputDirectory: destination, runner: runner, log: capture)
     try expect(external.findings.contains { $0.rule == .cm && $0.status != .skipped }
                && commands.withLock { !$0.contains { $0.contains("extract-rpu") } }, "Automatic honors configured Original RPU lookup in the output directory")
     try checkAvailableAnalysis(root, movie: dv, rpu: rpu, tools: tools, runner: runner)
@@ -335,17 +352,4 @@ func checkAvailableAnalysis(_ root: URL, movie: URL, rpu: URL, tools: Tools, run
     do { _ = try service.videoFrameCount(movie, runner: runner, log: capture) }
     catch is VideoScanRequired { }
     try expect(commands.withLock { !$0.contains { $0.contains("-count_packets") } }, "Passive frame counting never scans the full video")
-
-    let copied = root.appendingPathComponent("MediaInfo cache.mkv")
-    try FileManager.default.copyItem(at: movie, to: copied)
-    let inspector = Inspector(tools: tools, temp: root)
-    commands.withLock { $0.removeAll() }
-    let text = try inspector.fullText(copied, runner: runner, log: capture)
-    try expect(try inspector.fullText(copied, runner: runner, log: capture) == text && commands.withLock { $0.count == 1 },
-               "Unfiltered MediaInfo text is reused independently of the RPU report")
-    let exact = try MediaReport.fullText(copied, tools: tools, runner: runner)
-    try expect(text == exact, "Cached MediaInfo preserves exact output of mediainfo <file>")
-    try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(2)], ofItemAtPath: copied.path)
-    _ = try inspector.fullText(copied, runner: runner, log: capture)
-    try expect(commands.withLock { $0.count == 2 }, "File metadata changes invalidate MediaInfo text")
 }

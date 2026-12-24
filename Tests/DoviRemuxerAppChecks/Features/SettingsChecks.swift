@@ -171,7 +171,7 @@ extension DoviRemuxerAppChecks {
         let loaded = try Configuration.load(from: file)
         try expect(loaded.diff == defaults.diff, "Font size and every inline style survive JSON save/load")
         try expect(loaded.comparisonAutoShiftFallback, "Info Auto-to-zero fallback persists in JSON")
-        let info = InfoModel(configuration: loaded), session = SourceSession()
+        let info = InfoModel(configuration: loaded, comparison: true), session = SourceSession()
         let a = root.appendingPathComponent("A.mkv"), b = root.appendingPathComponent("B.mkv"), c = root.appendingPathComponent("C.mkv")
         info.setInputs([a, b], session: session)
         try expect(try info.comparisonTrim == 20 && info.injectPreset == .cm29
@@ -179,7 +179,7 @@ extension DoviRemuxerAppChecks {
                    && info.injectL4 && info.comparisonLevels() == [1, 2, 4] && info.comparisonInject == [b],
                    "Saved comparison defaults initialize the next session and enable only donor injection")
         info.comparisonInject.remove(b); info.setInputs([a, b], session: session)
-        info.addComparisonInputs([c], session: session)
+        info.setInputs([c], session: session)
         try expect(info.comparisonInject == [c], "New donors inherit Inject without resetting manual choices on existing donors")
         info.setComparisonBase(c)
         try expect(info.comparisonInject == [a], "Changing the base excludes it and applies the default only to the new donor")

@@ -181,18 +181,18 @@ struct InfoResultsView: View {
             if plots.indices.contains(side), sources.indices.contains(side) {
                 if plots.count > 1 {
                     Button { info.visiblePlot = 1 - info.visiblePlot } label: {
-                        plot(plots[side], side: side).contentShape(Rectangle())
+                        plot(info.plotImages[side], side: side).contentShape(Rectangle())
                     }.buttonStyle(.plain).help(localized("Click to switch A / B")).accessibilityLabel(localized("Switch plot A / B"))
                 } else {
-                    plot(plots[side], side: side)
+                    plot(info.plotImages[side], side: side)
                 }
                 HStack { Text("\(side == 0 ? "A" : "B") · \(sources[side].lastPathComponent)").fontWeight(.semibold); Text(info.plotCaption).foregroundStyle(.secondary); Spacer() }.font(.caption)
             } else { placeholder(localized("Plot RPU metadata"), symbol: "chart.xyaxis.line", action: .plots) }
         }
     }
-    private func plot(_ file: URL?, side: Int) -> some View {
+    private func plot(_ image: NSImage?, side: Int) -> some View {
         Group {
-            if let file, let image = NSImage(contentsOf: file) {
+            if let image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
             } else {
                 ContentUnavailableView {
@@ -233,11 +233,9 @@ struct InfoResultsView: View {
         }
         let waiting = info.extractionSources.contains { availability[$0] == .extracting || availability[$0] == .queued }
         let needsRPU = requiresRPU && info.extractionSources.contains { availability[$0] == .missing }
-        let needsAnalysis = !info.detectionAllowed && (info.isComparison || !needsRPU)
         let button: String
         if !hasSource { button = localized("Add sources…") }
         else if info.error != nil && !info.isComparison { button = localized("Retry") }
-        else if needsAnalysis { button = info.isComparison ? localized("Process RPUs") : localized("Retry") }
         else if needsRPU { button = info.extractionSources.count > 1 ? localized("Extract RPUs") : localized("Extract RPU") }
         else {
             switch action {
@@ -248,11 +246,10 @@ struct InfoResultsView: View {
             default: button = title
             }
         }
-        let automatic = hasSource && !needsRPU && !needsAnalysis && info.automaticReadPending(context: context)
+        let automatic = hasSource && !needsRPU && info.automaticReadPending(context: context)
         return AnalysisPlaceholder(title: info.busy ? localized("Loading…") : waiting ? localized("Waiting for RPU extraction…") : title,
                                    symbol: symbol, detail: info.error, busy: info.busy || waiting || automatic, loadingOnly: true, actionTitle: button, action: {
             if !hasSource { info.chooseComparisonInputs(context.session) }
-            else if needsAnalysis { info.detect(context: context, queue: queue) }
             else if needsRPU { info.extractRPU(context: context, queue: queue) }
             else { run(action) }
         })
@@ -264,7 +261,7 @@ struct InfoResultsView: View {
         InfoFPSControl(info: info)
     }
     private func run(_ action: InfoAction) {
-        if info.isComparison, info.previewFiles == nil { info.detect(context: context, queue: queue) }
+        if info.isComparison, info.previewFiles == nil { info.prepareComparison(context: context, queue: queue) }
         else { info.perform(action, context: context, queue: queue) }
     }
 }

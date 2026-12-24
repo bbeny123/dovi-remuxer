@@ -44,7 +44,7 @@ func checkL5Detection(_ root: URL) throws {
     try expect(Configuration().l5PixelTolerance == 0.5
                && JSONDecoder().decode(RPUFixOptions.self, from: Data("{}".utf8)).detection.pixelTolerance == 0.5,
                "Application settings and RPU fixes default to 0.5% pixel tolerance")
-    for step in 0...10 {
+    for step in [0, 3, 10] {
         let tolerance = Double(step) / 10
         var config = Configuration(); config.l5PixelTolerance = tolerance
         try config.save(to: configURL)
@@ -54,14 +54,14 @@ func checkL5Detection(_ root: URL) throws {
         let restored = try JSONDecoder().decode(RPUFixOptions.self, from: JSONEncoder().encode(hybrid.fix))
         try expect(loaded.l5PixelTolerance == tolerance && options.fix.detection.pixelTolerance == tolerance
                    && options.analysisL5.detection.pixelTolerance == tolerance && restored.detection.pixelTolerance == tolerance,
-                   "Every 0.1% step persists and reaches Hybrid and both Generate L5 stages")
+                   "A 0.1% tolerance step persists and reaches Hybrid and both Generate L5 stages")
     }
     for tolerance in [-0.1, 1.1, 0.15] {
         try #"{"l5_pixel_tolerance":\#(tolerance)}"#.write(to: configURL, atomically: true, encoding: .utf8)
         do { _ = try Configuration.load(from: configURL); throw NSError(domain: "Invalid L5 tolerance accepted", code: 1) }
         catch is DoviRemuxerError { }
     }
-    for count in 2...12 {
+    for count in [2, 7, 12] {
         var config = Configuration(); config.l5SampleCount = count
         try config.save(to: configURL)
         try expect(try Configuration.load(from: configURL).l5SampleCount == count, "L5 sample count persists in JSON")

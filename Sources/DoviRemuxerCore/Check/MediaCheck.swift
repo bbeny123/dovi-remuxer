@@ -130,9 +130,6 @@ public struct CheckReport: Sendable {
     public let duration: Double?
     public let checkedAt: Date
     public let options: CheckOptions
-    public let languages: [String]
-    public var status: CheckStatus { findings.map(\.status).max(by: { $0.rawValue < $1.rawValue }) ?? .skipped }
-    public func count(_ status: CheckStatus) -> Int { findings.filter { $0.status == status }.count }
 }
 
 public struct CheckFacts: Sendable {
@@ -155,10 +152,10 @@ public struct CheckFacts: Sendable {
         return localized("Unknown CM")
     }
 
-    public func evaluate(source: URL, options: CheckOptions, languages: [String]) -> [CheckFinding] {
+    public func evaluate(source: URL, options: CheckOptions) -> [CheckFinding] {
         let raw = ["bin", "rpu", "hevc"].contains(source.pathExtension.lowercased())
         let container = ["mkv", "mp4"].contains(source.pathExtension.lowercased())
-        let wanted = Array(Set(languages.map(Language.canonical))).sorted()
+        let wanted = Array(Set(options.subtitleLanguages.map(Language.canonical))).sorted()
         let audio = asset?.tracks.filter { $0.kind == .audio } ?? []
         var result: [CheckFinding] = []
         for rule in CheckRule.allCases {
@@ -176,8 +173,7 @@ public struct CheckFacts: Sendable {
                     continue
                 }
                 let cachedCuts = [.firstCut, .startCuts].contains(rule) && cuts != nil
-                let cachedL6 = [.l6, .variableL6].contains(rule) && l6 != nil
-                if !cachedCuts && !cachedL6 {
+                if !cachedCuts {
                     add(.skipped, localized("Source contains no Dolby Vision RPU."))
                     continue
                 }
@@ -260,7 +256,8 @@ public struct CheckFacts: Sendable {
                 }
             case .internalSubtitles, .externalSubtitles:
                 let tracks = rule == .internalSubtitles ? asset?.tracks.filter { $0.kind == .subtitles && ["subrip", "mov_text"].contains($0.codec) } ?? [] : subtitles.map(\.track)
-                let found = Set(tracks.map { Language.canonical($0.language) })
+                // Forced and commentary subtitles do not cover the whole film.
+                let found = Set(tracks.filter { !$0.forced && !$0.isCommentaryTrack }.map { Language.canonical($0.language) })
                 let missing = wanted.filter { !found.contains($0) }
                 if wanted.isEmpty {
                     add(.skipped, localized("No required languages configured."))
@@ -274,7 +271,7 @@ public struct CheckFacts: Sendable {
                 let required = MediaName(source).episode == nil ? options.requireMovieTitle : options.requireEpisodeTitle
                 if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { add(required ? .error : .skipped, required ? localized("No container title.") : localized("Title is not required.")) }
                 else {
-                    let expected = MediaName(source.deletingLastPathComponent().appendingPathComponent(title + ".mkv")).title
+                    let expected = MediaName.cleanTitle(title)
                     add(title == expected ? .ok : .warning, title == expected ? title : "“\(title)” → “\(expected)”")
                 }
             case .filename:

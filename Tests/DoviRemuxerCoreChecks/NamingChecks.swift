@@ -55,6 +55,15 @@ func checkDerivedNames(_ root: URL) throws {
     for file in ["Avatar.2009.pl.srt", "Avatar.en.srt", "Avatar.The.Way.of.Water.2022.pl.srt"] { try Data().write(to: sequels.appendingPathComponent(file)) }
     try expect(Set(try Subtitles.discover(beside: sequels.appendingPathComponent("Avatar.2009.2160p.mkv")).map { $0.source.lastPathComponent })
                == ["Avatar.2009.pl.srt", "Avatar.en.srt"], "A film does not take a sequel's subtitles from the same folder")
+    let yearless = root.appendingPathComponent("naming-yearless")
+    try FileManager.default.createDirectory(at: yearless, withIntermediateDirectories: true)
+    let names = ["Dune.mkv", "Dune.Remastered.2021.2160p.mkv", "Dune.en.srt", "Dune Part Two.en.srt"]
+    for file in names { try Data().write(to: yearless.appendingPathComponent(file)) }
+    func found(_ film: String) throws -> Set<String> { Set(try Subtitles.discover(beside: yearless.appendingPathComponent(film)).map { $0.source.lastPathComponent }) }
+    try expect(try found("Dune.mkv") == ["Dune.en.srt", "Dune Part Two.en.srt"], "Without the other film, its subtitles remain available")
+    for file in ["Dune Part Two.mkv", "Dune.2021.mkv"] { try Data().write(to: yearless.appendingPathComponent(file)) }
+    try expect(try found("Dune.mkv") == ["Dune.en.srt"] && found("Dune.2021.mkv") == ["Dune.en.srt"] && found("Dune Part Two.mkv") == ["Dune Part Two.en.srt"],
+               "Subtitles belong to the film with the longest matching title, while versions of one film share them")
     let alias = root.appendingPathComponent("naming-alias")
     try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: folder)
     let originalSubtitle = folder.appendingPathComponent(subtitles[0])
@@ -79,6 +88,6 @@ func checkDerivedNames(_ root: URL) throws {
     }
     let edited = try TaskWorkspace(input: intermediate, kind: "edit", root: root, runner: runner, log: { _ in }).artifact("RPU", settings: "second", extension: "bin")
     try expect(edited.lastPathComponent.hasPrefix("Film.2024.Release.mkv.RPU-") && !edited.lastPathComponent.contains(intermediate.lastPathComponent), "repeated edits preserve the original source prefix without accumulating suffixes")
-    try expect(CheckFacts().evaluate(source: intermediate, options: CheckOptions(), languages: []).first { $0.rule == .filename }?.status == .skipped, "Check does not demand clean names from derived RPU")
+    try expect(CheckFacts().evaluate(source: intermediate, options: CheckOptions()).first { $0.rule == .filename }?.status == .skipped, "Check does not demand clean names from derived RPU")
     print("✓ Source filenames in derived outputs, clean final containers, subtitle discovery and nested temporary artifacts passed.")
 }

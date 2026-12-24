@@ -62,12 +62,12 @@ extension DoviRemuxerAppChecks {
         try expect(analysis.analysisSelected == direct && analysis.captureSource == a,
                    "A Report folder drop selects the imported preview without replacing the manual L5 source after a tab switch")
         let donorOnly = SourceSession(), donorInfo = InfoModel()
-        donorOnly.setDonor(a); donorInfo.inherit(donorOnly, detect: false)
+        donorOnly.setDonor(a); donorInfo.inherit(donorOnly)
         try expect(donorOnly.inputs.isEmpty && donorInfo.analysisReference == a && donorInfo.analysisInputs == [a],
                    "An independent donor is an active Info source without entering ordinary inputs")
-        donorOnly.add([b]); donorInfo.inherit(donorOnly, detect: false)
+        donorOnly.add([b]); donorInfo.inherit(donorOnly)
         try expect(donorInfo.analysisReference == b, "The shared reference takes precedence over an independent donor")
-        donorOnly.remove([b]); donorInfo.inherit(donorOnly, detect: false)
+        donorOnly.remove([b]); donorInfo.inherit(donorOnly)
         try expect(donorInfo.comparisonSources == [a] && donorInfo.analysisInputs == [a], "Removing the ordinary source restores donor-only analysis")
         let pair = InfoModel(comparison: true)
         try expect(pair.acceptDrop([a, b], session: shared) && pair.comparisonBase == a && pair.comparisonReference == a && pair.comparedSource == b, "Private RPU Compare chooses the initial pair")

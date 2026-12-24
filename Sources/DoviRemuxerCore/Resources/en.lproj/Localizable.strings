@@ -175,7 +175,6 @@
 "Balanced" = "Balanced";
 "Base" = "Base";
 "Base #%lld" = "Base #%lld";
-"Base %lld = Donor %lld · shift %@%lld · cuts %lld/%lld" = "Base %lld = Donor %lld · shift %@%lld · cuts %lld/%lld";
 "Base + Donor" = "Base + Donor";
 "Base HDR" = "Base HDR";
 "Base HDR metadata" = "Base HDR metadata";
@@ -651,7 +650,7 @@
 "Folder search levels must be at least 1." = "Folder search levels must be at least 1.";
 "Follow log" = "Follow log";
 "Font size" = "Font size";
-"For a consecutive run touching the first or last frame, keeps its first and last scene-cut flags and clears those between them. Video frames are unchanged." = "For a consecutive run touching the first or last frame, keeps its first and last scene-cut flags and clears those between them. Video frames are unchanged.";
+"For a consecutive run touching the first or last frame, keeps its first and last scene-cut flags and clears those between them. Of two adjacent flags, keeps only the one on the first or last frame. Video frames are unchanged." = "For a consecutive run touching the first or last frame, keeps its first and last scene-cut flags and clears those between them. Of two adjacent flags, keeps only the one on the first or last frame. Video frames are unchanged.";
 "Forced" = "Forced";
 "Found %lld images with Y ≤ %lld. SUP preserved." = "Found %lld images with Y ≤ %lld. SUP preserved.";
 "Frame" = "Frame";
@@ -763,7 +762,6 @@
 "Input changed since metadata was read. Reload the file before exporting." = "Input changed since metadata was read. Reload the file before exporting.";
 "Input changed while detecting L5." = "Input changed while detecting L5.";
 "Input changed while extracting RPU." = "Input changed while extracting RPU.";
-"Input changed while reading MediaInfo." = "Input changed while reading MediaInfo.";
 "Input does not declare PQ. Check HDR and source validity before analysis." = "Input does not declare PQ. Check HDR and source validity before analysis.";
 "Input file changed since the job started." = "Input file changed since the job started.";
 "Input files changed during remux." = "Input files changed during remux.";

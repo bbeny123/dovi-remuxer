@@ -71,6 +71,22 @@ func checkRPUFixBatching(_ root: URL, rpu: URL, service: RPUService, runner: Too
     let cleaned = try service.fixed(consecutive, base: consecutive, donor: nil, options: options, runner: runner)
     try expect(try service.cuts(cleaned.rpu, runner: runner).frames == [0, 5],
                "Overlapping edge-run cleanup, last-frame clearing and explicit additions resolve before editing")
+    // Fix must leave nothing that Check reports as consecutive cuts.
+    for (start, end) in [([1], [10, 11]), ([0, 1], [10]), ([0, 1, 2], [8, 9, 10, 11]), ([], [])] {
+        for clearsLast in [true, false] {
+            var fixes = RPUFixOptions(); fixes.lastCut = clearsLast
+            let cuts = try SceneCuts(start + [5] + end), edits = try fixes.cutEdits(cuts, frames: 12)
+            var frames = Set(cuts.frames)
+            for (range, value) in edits {
+                let bounds = range.split(separator: "-").compactMap { Int($0) }
+                for frame in bounds[0]...bounds[1] { if value { frames.insert(frame) } else { frames.remove(frame) } }
+            }
+            var facts = CheckFacts(); facts.summary = try RPUSummary(text: "Frames: 12\nProfile: 8"); facts.cuts = try SceneCuts(frames.sorted())
+            let result = facts.evaluate(source: URL(fileURLWithPath: "/Film.bin"), options: CheckOptions()).filter { [.startCuts, .endCuts].contains($0.rule) }
+            try expect(result.count == 2 && result.allSatisfy { $0.status == .ok } && frames.contains(0) && frames.contains(5) && frames.contains(11) == (!clearsLast && end.last == 11),
+                       "Fixed cuts \(start) … \(end) pass Check: \(frames.sorted()) \(result.map(\.detail))")
+        }
+    }
     let single = try RPUFixtures.file("profile8.bin")
     options.addCuts = ""
     let last = try service.fixed(single, base: single, donor: nil, options: options, runner: runner)

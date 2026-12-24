@@ -16,7 +16,7 @@ func checkMetadataCache(_ root: URL, source: URL, expectedPeakNits: Double) thro
     let video = try VideoDetails.read(source, tools: tools, runner: runner, log: log)
     let service = RPUService(tools: tools, temp: root)
     let report = try service.mediaReport(source, runner: runner, log: log)
-    try expect(!asset.tracks.isEmpty && video.codec == "hevc" && (report.width ?? 0) > 0, "shared cached JSON retains the inspector and video report fields")
+    try expect(!asset.tracks.isEmpty && video.codec == "hevc" && !report.maxCLL.isEmpty, "shared cached JSON retains the inspector and video report fields")
     do {
         _ = try service.videoFrameCount(source, runner: runner, log: log)
         throw DoviRemuxerError("A movie without nb_frames unexpectedly reported an exact frame count")

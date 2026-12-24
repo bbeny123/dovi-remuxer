@@ -34,7 +34,6 @@ extension DoviRemuxerAppChecks {
         try await checkIndividualRPUExtraction(context: context, root: root, rpu: rpu)
         try await checkReplacementCancellation(context: context, root: root, rpu: rpu)
         try await checkExportWorkflow(ExportModel(configuration: context.configuration), context: context, queue: JobQueue(), root: root, a: a, b: b)
-        try await checkSharedAnalysis(context: context, root: root)
         print("PASS: background operations with real tools; mouse/focus checks were not run")
     }
     @MainActor private static func checkPreparationFailure(context: RemuxModel, rpu: URL, root: URL) async throws {

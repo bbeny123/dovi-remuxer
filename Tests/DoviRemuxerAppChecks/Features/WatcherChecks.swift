@@ -62,13 +62,14 @@ extension DoviRemuxerAppChecks {
         try FileManager.default.copyItem(at: a, to: folder.appendingPathComponent("A.mkv"))
         try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("alias.mkv"), withDestinationURL: folder.appendingPathComponent("A.mkv"))
         try Data("incomplete".utf8).write(to: nested.appendingPathComponent("bad.mkv"))
-        watcher.folderPath = folder.path; watcher.options.interval = 0.05; watcher.options.minutes = 0.03
-        watcher.options.timeout = 1
+        watcher.folderPath = folder.path; watcher.options.interval = 0.05
         try await select(.watcher, window: window, navigation: navigation)
         watcher.start(context)
         try await select(.info, window: window, navigation: navigation)
-        try await waitUntil { !watcher.running && context.lightRunners.isEmpty }
-        try expect(watcher.status.contains("limit") && watcher.files.count == 2, "Watcher survives navigation, scans children and keeps results after max duration")
+        try await waitUntil { watcher.files.count == 2 && watcher.files.allSatisfy(\.hasOutcome) }
+        try expect(watcher.running, "Watcher survives navigation and scans children")
+        watcher.stop()
+        try await waitUntil { context.lightRunners.isEmpty }
         try expect(watcher.files.contains { $0.result?.complete == true } && watcher.files.contains { $0.error != nil }, "Bad input does not block the valid file")
         try expect(!watcher.files.contains { $0.needsProbe }, "Unchanged failures and completed samples do not repeatedly probe")
         try await select(.watcher, window: window, navigation: navigation)
@@ -190,5 +191,31 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { watcher.files.first?.result != nil }
         try expect(watcher.files.first?.error == nil && watcher.files.first?.needsProbe == false,
                    "Restarting Watcher retries and completes the unchanged source")
+    }
+
+    @MainActor static func checkWatcherLimitAndGrowth(context configured: RemuxModel, root: URL) async throws {
+        let directory = root.appendingPathComponent("watcher-limit"), fixture = root.appendingPathComponent("A.2024.mkv")
+        let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+        defer { gate.release() }
+        let source = directory.appendingPathComponent("Movie.mkv")
+        try FileManager.default.copyItem(at: fixture, to: source)
+        let watcher = WatcherModel(configuration: context.configuration)
+        watcher.folderPath = directory.path; watcher.options.interval = 0.05; watcher.options.timeout = 30; watcher.options.minutes = 0.02
+        defer { watcher.stop() }
+        watcher.start(context)
+        try await waitUntil { !watcher.running && context.lightRunners.isEmpty }
+        try expect(FileManager.default.fileExists(atPath: gate.entered.path) && watcher.status.contains("limit")
+                   && watcher.files.first?.needsProbe == true && watcher.files.first?.error == nil,
+                   "A probe cut short by the Watcher limit is not reported as a file error: \(watcher.files.first?.error ?? watcher.status)")
+        gate.release(); watcher.options.minutes = 1
+        watcher.start(context)
+        try await waitUntil { watcher.files.first?.isReady == true }
+
+        let complete = try Data(contentsOf: fixture), growing = directory.appendingPathComponent("Growing.mkv")
+        try complete.prefix(200).write(to: growing)
+        try await waitUntil { watcher.files.contains { $0.url.lastPathComponent == "Growing.mkv" && $0.error != nil } }
+        let writer = try FileHandle(forWritingTo: growing)
+        try writer.seekToEnd(); try writer.write(contentsOf: complete.dropFirst(200)); try writer.close()
+        try await waitUntil { watcher.files.contains { $0.url.lastPathComponent == "Growing.mkv" && $0.isReady && $0.error == nil } }
     }
 }

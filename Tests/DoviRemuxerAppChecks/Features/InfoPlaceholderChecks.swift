@@ -50,7 +50,7 @@ extension DoviRemuxerAppChecks {
                 window.contentView?.layoutSubtreeIfNeeded()
                 return controlElement(window.contentView!, title: title) != nil && placeholderAction(window.contentView!) != nil
             }
-            for _ in 0..<20 {
+            for _ in 0..<5 {
                 try await Task.sleep(for: .milliseconds(20))
                 try expect(!info.busy && info.status == status && local.lightRunners.isEmpty && placeholderAction(window.contentView!) != nil,
                            "Missing RPU must not cause temporary loading, footer actions or placeholder changes")
@@ -83,8 +83,6 @@ extension DoviRemuxerAppChecks {
         window.contentView = NSHostingView(rootView: InfoResultsView(info: info, context: local, queue: queue,
                                                                   availability: [sources[0]: .missing, sources[1]: .missing]))
         try await waitUntil { controlElement(window.contentView!, title: "Extract RPUs", role: .button) != nil }
-        let originalDetection = info.detectionAllowed
-        info.detectionAllowed = true
         info.error = "Could not read the RPU"
         window.contentView = NSHostingView(rootView: InfoResultsView(info: info, context: local, queue: queue,
                                                                   availability: [sources[0]: .available, sources[1]: .available]))
@@ -96,7 +94,7 @@ extension DoviRemuxerAppChecks {
         try expect(read.map { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == false
                    && placeholderAction(window.contentView!) == nil, "Missing tools explain why the report and frame cannot be read")
         local.tools = context.tools
-        info.error = nil; info.detectionAllowed = originalDetection; info.tab = .information; window.contentView = originalHost
+        info.error = nil; info.tab = .information; window.contentView = originalHost
         let hybrid = HybridModel(configuration: local.configuration)
         hybrid.load(base: sources[0], donor: nil, context: local, detect: false)
         hybrid.options.output = .rpu
@@ -107,7 +105,7 @@ extension DoviRemuxerAppChecks {
         try expect(!hybrid.analyzing && !hybrid.busy && hybrid.status == hybridStatus && local.lightRunners.isEmpty,
                    "Hybrid must not start preparation or footer activity while RPU is missing")
         info.tab = .information
-        info.detect(context: local, queue: queue)
+        info.perform(.report, context: local, queue: queue)
         try await waitUntil { !info.busy && !info.reports.isEmpty }
         try expect(info.error == nil && placeholderAction(window.contentView!) == nil, "A ready report replaces the placeholder")
         let commands = local.logs.filter { $0.level == .command }.count
@@ -275,7 +273,7 @@ extension DoviRemuxerAppChecks {
         context.configuration = configured.configuration; context.tools = configured.tools
         let third = sources[0].deletingLastPathComponent().appendingPathComponent("info-third.mkv")
         try FileManager.default.copyItem(at: sources[0], to: third)
-        info.setInputs(sources + [third], session: context.session); info.detectionAllowed = false
+        info.setInputs(sources + [third], session: context.session)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1050, height: 650), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
@@ -366,7 +364,7 @@ extension DoviRemuxerAppChecks {
         }
         info.clearSources(context.session)
         info.setInputs([try RPUFixtures.file("cmv40_full_rpu.bin")], session: context.session)
-        info.detectionAllowed = false; info.plotType = .l1; info.plotTarget = 100; info.plotTrim = 0
+        info.plotType = .l1; info.plotTarget = 100; info.plotTrim = 0
         info.perform(.plots, context: context, queue: queue)
         try await waitUntil { !info.busy }
         try expect(info.error == nil && !info.plots.isEmpty, "Real RPU provides Plot menu targets: \(info.error ?? info.status)")

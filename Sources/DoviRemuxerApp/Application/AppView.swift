@@ -447,7 +447,7 @@ struct AppView: View {
         }
         let current: (status: String, error: String?) = switch section {
         case .remux: (model.status, model.error)
-        case .info: showsCheckFeedback ? (info.check.status, info.check.error) : (info.status, info.error)
+        case .info: showsCheckFeedback ? (info.check.status, info.check.error) : (info.status, info.visibleError)
         case .comparison: (comparison.status, comparison.error)
         case .subtitles:
             (subtitles.isGrouping && !subtitles.busy && !subtitles.scanning && !subtitles.anyLoading

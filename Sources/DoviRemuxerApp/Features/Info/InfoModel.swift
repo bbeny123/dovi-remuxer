@@ -111,7 +111,10 @@ struct InfoRPUAvailabilityRequest: Equatable {
     var showingFrame: Bool
     var frameReports: [String?] = []
     var cutResults: [InfoCuts] = []
-    var plots: [URL?] = []
+    var plots: [URL?] = [] {
+        didSet { if oldValue != plots { plotImages = plots.map { $0.flatMap(NSImage.init(contentsOf:)) } } }
+    }
+    private(set) var plotImages: [NSImage?] = []
     private(set) var plotSummaries: [RPUSummary] = []
     var plotTrimError: String? {
         if plotTrim < 0 { return localized("Trim frame counts must not be negative.") }
@@ -148,6 +151,8 @@ struct InfoRPUAvailabilityRequest: Equatable {
     func comparisonItem(_ source: URL) -> RPUComparisonItem? {
         comparison.first { $0.source == source && $0.isCurrent }
     }
+    /// Skips reading file details; every refresh and read discards stale results first.
+    func loadedComparisonItem(_ source: URL) -> RPUComparisonItem? { comparison.first { $0.source == source } }
     var comparedSource: URL? { didSet { if oldValue != comparedSource { clearAnalysis() } } }
     var comparisonSources: [URL] { inputs + additional }
     var captured: CapturedFrame?
@@ -158,7 +163,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
     var automaticL5Detection: L5Detection?
     var selectedL5Sample: Int?
     var area = ActiveArea()
-    var captureIndex = 1000 { didSet { if oldValue != captureIndex { generation += 1 } } }
+    var captureIndex = 1000 { didSet { if oldValue != captureIndex { captureGeneration += 1 } } }
     private(set) var captureChoice = SourceSelection()
     private(set) var captureSource: URL?
     var captureVideo: VideoDetails?
@@ -166,12 +171,11 @@ struct InfoRPUAvailabilityRequest: Equatable {
     nonisolated static let videoTypes = types.subtracting(["bin", "rpu"])
     func invalidateStaleL5() {
         guard let captureStamp, captureSource.flatMap({ try? FileStamp($0) }) != captureStamp else { return }
-        generation += 1
         clearL5()
     }
     func setCaptureInput(_ source: URL?, session: SourceSession) {
         if let source, !Self.videoTypes.contains(source.resolvingSymlinksInPath().pathExtension.lowercased()) {
-            error = localized("L5 inspection requires a video source."); return
+            captureError = localized("L5 inspection requires a video source."); return
         }
         sourceSelectionRevision += 1
         if let source {
@@ -195,6 +199,9 @@ struct InfoRPUAvailabilityRequest: Equatable {
     var busy = false
     private(set) var scanning = false
     var error: String?
+    // Kept separately, so an L5 problem neither shows in other tabs nor blocks their automatic reads.
+    var captureError: String?
+    var visibleError: String? { tab == .l5 ? captureError : error }
     var status = localized("Choose a source to inspect")
     @ObservationIgnored private var runner: ToolRunner?
     @ObservationIgnored private var inputScan: Task<(inputs: [URL], recursive: Bool), Error>?
@@ -202,6 +209,9 @@ struct InfoRPUAvailabilityRequest: Equatable {
     private let injectByDefault: Bool
     private var comparisonDonors: Set<URL> = []
     private var generation = 0
+    // L5 reads and the other tabs do not invalidate each other.
+    @ObservationIgnored var captureGeneration = 0
+    private(set) var capturing = false
     private var comparisonGeneration = 0
     private var operationID: UUID?
 
@@ -231,24 +241,19 @@ struct InfoRPUAvailabilityRequest: Equatable {
         return captured?.video.fps ?? l5Detection?.video.fps ?? captureVideo?.fps ?? MediaTime.defaultFPS
     }
 
-    var detectionAllowed = true
-    func detect(context: RemuxModel, queue: JobQueue) {
-        detectionAllowed = true; cancelledAutomaticKey = nil; lastAutomaticKey = nil
+    func prepareComparison(context: RemuxModel, queue: JobQueue) {
+        cancelledAutomaticKey = nil; lastAutomaticKey = nil
         cancelledComparisonWork.removeAll()
-        if isComparison { refresh(context: context, queue: queue) }
-        else { perform(.report, context: context, queue: queue, analyzeAll: true) }
+        refresh(context: context, queue: queue)
     }
-    func inherit(_ session: SourceSession, detect: Bool = true) {
+    func inherit(_ session: SourceSession) {
         guard !isComparison else { comparisonSession = localSession; return }
         comparisonSession = session
         let sources = session.infoInputs.filter { Self.types.contains($0.pathExtension.lowercased()) }
         let capture = captureChoice.resolve(in: session.inputs, types: Self.videoTypes)
-        if captureSource != capture { captureSource = capture; generation += 1; clearL5() }
+        if captureSource != capture { captureSource = capture; clearL5() }
         invalidateStaleL5()
-        if comparisonSources != sources {
-            updateSources(sources)
-            detectionAllowed = detect
-        }
+        updateSources(sources)
         let reference = sources.first
         if analysisReference != reference {
             analysisReference = reference; analysisShifts = [:]; reconcileAnalysis(); clearAnalysis()
@@ -257,7 +262,6 @@ struct InfoRPUAvailabilityRequest: Equatable {
     }
     func setInputs(_ urls: [URL], session: SourceSession) {
         let previous = comparisonSources
-        detectionAllowed = true
         if isComparison {
             comparisonSession = localSession
             localSession.add(urls.filter { Self.types.contains($0.pathExtension.lowercased()) })
@@ -275,7 +279,8 @@ struct InfoRPUAvailabilityRequest: Equatable {
         let oldSources = Set(comparisonSources)
         inputs = Array(urls.prefix(2)); additional = Array(urls.dropFirst(2))
         comparisonShifts = comparisonShifts.filter { urls.contains($0.key) }
-        reconcileComparison(); reconcileAnalysis(preferPair: oldCount < 2)
+        if isComparison { reconcileComparison() }
+        reconcileAnalysis(preferPair: oldCount < 2)
         invalidateRPU()
         if oldSources.isDisjoint(with: urls) { fps = "" }
     }
@@ -399,14 +404,13 @@ struct InfoRPUAvailabilityRequest: Equatable {
         let manual = session.manualShift(a, b), detected = session.shift(a, b)
         if let value = manual ?? detected, value == Int.min { error = localized("Cannot invert a shift outside the integer range."); return }
         sourceSelectionRevision += 1
-        if let manual { session.rememberManualShift(-manual, a: b, b: a) }
-        else if let detected { session.rememberShift(-detected, warning: session.shiftWarning(a, b), a: b, b: a) }
+        // Also clears an older manual shift for the reversed pair.
+        session.rememberManualShift(manual.map { -$0 }, a: b, b: a)
+        if manual == nil, let detected { session.rememberShift(-detected, warning: session.shiftWarning(a, b), a: b, b: a) }
         inputs.swapAt(0, 1); analysisReference = b; analysisSelected = comparing ? a : b
         analysisShifts = [:]; restoreShifts(session); clearAnalysis(); session.makeReference(b); inherit(session)
     }
     func restoreShifts(_ session: SourceSession) {
-        let session = isComparison ? localSession : session
-        comparisonSession = session
         if let base = analysisReference {
             analysisShifts = Dictionary(uniqueKeysWithValues: comparisonSources.compactMap { source in
                 guard source != base else { return nil }
@@ -420,10 +424,6 @@ struct InfoRPUAvailabilityRequest: Equatable {
         }
         if let shift = knownAnalysisShift { resolvedAlignment = .init(shift: shift) }
         else if resolvedAlignment?.usedFallback != true { resolvedAlignment = nil }
-        comparisonShifts = Dictionary(uniqueKeysWithValues: comparisonSources.compactMap { source in
-            guard let base = comparisonBase, source != base, let value = session.shift(base, source) else { return nil }
-            return (source, String(value))
-        })
     }
     private func clearAnalysis() {
         generation += 1
@@ -443,9 +443,6 @@ struct InfoRPUAvailabilityRequest: Equatable {
         plotSummaries = []
         warnings = []
     }
-    func addComparisonInputs(_ urls: [URL], session: SourceSession) {
-        setInputs(urls, session: session)
-    }
     func removeComparisonInput(_ url: URL, session: SourceSession) {
         sourceSelectionRevision += 1
         if isComparison {
@@ -460,7 +457,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
             if let donor = session.donor, Self.types.contains(donor.pathExtension.lowercased()) { session.setDonor(nil) }
             inherit(session)
         }
-        error = nil; status = localized("Choose a source to inspect")
+        error = nil; captureError = nil; status = localized("Choose a source to inspect")
     }
     func chooseComparisonInputs(_ session: SourceSession) {
         guard !scanning else { return }
@@ -491,7 +488,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
         let scan = Task.detached {
             try Batch.discoverInputs(roots, recursive: recursive, searchSubfoldersIfEmpty: searchDeeper, extensions: types, maxLevels: maxLevels, checkCancellation: Task.checkCancellation)
         }
-        inputScan = scan; scanning = true; error = nil; status = localized("Finding inputs…")
+        inputScan = scan; scanning = true; error = nil; captureError = nil; status = localized("Finding inputs…")
         if targetTab == .check { check.error = nil }
         Task {
             defer { inputScan = nil; scanning = false }
@@ -508,7 +505,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
                     // Retire removed manual choices before import, retaining a newer preview that still exists.
                     let selected = isComparison ? comparedSource : analysisSelected
                     if !isComparison { inherit(session) }
-                    addComparisonInputs(sources, session: session)
+                    setInputs(sources, session: session)
                     if targetTab == .check { check.requestRPUChecks(sources) }
                     if let selected, current.contains(selected) {
                         if isComparison { selectComparisonSource(selected) }
@@ -519,6 +516,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
             } catch is CancellationError { status = localized("Reading cancelled") }
             catch {
                 if targetTab == .check { check.error = error.localizedDescription }
+                else if targetTab == .l5 { captureError = error.localizedDescription }
                 else { self.error = error.localizedDescription }
             }
             if targetTab == .check { check.status = status }
@@ -528,7 +526,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
     private func selectImported(_ urls: [URL], session: SourceSession, side: Int?, tab: InfoTab) {
         guard !urls.isEmpty else { return }
         let empty = comparisonSources.isEmpty
-        addComparisonInputs(urls, session: session)
+        setInputs(urls, session: session)
         if tab == .check { check.requestRPUChecks(urls) }
         if tab == .l5 {
             if let first = urls.first(where: { Self.videoTypes.contains($0.pathExtension.lowercased()) }) { setCaptureInput(first, session: session) }
@@ -608,7 +606,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
     }
     var automaticKey: String {
         var values: [String] = [tab.rawValue, comparisonSources.map(\.path).joined(separator: "|"), analysisInputs.map(\.path).joined(separator: "|"),
-                               String(detectionAllowed), String(showingFrame), String(frameIndex), String(describing: sampleSeconds), fps, shift,
+                               String(showingFrame), String(frameIndex), String(describing: sampleSeconds), fps, shift,
                                comparisonReference?.path ?? "", comparedSource?.path ?? "", String(originals)]
         values += [String(plotTrim), plotType.rawValue, String(plotTarget), String(comparisonTrim), comparisonBase?.path ?? ""]
         values += [comparisonSources.map { comparisonShifts[$0] ?? "" }.joined(separator: "|"),
@@ -672,7 +670,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
             cancelledAutomaticKey = nil
         }
         lastAutomaticKey = key
-        let cachedOnly = !detectionAllowed || cancelledAutomaticKey == automaticKey
+        let cachedOnly = cancelledAutomaticKey == automaticKey
         let action: InfoAction
         switch tab {
         case .information: action = showingFrame ? .frame : .report
@@ -686,19 +684,21 @@ struct InfoRPUAvailabilityRequest: Equatable {
             let availability = rpuAvailability(extractionSources, context: context, queue: queue)
             guard extractionSources.allSatisfy({ availability[$0] == .available }) else { return }
         }
+        var needed: [URL]?
         if isComparison {
-            let needed = comparisonReadSources(context: context, queue: queue)
-            if !needed.allSatisfy({ comparisonItem($0) != nil }) {
-                let stopped = !originals && !cancelledComparisonWork.isEmpty && ((try? comparisonWorkKeys(comparisonRequests(needed), context: context)
+            let sources = comparisonReadSources(context: context, queue: queue)
+            needed = sources
+            if !sources.allSatisfy({ loadedComparisonItem($0) != nil }) {
+                let stopped = !originals && !cancelledComparisonWork.isEmpty && ((try? comparisonWorkKeys(comparisonRequests(sources), context: context)
                     .contains { cancelledComparisonWork.contains($0) }) == true)
-                perform(.checksums, context: context, queue: queue, cachedOnly: cachedOnly || stopped, allComparisons: false)
+                read(.checksums, sources: sources, context: context, queue: queue, cachedOnly: cachedOnly || stopped)
                 return
             }
         }
-        perform(action, context: context, queue: queue, cachedOnly: cachedOnly, allComparisons: false)
+        read(action, sources: action == .levels ? needed : nil, context: context, queue: queue, cachedOnly: cachedOnly)
     }
     func automaticReadPending(context: RemuxModel) -> Bool {
-        detectionAllowed && cancelledAutomaticKey != automaticKey && error == nil && context.tools != nil
+        cancelledAutomaticKey != automaticKey && error == nil && context.tools != nil
             && !analysisInputs.isEmpty && lastAutomaticKey != refreshKey(context)
     }
     private weak var processingQueue: JobQueue?
@@ -711,7 +711,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
         let available = rpuAvailability(context: context, queue: queue)
         let pair = comparisonWorkSources(all: false)
         return comparisonWorkSources(all: true).filter {
-            available[$0] == .available && (originals || pair.contains($0) || comparisonItem($0) != nil)
+            available[$0] == .available && (originals || pair.contains($0) || loadedComparisonItem($0) != nil)
         }
     }
     private func comparisonWorkSources(all: Bool) -> [URL] {
@@ -767,7 +767,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
             let inputs = try comparisonRequests(comparisonWorkSources(all: true))
             guard let base = inputs.first, inputs.count > 1 else {
                 extractRPU(comparisonSources, context: context, queue: queue)
-                detect(context: context, queue: queue)
+                prepareComparison(context: context, queue: queue)
                 return
             }
             let service = context.rpuServiceFor(tools, temp: try context.directories.info.workingDirectory)
@@ -787,7 +787,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
                 return (task, result, key)
             }
             let jobs = try queue.enqueue(entries.map(\.task), tools: tools)
-            error = nil; detectionAllowed = true; cancelledAutomaticKey = nil
+            error = nil; cancelledAutomaticKey = nil
             cancelledComparisonWork.removeAll()
             processingQueue = queue
             processingJobIDs.formIntersection(queue.jobs.map(\.id))
@@ -871,7 +871,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
     }
     var extractionSources: [URL] { isComparison ? comparisonWorkSources(all: false) : analysisInputs }
     func extractRPU(_ sources: [URL]? = nil, context: RemuxModel, queue: JobQueue) {
-        detectionAllowed = true; cancelledAutomaticKey = nil
+        cancelledAutomaticKey = nil
         do {
             let output = context.directories.info.outputDirectory
             let sources = sources ?? extractionSources
@@ -900,7 +900,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
         let files: [URL]?
         if action == .levels {
             files = try sources.map { source in
-                guard let item = comparisonItem(source) else { throw DoviRemuxerError(localized("RPU changed during comparison.")) }
+                guard let item = loadedComparisonItem(source) else { throw DoviRemuxerError(localized("RPU changed during comparison.")) }
                 return item.normalized
             }
         } else { files = action == .checksums ? nil : previewFiles }
@@ -914,16 +914,21 @@ struct InfoRPUAvailabilityRequest: Equatable {
                                previewCounts: isComparison && action != .checksums ? analysisInputs.compactMap { source in comparison.first { $0.source == source }?.frames } : nil, rpuOnly: isComparison, originals: originals)
         return (request, service)
     }
-    func perform(_ action: InfoAction, context: RemuxModel, queue: JobQueue, cachedOnly: Bool = false, allComparisons: Bool = true, analyzeAll: Bool = false, addingL5Samples: Bool = false) {
+    func perform(_ action: InfoAction, context: RemuxModel, queue: JobQueue, cachedOnly: Bool = false, addingL5Samples: Bool = false) {
         discardDisallowedFallback(context: context)
         if isComparison { discardStaleComparisons(context: context) }
-        if !cachedOnly { detectionAllowed = true; cancelledAutomaticKey = nil }
+        read(action, sources: action == .checksums ? comparisonWorkSources(all: true) : nil, context: context, queue: queue, cachedOnly: cachedOnly, addingL5Samples: addingL5Samples)
+    }
+    /// Expects stale comparisons to be discarded already, so one refresh checks the files once.
+    private func read(_ action: InfoAction, sources requested: [URL]?, context: RemuxModel, queue: JobQueue, cachedOnly: Bool, addingL5Samples: Bool = false) {
+        if !cachedOnly { cancelledAutomaticKey = nil }
         guard !busy, context.tools != nil else { return }
         if isComparison, action != .checksums, previewFiles == nil {
-            perform(.checksums, context: context, queue: queue, cachedOnly: cachedOnly, allComparisons: false)
+            read(.checksums, sources: nil, context: context, queue: queue, cachedOnly: cachedOnly)
             return
         }
-        if action == .capture || action == .detectL5 {
+        let capture = action == .capture || action == .detectL5
+        if capture {
             if let preparedL5Settings, preparedL5Settings != context.configuration.l5Settings { clearL5(keepingVideoDetails: true) }
             preparedL5Settings = context.configuration.l5Settings
             invalidateStaleL5()
@@ -931,47 +936,48 @@ struct InfoRPUAvailabilityRequest: Equatable {
         if action == .detectL5 && addingL5Samples && l5Detection?.hasSampleCapacity == false { return }
         do {
             let sources: [URL]
-            if action == .levels || action == .checksums && !allComparisons { sources = comparisonReadSources(context: context, queue: queue) }
-            else if action == .checksums { sources = comparisonWorkSources(all: true) }
-            else if action == .capture || action == .detectL5 { sources = captureSource.map { [$0] } ?? [] }
-            else { sources = analyzeAll ? comparisonSources : analysisInputs }
+            if let requested { sources = requested }
+            else if action == .levels || action == .checksums { sources = comparisonReadSources(context: context, queue: queue) }
+            else if capture { sources = captureSource.map { [$0] } ?? [] }
+            else { sources = analysisInputs }
             guard !sources.isEmpty else { return }
             let (request, service) = try readRequest(action, sources: sources, context: context)
             let cached = try request.cachedValue(service)
             if cachedOnly && cached == nil { return }
-            let token = generation
+            let token = capture ? captureGeneration : generation
             let id = UUID(); operationID = id
-            busy = true; error = nil; warnings = []; alignmentFailure = nil
+            busy = true; capturing = capture
+            if capture { captureError = nil } else { error = nil; warnings = []; alignmentFailure = nil }
             if [.frame, .cuts, .plots].contains(action), !isComparison {
                 resolvedAlignment = knownAnalysisShift.map { .init(shift: $0) }
             }
-            func visibleResult(_ value: InfoResult) -> InfoResult {
-                guard analyzeAll, case .reports(let texts) = value else { return value }
-                let reports = Dictionary(uniqueKeysWithValues: zip(sources, texts))
-                return .reports(analysisInputs.compactMap { reports[$0] })
-            }
             if let cached {
-                finish(.success(visibleResult(cached)), request: request, service: service, token: token, id: id, context: context, addingL5Samples: addingL5Samples)
+                finish(.success(cached), request: request, service: service, token: token, id: id, context: context, addingL5Samples: addingL5Samples)
             } else {
                 status = localized("Analyzing…")
                 let runner = ToolRunner(timeout: 30); self.runner = runner; context.lightRunners[id] = runner; context.lightInputs[id] = sources
                 Task {
                     let result = await Task.detached { Result { try request.read(service, runner: runner) { event in Task { @MainActor in context.append(event) } } } }.value
                     context.lightRunners.removeValue(forKey: id); context.lightInputs.removeValue(forKey: id); self.runner = nil
-                    finish(result.map(visibleResult), request: request, service: service, token: token, id: id, context: context, addingL5Samples: addingL5Samples)
+                    finish(result, request: request, service: service, token: token, id: id, context: context, addingL5Samples: addingL5Samples)
                 }
             }
         } catch {
-            busy = false; operationID = nil; self.error = error.localizedDescription
-            alignmentFailure = error as? CutAlignmentError
+            busy = false; capturing = false; operationID = nil
+            if capture { captureError = error.localizedDescription }
+            else { self.error = error.localizedDescription; alignmentFailure = error as? CutAlignmentError }
         }
     }
     private func finish(_ result: Result<InfoResult, Error>, request: InfoRead, service: RPUService, token: Int, id: UUID, context: RemuxModel, addingL5Samples: Bool) {
         guard operationID == id else { return }
-        busy = false; operationID = nil
-        guard token == generation else { status = localized("Settings changed — read again"); return }
-        if [.capture, .detectL5].contains(request.action),
-           request.l5Settings != context.configuration.l5Settings {
+        let capture = capturing
+        busy = false; capturing = false; operationID = nil
+        guard token == (capture ? captureGeneration : generation) else {
+            status = localized("Settings changed — read again")
+            if !capture { lastAutomaticKey = nil }
+            return
+        }
+        if capture, request.l5Settings != context.configuration.l5Settings {
             status = localized("Settings changed — read again"); return
         }
         guard context.matchesRPUSettings(service) else {
@@ -983,14 +989,16 @@ struct InfoRPUAvailabilityRequest: Equatable {
         do { try request.validateSources() }
         catch {
             invalidateRPU(); clearL5()
-            self.error = error.localizedDescription; status = localized("Analysis failed")
+            if capture { captureError = error.localizedDescription } else { self.error = error.localizedDescription }
+            status = localized("Analysis failed")
             return
         }
         switch result {
         case .failure(is CancellationError): status = localized("Analysis cancelled")
         case .failure(let missing as RPUExtractionRequired): status = missing.localizedDescription
         case .failure(let failure):
-            error = failure.localizedDescription; alignmentFailure = failure as? CutAlignmentError
+            if capture { captureError = failure.localizedDescription }
+            else { error = failure.localizedDescription; alignmentFailure = failure as? CutAlignmentError }
             status = localized("Analysis failed")
         case .success(let value):
             status = sampleSeconds.map { localized("Ready · sample \($0.formatted()) s") } ?? localized("Ready · full range")
@@ -1018,13 +1026,6 @@ struct InfoRPUAvailabilityRequest: Equatable {
                     status = localized("Settings changed — read again"); lastAutomaticKey = nil; return
                 }
                 frameIndex = index; lastAutomaticKey = nil
-                if !originals, let base = comparisonBase {
-                    if let baseStamp = request.sourceStamps.first(where: { $0.path == base.path }) {
-                        for item in values where item.source != base && !item.shiftFallback {
-                            comparisonSession?.rememberShift(item.shift, warning: item.shiftWarning, a: baseStamp, b: item.sourceStamp)
-                        }
-                    }
-                }
                 warnings = values.filter(\.shiftFallback).map { $0.source.lastPathComponent + localized(": could not determine shift — using 0") }
                 if comparisonReference == reference && (comparedSource == nil || comparedSource == selected) {
                     comparedSource = selected
@@ -1036,6 +1037,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
                 captureIndex = Int((frame.seconds * frame.video.fps).rounded())
                 status = proposal == nil ? localized("L5 not detected. Try another frame or enter margins") : localized("Ready · one keyframe")
                 if l5Detection != nil { status = l5Status }
+                rememberL5Preview(context: context)
             case .l5Detection(let result):
                 automaticL5Detection = result
                 captureStamp = request.sourceStamps.first
@@ -1044,8 +1046,9 @@ struct InfoRPUAvailabilityRequest: Equatable {
                 context.l5Preview.remember(samples, source: request.inputs[0], settings: request.l5Settings)
                 selectL5Sample(samples.samples.indices.first(where: { samples.issue(at: $0) != nil }) ?? 0)
                 status = l5Status
+                rememberL5Preview(context: context)
             }
-            if request.sourceStamps.count == 2, let pairShift {
+            if !isComparison, request.sourceStamps.count == 2, let pairShift {
                 if pairShift.usedFallback { warnings = [request.inputs[1].lastPathComponent + localized(": could not determine shift — using 0")] }
                 else { comparisonSession?.rememberShift(pairShift.shift, warning: pairShift.warning, a: request.sourceStamps[0], b: request.sourceStamps[1]) }
             }

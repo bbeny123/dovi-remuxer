@@ -11,7 +11,7 @@ public enum RPUPlot: String, CaseIterable, Sendable {
 
 extension RPUService {
     public func cuts(_ rpu: URL, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> SceneCuts {
-        try readExport(rpu, type: .cuts, runner: runner, log: log) { try SceneCuts.read($0) }
+        try readExport(rpu, type: .cuts, runner: runner, log: log)
     }
 
     public func edit(_ rpu: URL, json: Data, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> URL {
@@ -28,7 +28,7 @@ extension RPUService {
         let canonical = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
         let inputs = try [rpu] + [EditorJSON.sourceRPU(in: object)].compactMap { $0 }
         let settings = String(decoding: canonical, as: UTF8.self) + (try inputs.map { try FileStamp($0).key }.joined(separator: "|"))
-        let workspace = try analysisWorkspace(rpu, kind: "edit", runner: runner, log: log)
+        let workspace = try TaskWorkspace(input: rpu, kind: "edit", root: temp, runner: runner, log: log)
         let output = workspace.artifact("RPU", settings: settings, extension: "bin")
         var edited = false
         let produced = try workspace.stage("RPU edit", logStage: LogStage.rpuEditing, inputs: inputs, settings: settings, outputs: [output]) { files in
@@ -109,7 +109,7 @@ extension RPUService {
         guard range.lowerBound >= 0, range.upperBound < count,
               RPUPlot.targetNits.contains(target) else { throw DoviRemuxerError(localized("Invalid plot range or target.")) }
         let settings = "\(type.rawValue)|\(type == .l1 ? 100 : target)|\(range.lowerBound)|\(range.upperBound)"
-        let workspace = try analysisWorkspace(rpu, kind: "plot", runner: runner, log: log)
+        let workspace = try TaskWorkspace(input: rpu, kind: "plot", root: temp, runner: runner, log: log)
         let output = workspace.artifact(type.rawValue, settings: settings, extension: "png")
         try workspace.stage("Plot", inputs: [rpu], settings: settings, outputs: [output]) { files in
             var args = ["plot", "-i", rpu.path, "-o", files[0].path, "--plot-type", type.rawValue,
@@ -118,10 +118,6 @@ extension RPUService {
             _ = try runner.run(ToolCommand(tools["dovi_tool"], args), job: rpu.lastPathComponent, stage: localized("Plot"), source: rpu, log: log)
         }
         return output
-    }
-
-    private func analysisWorkspace(_ rpu: URL, kind: String, runner: ToolRunner, log: @escaping LogSink) throws -> TaskWorkspace {
-        try TaskWorkspace(input: rpu, kind: kind, root: temp, runner: runner, log: log)
     }
 }
 

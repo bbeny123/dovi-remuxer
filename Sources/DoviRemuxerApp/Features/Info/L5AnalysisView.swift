@@ -55,7 +55,7 @@ struct L5AnalysisView: View {
                 L5LoadingPreview()
             } else {
                 AnalysisPlaceholder(title: info.l5PreviewIssue == nil ? localized("Choose a bright scene to check L5") : localized("Preview unavailable"),
-                    symbol: "viewfinder", detail: info.error ?? info.l5PreviewIssue,
+                    symbol: "viewfinder", detail: info.captureError ?? info.l5PreviewIssue,
                     busy: info.busy, actionTitle: info.captureSource == nil ? localized("Add source…") : localized("Preview"), action: {
                         if info.captureSource == nil { info.chooseCapture(context.session) }
                         else { info.perform(.capture, context: context, queue: queue) }

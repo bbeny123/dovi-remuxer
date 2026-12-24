@@ -159,15 +159,6 @@ extension DoviRemuxerAppChecks {
         try expect(check.selected == other && check.outcomes.isEmpty && !check.busy,
                    "Inherited source changes reconcile without triggering detection")
 
-        let unavailable = CheckModel(), tools = context.tools
-        context.tools = nil
-        unavailable.refresh([source], context: context)
-        try expect(!unavailable.busy && unavailable.outcomes.isEmpty, "Unavailable tools do not start a check")
-        context.tools = tools
-        unavailable.refresh([source], context: context)
-        try await waitUntil { !unavailable.busy }
-        try expect(unavailable.outcomes[source] != nil, "A check skipped before starting remains eligible after tools become available")
-
         let missing = CheckModel()
         let first = root.appendingPathComponent("Missing first.mkv"), second = root.appendingPathComponent("Missing second.mkv")
         missing.refresh([first, second], context: context)

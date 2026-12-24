@@ -98,21 +98,16 @@ public struct SceneCuts: Sendable, Equatable {
     public struct Alignment: Sendable {
         public let shift: Int
         public let matches: Int
-        public let total: Int
         /// Cuts of the shorter list within the range both sources share at this shift.
         let shared: Int
         public let usedFallback: Bool
-        public init(shift: Int, matches: Int = 0, total: Int = 0, shared: Int = 0, usedFallback: Bool = false) {
-            self.shift = shift; self.matches = matches; self.total = total; self.shared = shared; self.usedFallback = usedFallback
+        public init(shift: Int, matches: Int = 0, shared: Int = 0, usedFallback: Bool = false) {
+            self.shift = shift; self.matches = matches; self.shared = shared; self.usedFallback = usedFallback
         }
         /// Small differences in cut detection are expected.
         public var warning: String? {
             guard matches * 10 < shared * 9 else { return nil }
             return localized("Only \(matches) of \(shared) cuts match. Base and Donor may be different versions.")
-        }
-        public var description: String {
-            let base = max(1000, -shift)
-            return localized("Base \(base) = Donor \(base + shift) · shift \(shift >= 0 ? "+" : "")\(shift) · cuts \(matches)/\(total)")
         }
     }
     /// Candidate shifts come from cuts, never from the difference in file lengths.
@@ -120,7 +115,7 @@ public struct SceneCuts: Sendable, Equatable {
         do { return try strictAlignment(donor: donor) }
         catch let error as CutAlignmentError {
             guard allowZeroFallback else { throw error }
-            return Alignment(shift: 0, total: min(frames.count, donor.frames.count), usedFallback: true)
+            return Alignment(shift: 0, usedFallback: true)
         }
     }
     private func strictAlignment(donor: SceneCuts) throws -> Alignment {
@@ -146,7 +141,7 @@ public struct SceneCuts: Sendable, Equatable {
         // Skip an intro or ending present in only one source, including a short Donor sample.
         let first = max(frames[0], donor.frames[0] - best.shift), last = min(frames.last!, donor.frames.last! - best.shift)
         let shared = min(frames.count { (first...last).contains($0) }, donor.frames.count { (first...last).contains($0 - best.shift) })
-        return Alignment(shift: best.shift, matches: best.matches, total: total, shared: shared)
+        return Alignment(shift: best.shift, matches: best.matches, shared: shared)
     }
     public static func commonRange(baseFrames: Int, donorFrames: Int, shift: Int, trim: Int) throws -> ClosedRange<Int> {
         try commonRange(baseFrames: baseFrames, donorFrames: donorFrames, shift: shift, trimStart: trim, trimEnd: trim)

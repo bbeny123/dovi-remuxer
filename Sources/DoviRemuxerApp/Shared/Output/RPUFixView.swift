@@ -54,7 +54,7 @@ struct RPUFixView: View {
                         Toggle(localized("Scene cut on the first frame"), isOn: $options.firstCut)
                         Toggle(localized("Remove last frame scene cut"), isOn: $options.lastCut)
                         Toggle(localized("Clear consecutive cuts at start/end"), isOn: $options.edgeCuts)
-                            .help(localized("For a consecutive run touching the first or last frame, keeps its first and last scene-cut flags and clears those between them. Video frames are unchanged."))
+                            .help(localized("For a consecutive run touching the first or last frame, keeps its first and last scene-cut flags and clears those between them. Of two adjacent flags, keeps only the one on the first or last frame. Video frames are unchanged."))
                         Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 10) {
                             GridRow {
                                 Text(localized("Add cuts")).foregroundStyle(.secondary).fixedSize().accessibilityHidden(true)

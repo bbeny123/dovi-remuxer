@@ -31,6 +31,9 @@ enum CheckOutcome: Sendable {
     private var pending: [URL: CheckWork] = [:]
     private var directRequests: Set<URL> = []
     private var activeWork: CheckWork = .cached
+    /// Sources that changed during or right after a check, such as unfinished downloads.
+    @ObservationIgnored private var retries: [URL: Task<Void, Never>] = [:]
+    @ObservationIgnored var retryDelay = 3.0
     @ObservationIgnored private var outcomeKeys: [URL: CheckPublication] = [:]
     @ObservationIgnored private var freshnessRefresh: Task<Void, Never>?
     private var refreshGeneration = 0
@@ -66,6 +69,8 @@ enum CheckOutcome: Sendable {
             let stale = await Self.staleOutcomes(reports, publications: publications, service: service, output: output)
             guard let self, !Task.isCancelled, generation == refreshGeneration else { return }
             for source in stale where outcomeKeys[source]?.id == publications[source]?.id {
+                if let publication = publications[source], publication.published.timeIntervalSinceNow > -retryDelay,
+                   (try? FileStamp(source)) != publication.identity.source { retry(source, work: .cached, context: context) }
                 outcomes[source] = nil; outcomeKeys[source] = nil
             }
             enqueueAutomatic(context: context, enabled: automatic)
@@ -76,10 +81,22 @@ enum CheckOutcome: Sendable {
     private func enqueueAutomatic(context: RemuxModel, enabled: Bool) {
         for source in sources where directRequests.remove(source) != nil { pending[source] = .full }
         if enabled {
-            for source in sources where outcomes[source] == nil && (source != activeSource || worker?.isCancelled == true) && pending[source] == nil { pending[source] = .cached }
+            for source in sources where outcomes[source] == nil && (source != activeSource || worker?.isCancelled == true) && pending[source] == nil && retries[source] == nil { pending[source] = .cached }
         }
         startWorker(context: context)
     }
+    /// Checking a growing file again at once would run without a break.
+    private func retry(_ source: URL, work: CheckWork, context: RemuxModel) {
+        retries[source]?.cancel()
+        retries[source] = Task { [weak self, weak context, retryDelay] in
+            try? await Task.sleep(for: .seconds(retryDelay))
+            guard !Task.isCancelled, let self, let context else { return }
+            retries[source] = nil
+            if outcomes[source] == nil, pending[source] == nil { pending[source] = work }
+            startWorker(context: context)
+        }
+    }
+    private func cancelRetry(_ source: URL) { retries.removeValue(forKey: source)?.cancel() }
     func reconcile(_ urls: [URL]) {
         sources = urls
         let current = Set(urls)
@@ -87,6 +104,7 @@ enum CheckOutcome: Sendable {
         outcomeKeys = outcomeKeys.filter { current.contains($0.key) }
         pending = pending.filter { current.contains($0.key) }
         directRequests.formIntersection(current)
+        for source in retries.keys where !current.contains(source) { cancelRetry(source) }
         if selected == nil || !current.contains(selected!) { selected = urls.first }
     }
     func clearSources() {
@@ -107,6 +125,7 @@ enum CheckOutcome: Sendable {
     private func stop() {
         cancellationGeneration += 1
         pending.removeAll(); directRequests.removeAll()
+        for source in retries.keys { cancelRetry(source) }
         freshnessRefresh?.cancel(); refreshGeneration += 1
         worker?.cancel(); runner?.cancel()
     }
@@ -126,7 +145,7 @@ enum CheckOutcome: Sendable {
         guard !urls.isEmpty, context.configuration.check.isEnabled else { return }
         configure(context.configuration.check)
         reconcile(sources + urls.filter { !sources.contains($0) })
-        for source in urls where !checkingRPU(source) { pending[source] = .full }
+        for source in urls where !checkingRPU(source) { cancelRetry(source); pending[source] = .full }
         startWorker(context: context)
     }
     func refreshSubtitles(_ source: URL, context: RemuxModel) {
@@ -260,7 +279,7 @@ enum CheckOutcome: Sendable {
                             let options = key.options, output = context.directories.info.outputDirectory
                             outcome = try await Task.detached {
                                 .report(try CheckReport.read(source, inspector: inspector, service: service, options: options,
-                                    languages: options.subtitleLanguages, outputDirectory: output, cachedRPUOnly: !work.allowsRPU,
+                                    outputDirectory: output, cachedRPUOnly: !work.allowsRPU,
                                     metadata: metadata.asset, metadataStamp: metadata.stamp, videoDetails: metadata.videoDetails, runner: runner,
                                     log: { event in Task { @MainActor in context.append(event) } }))
                             }.value
@@ -286,7 +305,12 @@ enum CheckOutcome: Sendable {
                     let valid = await Self.verifyPublication(key, outcome: outcome, service: checkRPUService(context),
                                                              output: context.directories.info.outputDirectory)
                     try Task.checkCancellation()
-                    guard valid, sources.contains(source), key.matchesContext(identityInputs(source, context: context)) else { continue }
+                    guard valid, sources.contains(source), key.matchesContext(identityInputs(source, context: context)) else {
+                        if sources.contains(source), (try? FileStamp(source)) != key.source {
+                            retry(source, work: work.allowsRPU ? .full : .cached, context: context)
+                        }
+                        continue
+                    }
                     outcomes[source] = outcome; outcomeKeys[source] = CheckPublication(identity: key); completed += 1
                 }
                 status = completed == 1 ? localized("Checked 1 source") : localized("Checked \(completed) sources")
@@ -329,8 +353,10 @@ enum CheckOutcome: Sendable {
             guard let modified = try? FileManager.default.attributesOfItem(atPath: directory.path)[.modificationDate] as? Date,
                   let files = try? FileManager.default.contentsOfDirectory(at: directory,
                     includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) else { continue }
+            let folder = SubtitleFolder(files)
             for request in reports {
-                let inputs = Subtitles.discover(beside: request.source, among: files).map { CheckSubtitleInput($0.source, readContents: request.readContents) }
+                guard !Task.isCancelled else { return snapshots }
+                let inputs = folder.tracks(beside: request.source).map { CheckSubtitleInput($0.source, readContents: request.readContents) }
                 snapshots[request.source] = CheckSubtitleSnapshot(files: inputs, directory: directory, modified: modified)
             }
         }
@@ -388,4 +414,5 @@ private struct CheckIdentity: Equatable, Sendable {
 private struct CheckPublication: Sendable {
     let identity: CheckIdentity
     let id = UUID()
+    let published = Date()
 }

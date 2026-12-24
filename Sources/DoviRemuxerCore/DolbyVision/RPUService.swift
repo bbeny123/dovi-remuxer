@@ -172,7 +172,7 @@ public final class RPUService: @unchecked Sendable {
         lock.withLock { videoMetadata[key] = value }
         return value
     }
-    func cachedExport<Value: Sendable>(stamp: FileStamp) -> Value? { lock.withLock { parsedExports[stamp] as? Value } }
+    func cachedExport<Value: Sendable>(stamp: FileStamp) -> Value? { lock.withLock { parsedExports[stamp].flatMap { $0 as? Value } } }
     func rememberExport<Value: Sendable>(_ value: Value, stamp: FileStamp) { lock.withLock { parsedExports[stamp] = value } }
 
     /// Validation needs only a prefix, but an existing full RPU is always preferable.

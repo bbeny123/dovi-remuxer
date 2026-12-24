@@ -109,7 +109,7 @@ extension DoviRemuxerAppChecks {
         let hybrid = HybridModel(configuration: context.configuration), info = InfoModel()
         hybrid.inherit(context)
         try await waitUntil { FileManager.default.fileExists(atPath: gate.entered.path) }
-        info.inherit(context.session, detect: false)
+        info.inherit(context.session)
         info.setAnalysisReference(donor, session: context.session)
         hybrid.synchronizeSources(context)
         gate.release()
