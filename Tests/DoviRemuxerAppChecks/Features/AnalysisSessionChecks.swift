@@ -22,7 +22,7 @@ extension DoviRemuxerAppChecks {
                     try fm.copyItem(at: root.appendingPathComponent("replacement2.hevc"), to: extra)
                     try expect(context.dropInputs([source, extra]), "A combined source/auxiliary drop is accepted")
                 } else if workspace == "hybrid" { hybrid.load(base: source, donor: nil, context: context) }
-                else if workspace == "export" { exports.detect(source, context: context) }
+                else if workspace == "export" { exports.analyze([source], context: context) }
                 else { context.detectRemuxSource(source) }
                 try await waitUntil { fm.fileExists(atPath: gate.entered.path) }
                 context.tools = try Tools(configuration: context.configuration)
@@ -36,7 +36,7 @@ extension DoviRemuxerAppChecks {
                            "\(workspace) discards both success and failure from a superseded same-path tool session")
                 if failing { try fm.removeItem(at: source); try fm.copyItem(at: fixture, to: source) }
                 if workspace == "hybrid" { hybrid.detect(context) }
-                else if workspace == "export" { exports.detect(source, context: context) }
+                else if workspace == "export" { exports.analyze([source], context: context) }
                 else { context.detectRemuxSource(source) }
                 try await waitUntil { !context.busy && !exports.busy && !hybrid.busy }
                 let loaded = workspace == "hybrid" ? hybrid.asset : workspace == "export" ? exports.items[0].asset : context.remux.items[0].asset

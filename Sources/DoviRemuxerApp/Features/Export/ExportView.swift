@@ -61,7 +61,7 @@ struct ExportView: View {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(export.items) { source in
                         ExportSourceCard(source: sourceBinding(source), options: export.options, preview: previews[source.url], jobStatus: statuses[source.url],
-                                         applyFilters: { export.applyFilters(source: source.url, kind: $0) }, detect: { export.detect(source.url, context: context) }, remove: { export.remove(source.url) })
+                                         applyFilters: { export.applyFilters(source: source.url, kind: $0) }, detect: { export.analyze([source.url], context: context) }, remove: { export.remove(source.url) })
                     }
                 }
             }

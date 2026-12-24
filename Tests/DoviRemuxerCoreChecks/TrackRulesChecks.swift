@@ -53,6 +53,10 @@ func checkCommentaryRules() throws {
     try expect(Set(try exported()) == [1, 3, 4], "Export skips commentary with language rules")
     export.trackIDs = [tracks[0].id]
     try expect(try exported() == [0], "An explicit Export choice includes commentary")
+    export.trackIDs = [tracks[0].id, tracks[4].id, tracks[5].id]
+    let names = try ExportPlan(input: source, asset: MediaAsset(url: source, tracks: tracks), options: export).outputs.map(\.lastPathComponent)
+    try expect(Set(names) == ["Film.mkv.en.commentary.track-0.mp3", "Film.mkv.track-4.en.srt", "Film.mkv.track-5.commentary.en.srt"],
+               "Export filenames mark commentary: \(names)")
 }
 
 /// mkvmerge renames these codecs or ignores tracks that ffprobe lists.

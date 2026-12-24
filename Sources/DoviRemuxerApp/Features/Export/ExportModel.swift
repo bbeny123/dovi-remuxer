@@ -46,33 +46,18 @@ import DoviRemuxerCore
         options = ExportOptions(configuration: configuration)
         automaticPictures = configuration.export.automaticPictures; pictureTimes = configuration.export.pictureTimes
     }
-    var needsDetection: Bool { selected.contains(where: \.needsAnalysis) }
     var selected: [ExportSource] { items.filter(\.selected) }
-    func canRun(tools: Tools?) -> Bool {
-        guard tools != nil, !selected.isEmpty else { return false }
-        return canRun(tools: tools, planning: try? planningInput.read(estimates: false))
-    }
     func canRun(tools: Tools?, planning: ExportPlanningResult?) -> Bool {
         tools != nil && !submitting && (!busy || readingMetadata) && planning?.canSubmit == true
     }
-    var noOutputs: Bool { noOutputs(planning: try? planningInput.read(estimates: false)) }
     func noOutputs(planning: ExportPlanningResult?) -> Bool {
         guard let planning, !selected.isEmpty, !planning.needsAnalysis, planning.settingsError == nil else { return false }
         let plans = plans(from: planning.previews)
         return plans.count == selected.count && plans.allSatisfy { (try? $0.1.get().items.isEmpty) == true }
     }
-    var settingsError: Error? {
-        do { _ = try resolvedOptions(); return nil } catch { return error }
-    }
-    func resolvedOptions() throws -> ExportOptions { try planningInput.resolvedOptions() }
-    var plans: [(URL, Result<ExportPlan, Error>)] {
-        guard !selected.isEmpty else { return [] }
-        return plans(from: previews)
-    }
     func plans(from results: [URL: Result<ExportPlan, Error>]) -> [(URL, Result<ExportPlan, Error>)] {
         return selected.compactMap { item in results[item.url].map { (item.url, $0) } }
     }
-    var previews: [URL: Result<ExportPlan, Error>] { (try? planningInput.read(estimates: false).previews) ?? [:] }
     var needsFallbackFPS: Bool {
         selected.contains { source in
             let ext = source.url.pathExtension.lowercased()
@@ -92,9 +77,7 @@ import DoviRemuxerCore
     func applyFiltersToAll(_ kind: ExportKind) {
         for index in items.indices { items[index].applyFilters(options, kind: kind) }
     }
-    func detect(_ input: URL, context: RemuxModel) { analyze([input], context: context) }
-    func analyzeSelected(context: RemuxModel) { analyze(selected.map(\.url), context: context) }
-    private func analyze(_ inputs: [URL], context: RemuxModel) {
+    func analyze(_ inputs: [URL], context: RemuxModel) {
         let pending = items.filter { inputs.contains($0.url) && $0.needsAnalysis }
         guard !busy, !pending.isEmpty else { return }
         guard let tools = context.tools else { error = localized("Check the tool paths in Settings."); return }

@@ -34,9 +34,16 @@ public struct SRTDocument: Equatable, Sendable {
             .trimmingCharacters(in: CharacterSet(charactersIn: "\u{feff}"))
         let lines = text.components(separatedBy: "\n")
         let timing = try NSRegularExpression(pattern: #"^\s*([0-9]{1,4}):([0-9]{2}):([0-9]{2})[,.]([0-9]{3})\s*-->\s*([0-9]{1,4}):([0-9]{2}):([0-9]{2})[,.]([0-9]{3})(?:\s+.*)?$"#)
+        func isBlank(_ index: Int) -> Bool { lines[index].trimmingCharacters(in: .whitespaces).isEmpty }
+        // A cue continues past a blank line unless a timestamp, with or without its number, comes next.
+        func endsCue(at blank: Int) -> Bool {
+            guard let next = (blank..<lines.count).first(where: { !isBlank($0) }) else { return true }
+            return lines[next].contains("-->")
+                || Int(lines[next].trimmingCharacters(in: .whitespaces)) != nil && next + 1 < lines.count && lines[next + 1].contains("-->")
+        }
         var index = 0, result: [SRTCue] = []
         while index < lines.count {
-            if lines[index].trimmingCharacters(in: .whitespaces).isEmpty { index += 1; continue }
+            if isBlank(index) { index += 1; continue }
             if Int(lines[index].trimmingCharacters(in: .whitespaces)) != nil { index += 1 }
             guard index < lines.count,
                   let match = timing.firstMatch(in: lines[index], range: NSRange(lines[index].startIndex..., in: lines[index])) else {
@@ -52,8 +59,9 @@ public struct SRTDocument: Equatable, Sendable {
             guard end >= start else { throw DoviRemuxerError(localized("SRT end precedes start at line \(index + 1).")) }
             index += 1
             var content: [String] = []
-            while index < lines.count, !lines[index].trimmingCharacters(in: .whitespaces).isEmpty {
-                content.append(lines[index]); index += 1
+            while index < lines.count, !isBlank(index) || !endsCue(at: index) {
+                if !isBlank(index) { content.append(lines[index]) }
+                index += 1
             }
             let contentText = content.joined(separator: "\n")
             if !contentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

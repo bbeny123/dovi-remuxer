@@ -33,9 +33,7 @@ struct SubtitleView: View {
                 RememberingHSplitView(size: model.sourceColumnSize, limits: 315...380, otherMinimum: 500) {
                     VStack(spacing: 10) {
                         AnalysisSourcesHeader(count: model.sources.count) {
-                            SourceClearButton(disabled: model.sources.isEmpty) {
-                                for source in model.sources { model.remove(source) }
-                            }
+                            SourceClearButton(disabled: model.sources.isEmpty) { model.clearSources() }
                             addSources(history, plain: false)
                         }
                         ScrollView {

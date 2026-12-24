@@ -59,7 +59,7 @@ extension DoviRemuxerAppChecks {
                 context.session.add([source]); context.synchronizeRemuxInputs()
                 let exports = ExportModel(configuration: context.configuration)
                 exports.synchronizeSources(context)
-                if exporting { exports.detect(source, context: context) }
+                if exporting { exports.analyze([source], context: context) }
                 else { context.detectRemuxSource(source) }
                 try await waitUntil { fm.fileExists(atPath: gate.entered.path) }
                 if exporting {

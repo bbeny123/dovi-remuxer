@@ -27,7 +27,7 @@ extension DoviRemuxerAppChecks {
                 context.session.add([b]); context.synchronizeRemuxInputs(); exports.synchronizeSources(context)
                 context.detectRemuxSource(b)
                 try await waitUntil { !context.busy }
-                exports.detect(b, context: context)
+                exports.analyze([b], context: context)
                 try await waitUntil { !exports.busy }
                 context.session.add([a]); context.session.makeReference(a)
                 context.synchronizeRemuxInputs(); exports.synchronizeSources(context)

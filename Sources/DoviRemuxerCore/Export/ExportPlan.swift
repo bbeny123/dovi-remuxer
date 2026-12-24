@@ -188,7 +188,7 @@ public struct ExportPlan: Equatable, Sendable {
         func trackSuffix(_ track: Track, kind: ExportKind) -> String {
             let sdh = track.hearingImpaired || track.title.lowercased().contains("sdh")
             let language = Language.filenameCode(track.language)
-            let flags = (track.forced ? ".forced" : "") + (sdh ? ".sdh" : "")
+            let flags = (track.forced ? ".forced" : "") + (sdh ? ".sdh" : "") + (track.isCommentaryTrack ? ".commentary" : "")
             let id = "track-\(track.index)"
             if kind == .mp3 { return language + flags + "." + id + ".mp3" }
             let suffix = kind == .srt ? ".srt" : ".topsubs.sup"
