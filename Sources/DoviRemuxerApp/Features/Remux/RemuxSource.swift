@@ -47,15 +47,16 @@ struct RemuxSource: Identifiable {
         let automatic = Set(TrackSelection.apply(to: sourceOrder, audioLanguages: rules.audioLanguages,
             srtLanguages: rules.srtLanguages, pgsLanguages: rules.pgsLanguages,
             audioAllLanguages: rules.audioAllLanguages, srtAllLanguages: rules.srtAllLanguages,
-            pgsAllLanguages: rules.pgsAllLanguages).filter(\.selected).map(\.id))
+            pgsAllLanguages: rules.pgsAllLanguages, skipCommentary: rules.skipCommentary).filter(\.selected).map(\.id))
         var selectedTracks = tracks
         for i in tracks.indices {
             let rule: RemuxRule?
             switch tracks[i].kind { case .video: rule = nil; case .audio: rule = .audio; case .subtitles: rule = .subtitles }
             if let rule, !customRules.contains(rule) {
                 selectedTracks[i].selected = automatic.contains(tracks[i].id)
-                if rule == .subtitles, tracks[i].isExternal, !rules.autoSubtitles, !manualSubtitles.contains(tracks[i].source) {
-                    selectedTracks[i].selected = false
+                if rule == .subtitles, tracks[i].isExternal {
+                    if manualSubtitles.contains(tracks[i].source) { selectedTracks[i].selected = true }
+                    else if !rules.autoSubtitles { selectedTracks[i].selected = false }
                 }
             }
         }

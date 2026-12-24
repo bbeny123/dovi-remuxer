@@ -20,6 +20,10 @@ public enum MediaTime {
         guard result.isFinite, result < 10_000_000_000 else { throw DoviRemuxerError(localized("Time is out of range.")) }
         return result
     }
+    /// Start time of a stream, or of the whole format, in an ffprobe report.
+    static func start(of entry: [String: Any]) -> Double? {
+        (entry["start_time"] as? String).flatMap(Double.init).flatMap { $0.isFinite ? $0 : nil }
+    }
     public static func fps(_ text: String) throws -> Double {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if value.isEmpty || value == "23.976" { return defaultFPS }

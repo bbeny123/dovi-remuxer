@@ -38,18 +38,14 @@ enum RemuxMux {
             let data = try tools.metadata.read(source, query: .probe, tools: tools, runner: runner, log: log)
             guard let probe = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let format = probe["format"] as? [String: Any], let streams = probe["streams"] as? [[String: Any]] else { continue }
-            func start(_ entry: [String: Any]) -> Double? {
-                guard let text = entry["start_time"] as? String, let value = Double(text), value.isFinite else { return nil }
-                return value
-            }
             let starts = Dictionary(uniqueKeysWithValues: streams.compactMap { stream -> (Int, Double)? in
-                guard let index = stream["index"] as? Int, let time = start(stream) else { return nil }
+                guard let index = stream["index"] as? Int, let time = MediaTime.start(of: stream) else { return nil }
                 return (index, time)
             })
             let selected = tracks.filter { $0.source == source }
             let isTransport = format["format_name"] as? String == "mpegts"
             // FFmpeg rebases transport input to the earliest selected stream.
-            let origin = (isTransport ? selected.compactMap { starts[$0.index] }.min() : nil) ?? start(format)
+            let origin = (isTransport ? selected.compactMap { starts[$0.index] }.min() : nil) ?? MediaTime.start(of: format)
             guard let origin else { continue }
             let offset = plan.ffmpegInputOffset(for: source, videoSource: videoSource)
             var late = Set(selected.filter {

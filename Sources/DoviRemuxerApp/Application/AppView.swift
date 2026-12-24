@@ -161,6 +161,10 @@ struct AppView: View {
             model.remux.copyExternalSRT = copy
             hybrid.options.remux.copyExternalSRT = copy
         }
+        .onChange(of: model.configuration.skipCommentary) { _, rules in
+            model.remux.skipCommentary = rules
+            export.options.skipCommentary = rules
+        }
         .onChange(of: model.configuration.l5Settings) { _, settings in
             hybrid.applyL5DetectionSettings(settings)
         }

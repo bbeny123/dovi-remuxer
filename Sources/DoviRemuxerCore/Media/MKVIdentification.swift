@@ -24,9 +24,8 @@ extension RemuxRequest {
             }
             var metadata: [String: (id: Int, languageTag: String?)] = [:]
             for kind in TrackKind.allCases {
-                // Identify the other tracks even when the source video is replaced.
-                if kind == .video, media.dualTrackDV7 != nil,
-                   !tracksToMux.contains(where: { $0.source == source && $0.kind == .video }) { continue }
+                // Tools can disagree about tracks that are not used, such as unsupported audio.
+                guard tracksToMux.contains(where: { $0.source == source && $0.kind == kind }) else { continue }
                 let expected = media.tracks.filter { $0.kind == kind }
                 let found = identified.filter { $0["type"] as? String == kind.rawValue }
                 guard expected.count == found.count else {

@@ -46,8 +46,7 @@ struct RemuxRecovery: Sendable {
     func published(_ output: URL) -> FileStamp? {
         guard let data = try? Data(contentsOf: location),
               let saved = try? JSONDecoder().decode([String: FileStamp].self, from: data)[output.path],
-              let current = try? FileStamp(output), saved.identity != nil && saved.identity == current.identity,
-              saved.size == current.size && saved.modified == current.modified else { return nil }
+              let current = try? FileStamp(output), saved.identity != nil, current.matchesMovedFile(saved) else { return nil }
         return current
     }
 

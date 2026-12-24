@@ -76,6 +76,8 @@ do {
     try checkDerivedNames(folder)
 }
 try checkLogs()
+try checkSubtitleFilenameTags()
+try checkCommentaryRules()
 try expect(Language.filenameCode("../../outside") == "und", "invalid language metadata cannot become an output path")
 
 let url = URL(fileURLWithPath: "/input.mkv")

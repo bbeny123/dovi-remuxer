@@ -113,6 +113,7 @@ try:
     config = root / "config.json"
     settings = {
         "create_subfolder": False,
+        "skip_commentary": {"audio": False},
         "temp_directories": [str(root / "temp")],
         "storage": {"app_data_directories": [str(root / "app-data")]},
         "remux": {"audio_languages": ["pl"], "srt_languages": ["pl"]},
@@ -172,7 +173,7 @@ try:
     assert (output.parent / "Example Film.pl.forced.srt").read_bytes() == pl.read_bytes()
     assert (output.parent / "Example Film.en.srt").read_bytes() == en.read_bytes()
     assert [s.get("tags", {}).get("language") for s in streams if s["codec_type"] == "audio"] == ["eng", "pol"]
-    assert [s.get("tags", {}).get("title") for s in streams if s["codec_type"] == "audio"] == ["AC-3 1.0", "AC-3 1.0"]
+    assert [s.get("tags", {}).get("title") for s in streams if s["codec_type"] == "audio"] == ["Original English", "AC-3 1.0"]
     assert video_hash(source) == video_hash(output)
     tagged = root / "Tagged.2024.mkv"
     tags_xml = root / "tags.xml"
@@ -324,7 +325,7 @@ try:
     assert [s["codec_name"] for s in media] == ["h264", "ac3", "ac3", "mov_text", "mov_text"]
     assert [s["tags"]["language"] for s in media[1:]] == ["pol", "eng", "pol", "eng"]
     assert [(s["tags"]["name"], s["tags"]["handler_name"]) for s in media if s["codec_type"] == "audio"] == [
-        ("AC-3 1.0", "AC-3 1.0"), ("AC-3 1.0", "AC-3 1.0"),
+        ("AC-3 1.0", "AC-3 1.0"), ("Original English", "Original English"),
     ]
     english_audio = next(s for s in media if s["codec_type"] == "audio" and s["tags"]["language"] == "eng")
     assert all(english_audio["disposition"][flag] == 1 for flag in ["comment", "hearing_impaired", "visual_impaired"])

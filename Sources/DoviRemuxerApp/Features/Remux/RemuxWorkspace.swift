@@ -44,6 +44,7 @@ enum RemuxRule: CaseIterable, Hashable {
     var createSubfolder: Bool { get { directories.createSubfolder } set { directories.createSubfolder = newValue } }
     var autoSubtitles = true
     var copyExternalSRT: Bool
+    var skipCommentary: CommentaryRules
     var keepChapters = true
     var keepAttachments = true
     var sampleSeconds: Double?
@@ -67,6 +68,7 @@ enum RemuxRule: CaseIterable, Hashable {
         srtAllLanguages = configuration.remux.srtAllLanguages
         pgsAllLanguages = configuration.remux.pgsAllLanguages
         copyExternalSRT = configuration.copyExternalSRT
+        skipCommentary = configuration.skipCommentary
         format = configuration.remux.format; autoSubtitles = configuration.remux.autoSubtitles
         keepChapters = configuration.remux.keepChapters; keepAttachments = configuration.remux.keepAttachments
         rpu = configuration.remux.rpu; useDetectedL5 = configuration.remux.useDetectedL5
@@ -84,6 +86,7 @@ enum RemuxRule: CaseIterable, Hashable {
         result.pgsAllLanguages = pgsAllLanguages
         result.format = format; result.autoSubtitles = autoSubtitles
         result.copyExternalSRT = copyExternalSRT
+        result.skipCommentary = skipCommentary
         result.keepChapters = keepChapters; result.keepAttachments = keepAttachments
         result.sampleSeconds = sampleSeconds
         result.rpu = rpu

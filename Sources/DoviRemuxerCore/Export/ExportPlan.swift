@@ -62,6 +62,7 @@ public struct ExportOptions: Equatable, Sendable {
     public var srtLanguages: ExportLanguages
     public var topsubsLanguages: ExportLanguages
     public var audioLanguages: ExportLanguages
+    public var skipCommentary: CommentaryRules
     /// nil: language rules; a set: explicit choices for this source.
     public var trackIDs: Set<String>?
     public var sampleSeconds: Double?
@@ -80,11 +81,19 @@ public struct ExportOptions: Equatable, Sendable {
         srtLanguages = ExportLanguages(defaults.srtLanguages)
         topsubsLanguages = ExportLanguages(defaults.pgsLanguages); audioLanguages = ExportLanguages(defaults.audioLanguages)
         srtLanguages.all = defaults.srtAllLanguages; topsubsLanguages.all = defaults.pgsAllLanguages; audioLanguages.all = defaults.audioAllLanguages
+        skipCommentary = configuration.skipCommentary
         maximumY = defaults.maximumY; toneMap = defaults.toneMap; fps = defaults.fps
         let directory = configuration.storage.export.output ? configuration.storage.outputDirectory : configuration.storage.export.outputDirectory
         outputDirectory = directory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? nil : URL(fileURLWithPath: (directory as NSString).expandingTildeInPath)
         tempDirectory = configuration.tempURL; createSubfolder = configuration.createSubfolder
+    }
+    /// Automatic choice for tracks that Export can save as separate files.
+    public func selects(_ track: Track) -> Bool {
+        guard !skipCommentary.skips(track) else { return false }
+        if ExportKind.mp3.accepts(track) { return audioLanguages.matches(track) }
+        if ExportKind.srt.accepts(track) { return srtLanguages.matches(track) }
+        return ExportKind.topsubs.accepts(track) && topsubsLanguages.matches(track)
     }
     public func validate() throws {
         guard !kinds.isEmpty else { throw DoviRemuxerError(localized("Select at least one export type.")) }
@@ -222,9 +231,7 @@ public struct ExportPlan: Equatable, Sendable {
             case .srt, .mp3, .topsubs:
                 if kind == .topsubs, ext == "sup" { add(kind, "topsubs.sup"); continue }
                 let tracks = (asset?.tracks ?? []).filter { track in
-                    let typeMatches = kind.accepts(track)
-                    let languages = kind == .srt ? options.srtLanguages : kind == .topsubs ? options.topsubsLanguages : options.audioLanguages
-                    return typeMatches && (options.trackIDs.map { $0.contains(track.id) } ?? languages.matches(track))
+                    kind.accepts(track) && (options.trackIDs.map { $0.contains(track.id) } ?? options.selects(track))
                 }
                 if tracks.isEmpty { skip(localized("\(kind.rawValue): no matching selected tracks."), warning: false) }
                 for track in tracks { add(kind, trackSuffix(track, kind: kind), track: track) }

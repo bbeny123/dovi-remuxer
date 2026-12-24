@@ -17,6 +17,9 @@ public struct FileStamp: Codable, Hashable, Sendable {
         let volume = try? url.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
         identity = (values[.systemFileNumber] as? NSNumber).map { "\(volume ?? "unknown"):\($0)" }
     }
+    func matchesMovedFile(_ original: FileStamp) -> Bool {
+        identity == original.identity && size == original.size && modified == original.modified
+    }
     public var key: String { Self.hash("\(path)|\(size)|\(modified.timeIntervalSince1970)|\(identity ?? "")") }
     public static func hash(_ text: String) -> String {
         SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -78,10 +81,8 @@ public final class Inspector: Sendable {
             track.profile = stream["profile"] as? String; track.channels = stream["channels"] as? Int
             track.isDefault = disposition["default"] == 1; track.forced = disposition["forced"] == 1
             track.hearingImpaired = disposition["hearing_impaired"] == 1
-            if kind == .subtitles {
-                if disposition["original"] == 1 { track.isOriginal = true }
-                if disposition["comment"] == 1 { track.isCommentary = true }
-            }
+            if kind == .subtitles, disposition["original"] == 1 { track.isOriginal = true }
+            if kind != .video, disposition["comment"] == 1 { track.isCommentary = true }
             track.frameRate = stream["r_frame_rate"] as? String
             track.width = stream["width"] as? Int; track.height = stream["height"] as? Int
             let sideData = stream["side_data_list"] as? [[String: Any]] ?? []
@@ -183,6 +184,8 @@ public final class Inspector: Sendable {
         }
         for (index, item) in zip(indices, audio) {
             guard let expected = formats[tracks[index].codec] else { continue }
+            // A format name would hide what the commentary is.
+            if tracks[index].isCommentaryTrack, !tracks[index].title.isEmpty { continue }
             // MediaInfo reports E-AC-3 with an AC-3 core as AC-3.
             let format = (item["Format"] as? String).map { tracks[index].codec == "eac3" && $0 == "AC-3" ? expected : $0 }
             guard let format, format.hasPrefix(expected) || (tracks[index].codec == "truehd" && format.hasPrefix("TrueHD")) else {
@@ -247,10 +250,9 @@ public final class Inspector: Sendable {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let rpu = folder.appendingPathComponent("sample-" + UUID().uuidString + ".partial.bin")
         defer { try? FileManager.default.removeItem(at: rpu) }
-        let diagnostic = NoRPUResult()
+        let diagnostic = NoRPUResult(), doviTool = tools["dovi_tool"]
         let forward: LogSink = { event in
-            if event.level == .tool && event.message.contains("No RPU was found") { diagnostic.markAbsent() }
-            else { log(event) }
+            if !diagnostic.observe(event, tool: doviTool.lastPathComponent) { log(event) }
         }
         log(LogEvent(job: input.lastPathComponent, stage: "DV sample", source: input, level: .stage, message: localized("Detecting profile from a 2 s sample.")))
         var extract = ["-v", "error", "-i", input.path, "-map", "0:\(index)", "-t", String(Self.dvProfileSampleSeconds)]
@@ -282,10 +284,11 @@ final class NoRPUResult: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false
     var absent: Bool { lock.withLock { value } }
-    func markAbsent() { lock.withLock { value = true } }
 
-    func observe(_ event: LogEvent, tool: String) {
-        if event.level == .tool, event.tool == tool, event.message.hasPrefix("Error: No RPU was found") { markAbsent() }
+    @discardableResult func observe(_ event: LogEvent, tool: String) -> Bool {
+        guard event.level == .tool, event.tool == tool, event.message.hasPrefix("Error: No RPU was found") else { return false }
+        lock.withLock { value = true }
+        return true
     }
 
     func explains(_ failure: ToolFailure, tools: Tools) -> Bool {

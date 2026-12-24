@@ -600,7 +600,7 @@ private extension HybridOptions {
             guard let metadata else { return retained.map { previousDefaults[$0.id] ?? $0 } }
             let subtitles = nearby ?? (try? Subtitles.discover(beside: metadata.url))
                 ?? retained.filter { $0.source != metadata.url }
-            return defaults.select(metadata.tracks + subtitles, donor: donor)
+            return defaults.select(metadata.tracks + subtitles, donor: donor, skipCommentary: context.configuration.skipCommentary)
         }
         let manualIDs = Set(manualSubtitles.map(\.id))
         let baseTracks = sourceTracks(base, previous: asset, nearby: nearbyBase, donor: false)

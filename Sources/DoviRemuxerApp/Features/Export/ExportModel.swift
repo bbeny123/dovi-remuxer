@@ -12,7 +12,7 @@ import DoviRemuxerCore
     var options: ExportOptions {
         didSet {
             guard options.audioLanguages != oldValue.audioLanguages || options.srtLanguages != oldValue.srtLanguages
-                || options.topsubsLanguages != oldValue.topsubsLanguages else { return }
+                || options.topsubsLanguages != oldValue.topsubsLanguages || options.skipCommentary != oldValue.skipCommentary else { return }
             for index in items.indices {
                 for kind in [ExportKind.mp3, .srt, .topsubs] where items[index].matchesFilters(oldValue, kind: kind) {
                     items[index].applyFilters(options, kind: kind)

@@ -131,6 +131,7 @@
 "Application defaults" = "Application defaults";
 "Applies to Info/RPU comparisons. Missing or ambiguous cut matches may use shift 0 with a warning. Read and tool errors still stop the operation. Hybrid does not use this setting." = "Applies to Info/RPU comparisons. Missing or ambiguous cut matches may use shift 0 with a warning. Read and tool errors still stop the operation. Hybrid does not use this setting.";
 "Applies to Remux and Hybrid. Selected subtitles are muxed either way." = "Applies to Remux and Hybrid. Selected subtitles are muxed either way.";
+"Applies to automatic selection in Remux, Export and Hybrid. You can still select these tracks manually." = "Applies to automatic selection in Remux, Export and Hybrid. You can still select these tracks manually.";
 "Applies to saved reference offsets for that target, including an explicit zero. Empty offsets stay empty." = "Applies to saved reference offsets for that target, including an explicit zero. Empty offsets stay empty.";
 "Applies when Remux or Hybrid reads a source. Titles stay editable in Remux." = "Applies when Remux or Hybrid reads a source. Titles stay editable in Remux.";
 "Apply %@ filters to all sources" = "Apply %@ filters to all sources";
@@ -359,6 +360,7 @@
 "Combined export failed; checking data separately. %@" = "Combined export failed; checking data separately. %@";
 "Command" = "Command";
 "Commands" = "Commands";
+"Commentary" = "Commentary";
 "Compact" = "Compact";
 "Compact shows progress and errors. Detailed also shows raw FFmpeg diagnostics, commands and cm_analyze frame updates. Full commands remain in job archives. Applies immediately." = "Compact shows progress and errors. Detailed also shows raw FFmpeg diagnostics, commands and cm_analyze frame updates. Full commands remain in job archives. Applies immediately.";
 "Compare" = "Compare";
@@ -1502,6 +1504,8 @@
 "Show full log archive in the temp directory" = "Show full log archive in the temp directory";
 "Show original RPU without shift, injection, trimming or normalization. Checksums also use the originals." = "Show original RPU without shift, injection, trimming or normalization. Checksums also use the originals.";
 "Show sample report" = "Show sample report";
+"Skip commentary audio" = "Skip commentary audio";
+"Skip commentary subtitles" = "Skip commentary subtitles";
 "Skip this many frames at both the start and end of plots. 0 keeps the full aligned range. Source RPU is unchanged." = "Skip this many frames at both the start and end of plots. 0 keeps the full aligned range. Source RPU is unchanged.";
 "Skip this many frames at both the start and end of the plot. 0 shows the full aligned range. Source RPU is unchanged." = "Skip this many frames at both the start and end of the plot. 0 shows the full aligned range. Source RPU is unchanged.";
 "Skipped" = "Skipped";

@@ -132,7 +132,7 @@ public struct RemuxRequest: Hashable, Sendable {
         var used = Set<String>()
         for track in tracks where options.copyExternalSRT && track.isExternal && track.copyAlongside && track.kind == .subtitles {
             let language = Language.filenameCode(track.effectiveLanguage)
-            let suffix = language + (track.forced ? ".forced" : "")
+            let suffix = language + track.filenameFlags
             var name = "\(filename).\(suffix).srt", number = 2
             while used.contains(name) { name = "\(filename).\(suffix).\(number).srt"; number += 1 }
             let copy = SubtitleCopy(source: track.source, destination: directory.appendingPathComponent(name),

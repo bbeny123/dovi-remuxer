@@ -112,6 +112,12 @@ struct SettingsView: View {
                 Text(localized("Applies to Remux and Hybrid. Selected subtitles are muxed either way."))
                     .foregroundStyle(.secondary)
             }
+            SettingsCard(localized("Commentary")) {
+                SettingsToggle(localized("Skip commentary audio"), isOn: $model.configuration.skipCommentary.audio)
+                SettingsToggle(localized("Skip commentary subtitles"), isOn: $model.configuration.skipCommentary.subtitles)
+                Text(localized("Applies to automatic selection in Remux, Export and Hybrid. You can still select these tracks manually."))
+                    .foregroundStyle(.secondary)
+            }
             SettingsCard(localized("Source folders")) {
                 SettingsToggle(localized("Search subfolders by default"), isOn: $model.configuration.subfolders)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {

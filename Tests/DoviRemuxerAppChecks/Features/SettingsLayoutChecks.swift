@@ -147,7 +147,7 @@ extension DoviRemuxerAppChecks {
                 try expect(controlFrame(try element("Save settings")).maxY < controlFrame(element(section)).minY,
                            "Save remains in the fixed footer while navigating sections")
                 if section == "General", size.width == 1500 {
-                    let upperCards = try ["External subtitles", "Source folders", "Output"].map { controlFrame(try element($0)) }
+                    let upperCards = try ["External subtitles", "Commentary", "Source folders", "Output"].map { controlFrame(try element($0)) }
                     let log = controlFrame(try element("Job log"))
                     let aboveLog = upperCards.first { abs(log.minX - $0.minX) < 1 }
                     try expect(aboveLog != nil, "Job log aligns with a settings column")

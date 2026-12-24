@@ -59,6 +59,13 @@ public struct MediaName: Sendable {
 
 public enum Subtitles {
     private static let remuxCopies = "remux-subtitle-copies"
+    private struct FilenameSuffix {
+        var language: (code: String, label: String)?
+        /// Full BCP 47 tag, only when the name has a script or region.
+        var languageTag: String?
+        var insertion: String.Index
+        var flags = Set<String>()
+    }
     private static let suffixFlags: Set<String> = ["forced", "sdh", "cc", "commentary", "description", "vi", "hi"]
 
     private static func languageTag(_ token: String) -> (code: String, label: String)? {
@@ -68,23 +75,22 @@ public enum Subtitles {
         return (code, label)
     }
 
-    private static func filenameSuffix(_ stem: String) -> (language: (code: String, label: String)?, insertion: String.Index, forced: Bool) {
+    private static func filenameSuffix(_ stem: String) -> FilenameSuffix {
         let words = stem.matches(of: /[^. _-]+/).map(\.range)
         func word(_ index: Int) -> String { stem[words[index]].lowercased() }
-        var language: (code: String, label: String)?
+        var suffix = FilenameSuffix(insertion: stem.endIndex)
         var languageIndex: Int?
         var fallback: Int?
-        var forced = false
         var index = words.count - 1
         while index > 0 {
             let token = word(index)
             if suffixFlags.contains(token) {
                 if token == "hi" || token == "vi" { fallback = fallback ?? index }
-                if token == "forced" { forced = true }
+                suffix.flags.insert(token)
                 index -= 1
                 continue
             }
-            if language == nil {
+            if suffix.language == nil {
                 // Try a compound language tag before interpreting its region as a separate token.
                 for start in max(1, index - 2)...index {
                     if start < index {
@@ -97,14 +103,18 @@ public enum Subtitles {
                            primary != word(start) || stem[words[index]] == token { continue }
                     }
                     let candidate = stem[words[start].lowerBound..<words[index].upperBound].lowercased()
-                    guard let tag = candidate.wholeMatch(of: /([a-z]{2,3})(?:-[a-z]{4})?(?:-([a-z]{2}|[0-9]{3}))?/),
+                    guard let tag = candidate.wholeMatch(of: /([a-z]{2,3})(?:-([a-z]{4}))?(?:-([a-z]{2}|[0-9]{3}))?/),
                           let detected = languageTag(String(tag.1)) else { continue }
-                    if let region = tag.2, !Locale.Region(region.uppercased()).isISORegion { continue }
-                    language = detected; languageIndex = start
+                    if let script = tag.2, !Locale.Script(script.capitalized).isISOScript { continue }
+                    if let region = tag.3, !Locale.Region(region.uppercased()).isISORegion { continue }
+                    suffix.language = detected; languageIndex = start
+                    if tag.2 != nil || tag.3 != nil {
+                        suffix.languageTag = [Language.filenameCode(detected.code), tag.2?.capitalized, tag.3?.uppercased()].compactMap { $0 }.joined(separator: "-")
+                    }
                     index = start - 1
                     break
                 }
-                if language != nil { continue }
+                if suffix.language != nil { continue }
             }
             if Int(token) != nil {
                 let separator = stem[words[index - 1].upperBound..<words[index].lowerBound]
@@ -113,12 +123,13 @@ public enum Subtitles {
             }
             break
         }
-        if language == nil, let fallback {
-            language = languageTag(word(fallback)); languageIndex = fallback
+        if suffix.language == nil, let fallback {
+            suffix.language = languageTag(word(fallback)); languageIndex = fallback
         }
-        guard var start = languageIndex else { return (language, stem.endIndex, forced) }
+        guard var start = languageIndex else { return suffix }
         while start > 1, suffixFlags.contains(word(start - 1)) { start -= 1 }
-        return (language, words[start - 1].upperBound, forced)
+        suffix.insertion = words[start - 1].upperBound
+        return suffix
     }
 
     package static func editedFilenameStem(for url: URL) -> String {
@@ -144,7 +155,10 @@ public enum Subtitles {
         track.mkvID = 0
         track.isExternal = true; track.selected = true
         let suffix = filenameSuffix(url.deletingPathExtension().lastPathComponent)
-        track.forced = suffix.forced
+        track.forced = suffix.flags.contains("forced")
+        track.hearingImpaired = !suffix.flags.isDisjoint(with: ["sdh", "cc"])
+        if suffix.flags.contains("commentary") { track.isCommentary = true }
+        track.mkvLanguageTag = suffix.languageTag
         if let tag = suffix.language {
             track.language = tag.code; track.title = tag.label
         }

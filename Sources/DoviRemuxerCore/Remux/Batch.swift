@@ -13,6 +13,7 @@ public struct BatchRules: Equatable, Sendable {
     public var createSubfolder: Bool
     public var autoSubtitles = true
     public var copyExternalSRT: Bool
+    public var skipCommentary: CommentaryRules
     public var keepChapters = true
     public var keepAttachments = true
     public var sampleSeconds: Double?
@@ -28,6 +29,7 @@ public struct BatchRules: Equatable, Sendable {
         srtAllLanguages = configuration.remux.srtAllLanguages
         pgsAllLanguages = configuration.remux.pgsAllLanguages
         copyExternalSRT = configuration.copyExternalSRT
+        skipCommentary = configuration.skipCommentary
         format = configuration.remux.format; autoSubtitles = configuration.remux.autoSubtitles
         keepChapters = configuration.remux.keepChapters; keepAttachments = configuration.remux.keepAttachments
         rpu = configuration.remux.rpu; useDetectedL5 = configuration.remux.useDetectedL5
@@ -44,7 +46,8 @@ public struct BatchRules: Equatable, Sendable {
         if !keepAttachments { asset.attachments = [] }
         let tracks = TrackSelection.apply(to: asset.tracks + (autoSubtitles ? subtitles : []),
                                           audioLanguages: audioLanguages, srtLanguages: srtLanguages, pgsLanguages: pgsLanguages,
-                                          audioAllLanguages: audioAllLanguages, srtAllLanguages: srtAllLanguages, pgsAllLanguages: pgsAllLanguages)
+                                          audioAllLanguages: audioAllLanguages, srtAllLanguages: srtAllLanguages, pgsAllLanguages: pgsAllLanguages,
+                                          skipCommentary: skipCommentary)
         let title = MediaName(asset.url).title
         return RemuxRequest(asset: asset, tracks: tracks, options: options(for: asset.url, title: title, filename: title))
     }

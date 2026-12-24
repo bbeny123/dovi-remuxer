@@ -58,7 +58,7 @@ enum RemuxSubtitles {
             track.isExternal = true
             track.language = original.language
             track.languageOverride = original.languageOverride
-            if !original.isExternal { track.mkvLanguageTag = original.mkvLanguageTag }
+            track.mkvLanguageTag = original.mkvLanguageTag
             track.title = original.title
             track.isDefault = original.isDefault
             track.forced = original.forced
@@ -147,13 +147,13 @@ enum RemuxSubtitles {
         let json = try JSONSerialization.jsonObject(with: bytes) as? [String: Any]
         let format = json?["format"] as? [String: Any]
         let name = format?["format_name"] as? String ?? ""
-        if name == "mpegts" { return (format?["start_time"] as? String).flatMap(Double.init) ?? 0 }
+        if name == "mpegts" { return format.flatMap(MediaTime.start) ?? 0 }
         guard name.split(separator: ",").contains("mp4") else { return 0 }
         let selected = Set(request.chosen.filter { $0.source == source }.map(\.index))
         let streams = json?["streams"] as? [[String: Any]] ?? []
         return streams.compactMap { stream -> Double? in
             guard let index = stream["index"] as? Int, selected.contains(index) else { return nil }
-            return (stream["start_time"] as? String).flatMap(Double.init)
+            return MediaTime.start(of: stream)
         }.min() ?? 0
     }
 

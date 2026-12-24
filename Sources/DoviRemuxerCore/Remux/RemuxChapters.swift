@@ -30,8 +30,7 @@ extension RemuxRequest {
             throw DoviRemuxerError(localized("Could not read Donor chapters."))
         }
         let format = probe["format"] as? [String: Any]
-        let start = (format?["start_time"] as? String).flatMap(Double.init) ?? 0
-        let formatStart = start.isFinite ? start : 0
+        let formatStart = format.flatMap(MediaTime.start) ?? 0
         let encoded: Data?
         if resolvedFormat == .mkv, source.pathExtension.lowercased() == "mkv", let extractor = tools.paths["mkvextract"] {
             let mediaEnd = assets.first { $0.url == source }?.duration.map { formatStart + $0 }

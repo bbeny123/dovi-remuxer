@@ -78,13 +78,13 @@ public struct HybridDefaults: Codable, Equatable, Sendable {
         }
         try fix.validate()
     }
-    public func select(_ tracks: [Track], donor: Bool) -> [Track] {
+    public func select(_ tracks: [Track], donor: Bool, skipCommentary: CommentaryRules = CommentaryRules()) -> [Track] {
         if donor { return tracks.map { var track = $0; track.selected = false; return track } }
         let nearbyLanguages = Set(nearbySRTLanguages.map(Language.canonical))
         return TrackSelection.apply(to: tracks, audioLanguages: audioLanguages, srtLanguages: srtLanguages, pgsLanguages: pgsLanguages,
-            audioAllLanguages: audioAllLanguages, srtAllLanguages: srtAllLanguages, pgsAllLanguages: pgsAllLanguages).map { track in
+            audioAllLanguages: audioAllLanguages, srtAllLanguages: srtAllLanguages, pgsAllLanguages: pgsAllLanguages, skipCommentary: skipCommentary).map { track in
             var value = track
-            if track.isExternal { value.selected = nearbySRT && (nearbySRTAllLanguages || nearbyLanguages.contains(Language.canonical(track.language))) }
+            if track.isExternal { value.selected = nearbySRT && !skipCommentary.skips(track) && (nearbySRTAllLanguages || nearbyLanguages.contains(Language.canonical(track.language))) }
             return value
         }
     }

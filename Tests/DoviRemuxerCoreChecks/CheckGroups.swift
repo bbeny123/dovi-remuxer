@@ -25,6 +25,8 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkWorkspace(folder)
         try checkPGS(folder)
         try checkHDR10Sample(folder)
+        try checkTransportAudioRemux(fixtureDirectory(in: folder.path, prefix: "transport-"))
+        try checkTrackDescriptions(fixtureDirectory(in: folder.path, prefix: "descriptions-"))
         try checkWorkingFiles(fixtureDirectory(in: folder.path, prefix: "working-files-"))
         try checkSubtitleMedia(fixtureDirectory(in: folder.path, prefix: "subtitle-media-"))
     })

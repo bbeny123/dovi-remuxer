@@ -238,6 +238,7 @@ private func checkRemuxSampleSubtitles(_ root: URL) throws {
         rules.outputDirectory = root.appendingPathComponent("sample-text-" + format.rawValue)
         rules.sampleSeconds = 1
         rules.srtAllLanguages = true
+        rules.skipCommentary.subtitles = false
         let request = rules.request(for: asset, subtitles: [Subtitles.track(at: crossing)])
         let result = try job.run(request)
         let tracks = try inspector.inspect(result.output, runner: runner)

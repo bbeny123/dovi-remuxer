@@ -130,7 +130,7 @@ public final class RemuxJob: Sendable {
                 if sameEditedFile || current == muxed {
                     try validateOutput(partial, mp4WritingApplication: plan.format == .mp4 ? execution.writingApplication : nil)
                     emit(LogStage.mux, .reused, localized("Resuming from the saved partial file."))
-                } else if let output = try? FileStamp(plan.output), output.identity == muxed.identity, output.size == muxed.size, output.modified == muxed.modified {
+                } else if let output = try? FileStamp(plan.output), output.matchesMovedFile(muxed) {
                     // Recover a successful rename followed by interruption before the checkpoint write.
                     try validateOutput(plan.output)
                     checkpoint.published = output
@@ -228,7 +228,7 @@ public final class RemuxJob: Sendable {
                 try recovery.record(muxed, destination: plan.output)
                 try FileManager.default.moveItem(at: partial, to: plan.output)
                 let published = try FileStamp(plan.output)
-                guard published.identity == muxed.identity, published.size == muxed.size, published.modified == muxed.modified else {
+                guard published.matchesMovedFile(muxed) else {
                     throw DoviRemuxerError(localized("Completed output changed or was removed: \(plan.output.path)"))
                 }
                 checkpoint.published = published
@@ -297,7 +297,7 @@ public final class RemuxJob: Sendable {
         // A staging stamp is a durable publication receipt, written before the rename.
         let pending = saved?.path == stagingPath ? saved : nil
         if let pending, let current, !stagingExists, current.path == destinationPath,
-           pending.identity != nil, current.identity == pending.identity, current.size == pending.size, current.modified == pending.modified {
+           pending.identity != nil, current.matchesMovedFile(pending) {
             try runner.checkCancellation(); try checkInputs()
             try record(current); reused(); return
         }
@@ -332,8 +332,7 @@ public final class RemuxJob: Sendable {
         guard try FileStamp(staging) == staged else { throw conflict(staging) }
         try manager.moveItem(at: staging, to: destination)
         let published = try FileStamp(destination)
-        guard published.path == destinationPath, published.identity == staged.identity,
-              published.size == staged.size, published.modified == staged.modified else { throw conflict(destination) }
+        guard published.path == destinationPath, published.matchesMovedFile(staged) else { throw conflict(destination) }
         try record(published)
         if resuming { reused() }
     }
@@ -354,7 +353,10 @@ public final class RemuxJob: Sendable {
                 if plan.format == .mp4 { codec = "mov_text" }
                 else if codec == "mov_text" { codec = "subrip" }
             }
-            guard stream["codec_type"] as? String == kind, stream["codec_name"] as? String == codec else { throw DoviRemuxerError(localized("Invalid output track type, codec or order.")) }
+            let actual = stream["codec_name"] as? String
+            // mkvmerge unwraps Blu-ray PCM and broadcast AAC without changing the audio.
+            if plan.format == .mkv, codec == "pcm_bluray" && actual?.hasPrefix("pcm_s") == true || codec == "aac_latm" && actual == "aac" { codec = actual! }
+            guard stream["codec_type"] as? String == kind, actual == codec else { throw DoviRemuxerError(localized("Invalid output track type, codec or order.")) }
             if let profile = expected.dvProfile {
                 let sides = stream["side_data_list"] as? [[String: Any]] ?? []
                 guard let record = sides.first(where: { $0["dv_profile"] as? Int == profile }) else {

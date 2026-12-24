@@ -7,6 +7,7 @@ public struct Configuration: Codable, Equatable, Sendable {
 
     public var copyExternalSRT = true
     public var clearVideoTitle = false
+    public var skipCommentary = CommentaryRules()
     public var confirmCleanup = true
     public var sampleLength = 15.0
     public var subfolders = true
@@ -82,6 +83,7 @@ public struct Configuration: Codable, Equatable, Sendable {
         case folderSearchLevels = "folder_search_levels"
         case subfolders, searchSubfoldersIfEmpty = "search_subfolders_if_empty", remux, export, hybrid
         case copyExternalSRT = "copy_external_srt"
+        case skipCommentary = "skip_commentary"
         case clearVideoTitle = "clear_video_title", confirmCleanup = "confirm_cleanup"
         case sampleLength = "sample_length"
         case tempDirectories = "temp_directories"
@@ -121,6 +123,7 @@ public struct Configuration: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         copyExternalSRT = try c.decodeIfPresent(Bool.self, forKey: .copyExternalSRT) ?? copyExternalSRT
         clearVideoTitle = try c.decodeIfPresent(Bool.self, forKey: .clearVideoTitle) ?? clearVideoTitle
+        skipCommentary = try c.decodeIfPresent(CommentaryRules.self, forKey: .skipCommentary) ?? skipCommentary
         confirmCleanup = try c.decodeIfPresent(Bool.self, forKey: .confirmCleanup) ?? confirmCleanup
         sampleLength = try c.decodeIfPresent(Double.self, forKey: .sampleLength) ?? sampleLength
         subfolders = try c.decodeIfPresent(Bool.self, forKey: .subfolders) ?? subfolders

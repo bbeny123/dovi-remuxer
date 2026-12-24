@@ -1,0 +1,114 @@
+import Foundation
+import DoviRemuxerCore
+
+func checkSubtitleFilenameTags() throws {
+    func track(_ name: String) -> Track { Subtitles.track(at: URL(fileURLWithPath: "/Film." + name + ".srt")) }
+    try expect(track("en.sdh").hearingImpaired && track("en.cc").hearingImpaired && !track("en").hearingImpaired && !track("hi").hearingImpaired,
+               "SDH and CC suffixes mark subtitles for the hearing impaired; hi stays Hindi")
+    let input = URL(fileURLWithPath: "/Film.mkv")
+    var video = Track(source: input, index: 0, kind: .video, codec: "hevc"); video.mkvID = 0
+    var config = Configuration(); config.createSubfolder = false; config.tempDirectory = FileManager.default.temporaryDirectory.path
+    func plan(_ names: [String], commentary: Bool = true) throws -> RemuxPlan {
+        var rules = BatchRules(configuration: config); rules.outputDirectory = URL(fileURLWithPath: "/Output"); rules.format = .mkv
+        rules.skipCommentary.subtitles = commentary
+        return try rules.request(for: MediaAsset(url: input, tracks: [video]), subtitles: names.map(track)).plan()
+    }
+    let copies = try plan(["en.sdh", "en", "en.forced", "en.commentary"], commentary: false).subtitles.map(\.destination.lastPathComponent)
+    try expect(copies == ["Film.en.sdh.srt", "Film.en.srt", "Film.en.forced.srt", "Film.en.commentary.srt"], "Subtitle copies keep their flags: \(copies)")
+    try expect(try plan(["en", "en.commentary"]).subtitles.count == 1, "Automatic selection skips an external commentary by its filename")
+}
+
+func checkCommentaryRules() throws {
+    let source = URL(fileURLWithPath: "/Film.mkv")
+    func track(_ index: Int, _ kind: TrackKind, _ codec: String, _ title: String = "") -> Track {
+        var track = Track(source: source, index: index, kind: kind, codec: codec)
+        track.language = "eng"; track.title = title; track.sourceTitle = title
+        return track
+    }
+    let tracks = [track(0, .audio, "ac3", "Director's Commentary"), track(1, .audio, "truehd"), track(2, .audio, "ac3", "Cast commentary"),
+                  track(3, .audio, "ac3"), track(4, .subtitles, "subrip"), track(5, .subtitles, "subrip", "Commentary")]
+    func selected(_ tracks: [Track], all: Bool, _ rules: CommentaryRules) -> [Int] {
+        TrackSelection.apply(to: tracks, audioLanguages: [], srtLanguages: [], audioAllLanguages: all, srtAllLanguages: all, skipCommentary: rules)
+            .filter(\.selected).map(\.index)
+    }
+    var rules = CommentaryRules()
+    try expect(rules.audio && rules.subtitles, "Commentary is skipped by default")
+    try expect(selected(tracks, all: false, rules) == [1, 3], "The main and compatibility audio skip commentary")
+    try expect(selected(tracks, all: true, rules) == [1, 3, 4], "All languages still skips commentary")
+    try expect(selected([tracks[0]], all: false, rules) == [0], "Commentary stays selected when it is the only audio")
+    rules.audio = false
+    try expect(selected(tracks, all: true, rules) == [0, 1, 2, 3, 4], "Audio and subtitle settings are independent")
+    rules.audio = true; rules.subtitles = false
+    try expect(selected(tracks, all: true, rules) == [1, 3, 4, 5], "Subtitle commentary has its own setting")
+    var edited = tracks; edited[3].title = "Commentary"
+    try expect(selected(edited, all: true, CommentaryRules()) == [1, 3, 4], "Editing an output title does not change the selection")
+
+    let config = try JSONDecoder().decode(Configuration.self, from: Data(#"{"skip_commentary":{"audio":false}}"#.utf8))
+    try expect(!config.skipCommentary.audio && config.skipCommentary.subtitles, "Omitted commentary settings keep their defaults")
+    var export = ExportOptions(configuration: Configuration()); export.kinds = [.mp3, .srt]
+    export.audioLanguages.all = true; export.srtLanguages.all = true
+    func exported() throws -> [Int] {
+        try ExportPlan(input: source, asset: MediaAsset(url: source, tracks: tracks), options: export).items.compactMap(\.track?.index)
+    }
+    try expect(Set(try exported()) == [1, 3, 4], "Export skips commentary with language rules")
+    export.trackIDs = [tracks[0].id]
+    try expect(try exported() == [0], "An explicit Export choice includes commentary")
+}
+
+/// mkvmerge renames these codecs or ignores tracks that ffprobe lists.
+func checkTransportAudioRemux(_ root: URL) throws {
+    let tools = try Tools(configuration: Configuration()), runner = ToolRunner(timeout: 60)
+    let fixtures: [(name: String, args: [String], audio: [Int], codec: String?)] = [
+        ("LPCM.m2ts", ["-map", "1", "-c:a", "pcm_bluray", "-ac", "2", "-mpegts_m2ts_mode", "1"], [1], "pcm_s16le"),
+        ("LATM.ts", ["-map", "1", "-c:a", "aac", "-ac", "2", "-mpegts_flags", "latm"], [1], "aac"),
+        ("Unsupported.ts", ["-map", "1", "-c:a", "s302m", "-ac", "2", "-strict", "-2"], [], nil)
+    ]
+    for fixture in fixtures {
+        let source = root.appendingPathComponent(fixture.name)
+        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=24:duration=1",
+            "-f", "lavfi", "-i", "sine=duration=1:sample_rate=48000", "-map", "0", "-c:v", "libx265", "-x265-params", "pools=1:log-level=error"]
+            + fixture.args + [source.path]), job: "fixture", stage: "fixture")
+        var config = Configuration(); config.tempDirectory = root.appendingPathComponent("transport-work").path
+        try FileManager.default.createDirectory(at: config.tempURL, withIntermediateDirectories: true)
+        var request = BatchRules(configuration: config).request(for: try Inspector(tools: tools, temp: config.tempURL).inspect(source, runner: runner), subtitles: [])
+        for i in request.tracks.indices where request.tracks[i].kind == .audio { request.tracks[i].selected = fixture.audio.contains(request.tracks[i].index) }
+        request.options.format = .mkv; request.options.outputDirectory = root.appendingPathComponent("transport-out")
+        let output = try RemuxJob(tools: tools, runner: runner).run(request).output
+        let audio = try Inspector(tools: tools, temp: config.tempURL).inspect(output, runner: runner).tracks.first { $0.kind == .audio }
+        try expect(audio?.codec == fixture.codec, "\(fixture.name) remuxes to MKV: \(audio?.codec ?? "no audio")")
+    }
+    print("✓ Blu-ray PCM, LATM and unselected unsupported audio remux to MKV.")
+}
+
+func checkTrackDescriptions(_ root: URL) throws {
+    let tools = try Tools(configuration: Configuration()), runner = ToolRunner(timeout: 60)
+    let source = root.appendingPathComponent("Commentary.mkv")
+    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=24:duration=1",
+        "-f", "lavfi", "-i", "sine=duration=1", "-map", "0", "-map", "1", "-map", "1", "-map", "1", "-c:v", "libx265", "-x265-params", "pools=1:log-level=error", "-c:a", "ac3",
+        "-metadata:s:a:0", "title=Release name", "-metadata:s:a:1", "title=Commentary by Director", "-metadata:s:a:2", "title=Cast and crew",
+        "-disposition:a:2", "comment", source.path]), job: "fixture", stage: "fixture")
+    let names = ["pt-BR", "zh-Hant", "en.sdh", "pt-XX"]
+    for name in names {
+        try "1\n00:00:00,100 --> 00:00:00,900\nText\n".write(to: root.appendingPathComponent("Commentary." + name + ".srt"), atomically: true, encoding: .utf8)
+    }
+    var config = Configuration(); config.tempDirectory = root.appendingPathComponent("descriptions-work").path
+    try FileManager.default.createDirectory(at: config.tempURL, withIntermediateDirectories: true)
+    let asset = try Inspector(tools: tools, temp: config.tempURL).inspect(source, runner: runner)
+    let audio = asset.tracks.filter { $0.kind == .audio }
+    try expect(Array(audio.map(\.title).dropFirst()) == ["Commentary by Director", "Cast and crew"] && audio[0].title != "Release name",
+               "Automatic names keep commentary titles: \(audio.map(\.title))")
+    var rules = BatchRules(configuration: config); rules.audioAllLanguages = true; rules.format = .mkv
+    rules.outputDirectory = root.appendingPathComponent("descriptions-out")
+    for sample in [nil, 0.5] {
+        rules.sampleSeconds = sample
+        let request = rules.request(for: asset, subtitles: names.map { Subtitles.track(at: root.appendingPathComponent("Commentary." + $0 + ".srt")) })
+        try expect(request.chosen.filter { $0.kind == .audio }.map(\.index) == [1], "Titles and flags both identify commentary audio")
+        let output = try RemuxJob(tools: tools, runner: runner).run(request).output
+        let json = try JSONSerialization.jsonObject(with: runner.run(ToolCommand(tools["mkvmerge"], ["-J", output.path]), job: "fixture", stage: "fixture", capture: true)) as? [String: Any]
+        let subtitles = (json?["tracks"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "subtitles" }.compactMap { $0["properties"] as? [String: Any] }
+        let tags = subtitles.map { $0["language_ietf"] as? String ?? "" }, sdh = subtitles.map { $0["flag_hearing_impaired"] as? Bool ?? false }
+        try expect(Array(tags.prefix(3)) == ["pt-BR", "zh-Hant", "en"] && !tags[3].contains("XX"), "MKV keeps known subtitle regions and scripts: \(tags)")
+        try expect(sdh == [false, false, true, false], "MKV marks SDH subtitles")
+    }
+    print("✓ Commentary titles, subtitle regions and SDH flags reach the MKV.")
+}

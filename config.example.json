@@ -4,6 +4,10 @@
 
   "copy_external_srt": true,                  // Separate SRT sidecars; mux inclusion is independent.
   "clear_video_title": false,                 // Clear the video track title when reading sources in Remux and Hybrid.
+  "skip_commentary": {                        // Leave commentary unselected in Remux, Export and Hybrid.
+    "audio": true,
+    "subtitles": true
+  },
   "confirm_cleanup": true,                    // false runs Cleanup menu actions without dialogs.
   "subfolders": true,
   "folder_search_levels": 3,

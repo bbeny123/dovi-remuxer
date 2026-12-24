@@ -21,10 +21,7 @@ struct ExportSource: Identifiable {
     func tracks(for kind: ExportKind) -> [Track] { (asset?.tracks ?? []).filter(kind.accepts) }
     func filteredTrackIDs(_ options: ExportOptions, kind: ExportKind? = nil) -> Set<String> {
         Set((asset?.tracks ?? []).filter { track in
-            if let kind, !kind.accepts(track) { return false }
-            if ExportKind.mp3.accepts(track) { return options.audioLanguages.matches(track) }
-            if ExportKind.srt.accepts(track) { return options.srtLanguages.matches(track) }
-            return ExportKind.topsubs.accepts(track) && options.topsubsLanguages.matches(track)
+            kind?.accepts(track) != false && options.selects(track)
         }.map(\.id))
     }
     func matchesFilters(_ options: ExportOptions, kind: ExportKind? = nil) -> Bool {

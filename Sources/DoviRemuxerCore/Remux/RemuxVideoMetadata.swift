@@ -138,8 +138,7 @@ struct RemuxVideoMetadata: Hashable, Codable, Sendable {
         let (displayWidth, widthOverflow) = numerator.multipliedReportingOverflow(by: width)
         let (displayHeight, heightOverflow) = denominator.multipliedReportingOverflow(by: height)
         guard !widthOverflow, !heightOverflow else { return nil }
-        var divisor = displayWidth, remainder = displayHeight
-        while remainder != 0 { (divisor, remainder) = (remainder, divisor % remainder) }
+        let divisor = RemuxMKVMetadata.gcd(displayWidth, displayHeight)
         return "\(displayWidth / divisor)x\(displayHeight / divisor)"
     }
 }

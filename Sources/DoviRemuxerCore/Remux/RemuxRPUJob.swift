@@ -355,7 +355,7 @@ struct RemuxRPUJob {
     }
 
     private func linkPreparedVideo(_ files: [FileStamp], to staging: [URL]) throws -> Bool {
-        guard files.count == 2, let identity = files[0].identity else { return false }
+        guard files.count == 2, files[0].identity != nil else { return false }
         let video = URL(fileURLWithPath: files[0].path), timing = URL(fileURLWithPath: files[1].path)
         guard let timestamps = try? Data(contentsOf: timing), (try? FileStamp(timing)) == files[1] else { return false }
         // Each job owns a name for the same inode. Its cleanup cannot unlink another job's name.
@@ -364,8 +364,7 @@ struct RemuxRPUJob {
         let link = try? FileStamp(staging[0])
         let linkPath = staging[0].deletingLastPathComponent().resolvingSymlinksInPath()
             .appendingPathComponent(staging[0].lastPathComponent).path
-        guard link?.path == linkPath,
-              link?.identity == identity, link?.size == files[0].size, link?.modified == files[0].modified else {
+        guard let link, link.path == linkPath, link.matchesMovedFile(files[0]) else {
             try manager.removeItem(at: staging[0])
             return false
         }

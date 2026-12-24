@@ -87,7 +87,7 @@ public struct VideoDetails: Codable, Sendable {
         let format = object["format"] as? [String: Any] ?? [:]
         let fps = frameRate(in: stream, source: source)
         let duration = (stream["duration"] as? String).flatMap(Double.init) ?? (format["duration"] as? String).flatMap(Double.init)
-        let startTime = (stream["start_time"] as? String).flatMap(Double.init) ?? (format["start_time"] as? String).flatMap(Double.init) ?? 0
+        let startTime = MediaTime.start(of: stream) ?? MediaTime.start(of: format) ?? 0
         let frames = object["frames"] as? [[String: Any]] ?? []
         let videoFrames = frames.filter { $0["stream_index"] as? Int == stream["index"] as? Int }
         let sideData = (stream["side_data_list"] as? [[String: Any]] ?? [])

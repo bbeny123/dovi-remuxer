@@ -27,7 +27,8 @@ struct Inspect {
             let url = try mainInput(input)
             let asset = try Inspector(tools: tools, temp: config.tempURL).inspect(url, runner: runner, log: console.emit)
             let tracks = TrackSelection.apply(to: try asset.tracks + Subtitles.discover(beside: url), audioLanguages: config.remux.audioLanguages, srtLanguages: config.remux.srtLanguages, pgsLanguages: config.remux.pgsLanguages,
-                                              audioAllLanguages: config.remux.audioAllLanguages, srtAllLanguages: config.remux.srtAllLanguages, pgsAllLanguages: config.remux.pgsAllLanguages)
+                                              audioAllLanguages: config.remux.audioAllLanguages, srtAllLanguages: config.remux.srtAllLanguages, pgsAllLanguages: config.remux.pgsAllLanguages,
+                                              skipCommentary: config.skipCommentary)
             print("\(MediaName(url).title)\n\(url.path)")
             for track in tracks {
                 print("\(track.selected ? "✓" : "–") \(track.kind.rawValue) #\(track.index) · \(track.codec) · \(track.displayName)\(track.dvProfile.map { " · DV \($0)" } ?? "")\(track.isExternal ? " · " + track.source.lastPathComponent : "")")
@@ -68,7 +69,8 @@ struct Remux {
             var asset = try inspector.inspect(url, runner: runner, log: console.emit)
             if noAttachments { asset.attachments = [] }
             var tracks = TrackSelection.apply(to: asset.tracks, audioLanguages: config.remux.audioLanguages, srtLanguages: config.remux.srtLanguages, pgsLanguages: config.remux.pgsLanguages,
-                                              audioAllLanguages: config.remux.audioAllLanguages, srtAllLanguages: config.remux.srtAllLanguages, pgsAllLanguages: config.remux.pgsAllLanguages)
+                                              audioAllLanguages: config.remux.audioAllLanguages, srtAllLanguages: config.remux.srtAllLanguages, pgsAllLanguages: config.remux.pgsAllLanguages,
+                                              skipCommentary: config.skipCommentary)
             if let audio { tracks = try ordered(audio, kind: .audio, tracks: tracks) }
             if let subtitles { tracks = try ordered(subtitles, kind: .subtitles, tracks: tracks) }
             var external = noAutoSubtitles ? [] : try Subtitles.discover(beside: url)

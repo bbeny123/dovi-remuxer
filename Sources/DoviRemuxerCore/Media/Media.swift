@@ -87,6 +87,14 @@ public struct Track: Identifiable, Codable, Hashable, Sendable {
         return isExternal && detected != "und" ? detected : nil
     }
 
+    /// Uses the source title, so editing the output title does not change the selection.
+    var isCommentaryTrack: Bool {
+        isCommentary == true || sourceTitle?.localizedCaseInsensitiveContains("commentary") == true
+    }
+    /// Flags that a subtitle copy keeps in its filename.
+    var filenameFlags: String {
+        (forced ? ".forced" : "") + (hearingImpaired ? ".sdh" : "") + (isCommentary == true ? ".commentary" : "")
+    }
     public var lossless: Bool {
         ["truehd", "mlp", "flac", "alac", "wavpack", "ape"].contains(codec)
             || codec.hasPrefix("pcm_")
@@ -158,20 +166,41 @@ public enum Language {
     }
 }
 
+/// Track types whose commentary is left out of automatic selection.
+public struct CommentaryRules: Codable, Hashable, Sendable {
+    public var audio = true
+    public var subtitles = true
+    public init() {}
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        audio = try c.decodeIfPresent(Bool.self, forKey: .audio) ?? audio
+        subtitles = try c.decodeIfPresent(Bool.self, forKey: .subtitles) ?? subtitles
+    }
+    func skips(_ track: Track) -> Bool {
+        switch track.kind {
+        case .video: false
+        case .audio: audio && track.isCommentaryTrack
+        case .subtitles: subtitles && track.isCommentaryTrack
+        }
+    }
+}
+
 public enum TrackSelection {
     static func compatibilityTrack(for main: Track, in audio: some Sequence<Track>) -> Track? {
         guard main.codec == "truehd" || main.codec == "mlp" else { return nil }
         let language = Language.canonical(main.language)
-        return audio.first { ($0.codec == "ac3" || $0.codec == "eac3") && Language.canonical($0.language) == language }
+        return audio.first { ($0.codec == "ac3" || $0.codec == "eac3") && !$0.isCommentaryTrack && Language.canonical($0.language) == language }
     }
 
     public static func apply(to tracks: [Track], audioLanguages: [String], srtLanguages: [String], pgsLanguages: [String] = [],
-                             audioAllLanguages: Bool = false, srtAllLanguages: Bool = false, pgsAllLanguages: Bool = false) -> [Track] {
+                             audioAllLanguages: Bool = false, srtAllLanguages: Bool = false, pgsAllLanguages: Bool = false,
+                             skipCommentary: CommentaryRules = CommentaryRules()) -> [Track] {
         let audio = tracks.filter { $0.kind == .audio && !$0.isExternal }
         var audioIDs = Set<String>()
-        if let first = audio.first {
+        // A film whose only audio is commentary still needs sound.
+        if let first = audio.first(where: { !skipCommentary.skips($0) }) ?? audio.first {
             audioIDs.insert(first.id)
-            if let compat = compatibilityTrack(for: first, in: audio.dropFirst()) { audioIDs.insert(compat.id) }
+            if let compat = compatibilityTrack(for: first, in: audio) { audioIDs.insert(compat.id) }
         }
         let wantedAudio = Set(audioLanguages.map(Language.canonical))
         let wantedSubs = Set(srtLanguages.map(Language.canonical))
@@ -181,11 +210,12 @@ public enum TrackSelection {
             var track = original
             switch track.kind {
             case .video: track.selected = track.id == firstVideo
-            case .audio: track.selected = audioAllLanguages || audioIDs.contains(track.id) || wantedAudio.contains(Language.canonical(track.language))
+            case .audio: track.selected = audioIDs.contains(track.id)
+                || !skipCommentary.skips(track) && (audioAllLanguages || wantedAudio.contains(Language.canonical(track.language)))
             case .subtitles:
                 let language = Language.canonical(track.language)
-                track.selected = ["subrip", "mov_text"].contains(track.codec) && (srtAllLanguages || track.isExternal || wantedSubs.contains(language))
-                    || track.codec == "hdmv_pgs_subtitle" && (pgsAllLanguages || wantedPGS.contains(language))
+                track.selected = !skipCommentary.skips(track) && (["subrip", "mov_text"].contains(track.codec) && (srtAllLanguages || track.isExternal || wantedSubs.contains(language))
+                    || track.codec == "hdmv_pgs_subtitle" && (pgsAllLanguages || wantedPGS.contains(language)))
             }
             return track
         }

@@ -109,6 +109,23 @@ extension DoviRemuxerAppChecks {
         try expect(model.items[0].trackIDs.contains(pgs.id), "Applying PGS to all restores that group even on an unchecked source")
         model.applyFilters(source: source)
         try expect(model.items[0].trackIDs == [audioEN.id, srtEN.id, srtPL.id, pgs.id], "Apply restores the latest filters for every group")
+
+        audioEN.sourceTitle = "Commentary"
+        model.items[0].asset?.tracks[0] = audioEN
+        model.applyFilters(source: source, kind: .mp3)
+        try expect(!model.items[0].trackIDs.contains(audioEN.id), "Export filters skip commentary audio")
+        model.options.skipCommentary.audio = false
+        try expect(model.items[0].trackIDs.contains(audioEN.id), "Turning the setting off updates sources that follow the filters")
+
+        var remux = RemuxSource(url: source), rules = BatchRules(configuration: Configuration())
+        let commentary = Subtitles.track(at: source.deletingLastPathComponent().appendingPathComponent("Movie.en.commentary.srt"))
+        remux.asset = MediaAsset(url: source, tracks: []); remux.status = .ready
+        remux.tracks = [commentary]
+        try expect(try remux.request(rules: rules).chosen.isEmpty, "Remux skips a commentary SRT found beside the source")
+        rules.skipCommentary.subtitles = false
+        try expect(try remux.request(rules: rules).chosen.map(\.id) == [commentary.id], "Remux follows the subtitle commentary setting")
+        rules.skipCommentary.subtitles = true; remux.manualSubtitles = [commentary.source]
+        try expect(try remux.request(rules: rules).chosen.map(\.id) == [commentary.id], "A manually added commentary SRT stays selected")
     }
 
     @MainActor static func checkExportFilterAction(_ export: ExportModel, context: RemuxModel, window: NSWindow) async throws {

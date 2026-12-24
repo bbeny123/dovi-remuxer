@@ -506,9 +506,3 @@ public final class TaskWorkspace {
         log(LogEvent(job: URL(fileURLWithPath: input.path).lastPathComponent, stage: stage, source: URL(fileURLWithPath: input.path), level: level, message: message))
     }
 }
-
-private extension FileStamp {
-    func matchesMovedFile(_ original: FileStamp) -> Bool {
-        identity == original.identity && size == original.size && modified == original.modified
-    }
-}

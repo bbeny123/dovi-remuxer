@@ -137,8 +137,7 @@ public enum Watcher {
         let rpu = folder.appendingPathComponent(TemporaryStorage.internalName(source.lastPathComponent + ".sample.bin"))
         let counter = FFmpegProgress(), absent = NoRPUResult()
         let sink = counter.sink(tool: tools["ffmpeg"].lastPathComponent) { event in
-            if event.level == .tool, event.tool == tools["dovi_tool"].lastPathComponent, event.message.contains("No RPU was found") { absent.markAbsent() }
-            else { log(event) }
+            if !absent.observe(event, tool: tools["dovi_tool"].lastPathComponent) { log(event) }
         }
         var stoppedEarly = false
         do {

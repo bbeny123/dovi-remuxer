@@ -86,12 +86,8 @@ struct VideoTimeline {
               let format = probe["format"] as? [String: Any], let streams = probe["streams"] as? [[String: Any]] else {
             throw DoviRemuxerError(localized("Invalid ffprobe metadata: \(video.source.path)"))
         }
-        func start(_ item: [String: Any]) -> Double? {
-            guard let text = item["start_time"] as? String, let value = Double(text), value.isFinite else { return nil }
-            return value
-        }
-        let formatStart = start(format) ?? 0
-        let videoStart = streams.first { ($0["index"] as? Int) == video.index }.flatMap(start) ?? formatStart
+        let formatStart = MediaTime.start(of: format) ?? 0
+        let videoStart = streams.first { ($0["index"] as? Int) == video.index }.flatMap(MediaTime.start) ?? formatStart
         let formatName = format["format_name"] as? String ?? ""
         let isTransport = formatName == "mpegts"
         // Keep FFmpeg's correction of TS discontinuities, which also rebases a video-only read to its start.
@@ -104,7 +100,7 @@ struct VideoTimeline {
             let remaining = Set(remainingTracks.filter { $0.source == video.source && $0.kind != .video }.map(\.index))
             let remainingStart = streams.compactMap { stream -> Double? in
                 guard let index = stream["index"] as? Int, remaining.contains(index) else { return nil }
-                return start(stream)
+                return MediaTime.start(of: stream)
             }.min() ?? videoStart
             timeline.muxOrigin = min(videoStart, remainingStart)
             timeline.sourceOffset = remainingStart - timeline.muxOrigin

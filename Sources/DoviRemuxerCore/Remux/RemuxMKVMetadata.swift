@@ -114,7 +114,7 @@ enum RemuxMKVMetadata {
         max(grid > maximum ? gcd(grid, 1_000_000) : grid, 1_000)
     }
 
-    private static func gcd(_ first: Int, _ second: Int) -> Int {
+    static func gcd(_ first: Int, _ second: Int) -> Int {
         var a = first, b = second
         while b != 0 { (a, b) = (b, a % b) }
         return a
