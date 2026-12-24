@@ -66,6 +66,9 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !export.busy && context.remux.items.count == 1 }
         try expect(export.items.count == 1, "A folder with one direct input uses the same source list without scanning children")
         try await pressControl("Subfolders", in: window)
+        try await waitUntil { context.session.recursive }
+        try expect(!export.busy && export.items.count == 1, "Subfolders only affects later drops")
+        try expect(export.add([root.appendingPathComponent("one")], context: context), "Export accepts the folder again")
         try await waitUntil { !export.busy && export.items.count == 2 }
         try await select(.remux, window: window, navigation: navigation)
         try expect(context.session.recursive && context.remux.items.map(\.url) == export.items.map(\.url),
@@ -76,9 +79,10 @@ extension DoviRemuxerAppChecks {
         try expect(!context.session.recursive && windowControl(window, title: "Subfolders").flatMap { controlAttribute($0, "accessibilityValue") } as? String == "Disabled",
                    "Info displays the subfolder choice changed in Remux")
         try await select(.export, window: window, navigation: navigation)
-        try expect(export.items.count == 2 && !export.busy, "Inactive Export keeps its list until explicitly refreshed")
-        try expect(export.add(export.roots, context: context, searchSubfoldersIfEmpty: false), "Adding the folder again explicitly rescans its current subfolder scope")
-        try await waitUntil { !export.busy && export.items.count == 1 }
+        try expect(export.items.count == 2 && !export.busy, "Changing Subfolders keeps the Export list")
+        try expect(export.add([root.appendingPathComponent("one")], context: context), "Export accepts a shallow drop of the same folder")
+        try await waitUntil { !export.busy }
+        try expect(export.items.count == 2, "Dropping the folder again adds files without removing nested sources")
         print("PASS: global Subfolders across Export, Remux and Info without inactive-view scans")
     }
 
@@ -214,7 +218,7 @@ extension DoviRemuxerAppChecks {
         try expect(export.items.count == 2 && export.items.allSatisfy { $0.status == .ready }, "All Export sources are inspected")
         try expect(export.items[0].trackIDs == [audio[1].id] && export.items[1].trackIDs.count == 1, "Appending preserves manual choices and applies filters only to the new source")
         let calls = context.logs.filter { $0.level == .command }.count
-        try expect(export.add(export.roots, context: context), "Sources can be refreshed")
+        try expect(export.add([a, b], context: context), "Sources can be refreshed")
         try await waitUntil { !export.busy }
         try expect(export.items[0].trackIDs == [audio[1].id] && context.logs.filter { $0.level == .command }.count == calls,
                    "Refreshing unchanged inputs preserves manual choices and reuses metadata without processes")
@@ -297,7 +301,7 @@ extension DoviRemuxerAppChecks {
         export.items[index].trackIDs = []
         let date = try FileStamp(changed).modified.addingTimeInterval(2)
         try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: changed.path)
-        try expect(export.add(export.roots, context: context), "A changed input can be refreshed")
+        try expect(export.add([changed], context: context), "A changed input can be refreshed")
         try await waitUntil { !export.busy }
         try expect(export.items.first { $0.url == changed }?.trackIDs.count == 1 && export.items.first { $0.url == a }?.trackIDs == [audio[1].id],
                    "Refreshing a changed input resets its rules and preserves another source's manual choices")

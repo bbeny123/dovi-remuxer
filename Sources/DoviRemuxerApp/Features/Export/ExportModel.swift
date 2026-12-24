@@ -4,11 +4,8 @@ import DoviRemuxerCore
 
 @MainActor @Observable final class ExportModel {
     var items: [ExportSource] = []
-    var roots: [URL] = []
     @ObservationIgnored private var session: SourceSession?
     @ObservationIgnored private var deferredInheritance = Set<ObjectIdentifier>()
-    private var excluded = Set<URL>()
-    private var discovered = Set<URL>()
     var options: ExportOptions {
         didSet {
             guard options.audioLanguages != oldValue.audioLanguages || options.srtLanguages != oldValue.srtLanguages
@@ -88,15 +85,15 @@ import DoviRemuxerCore
 
     func remove(_ source: URL) {
         guard !busy || readingMetadata else { return }
-        session?.remove([source]); excluded.insert(source)
-        items.removeAll { $0.url == source }; roots.removeAll { $0 == source }
+        session?.remove([source])
+        items.removeAll { $0.url == source }
         status = sourceListStatus
     }
     func clear() {
         guard !busy || readingMetadata else { return }
         error = nil; planning = nil
         session?.clear(types: ExportPlan.inputExtensions)
-        items = []; roots = []; excluded = []; discovered = []
+        items = []
         status = sourceListStatus
     }
     func synchronizeSources(_ context: RemuxModel, expandSingle: Bool = false) {
@@ -104,8 +101,6 @@ import DoviRemuxerCore
         let urls = context.session.inputs.filter { ExportPlan.inputExtensions.contains($0.pathExtension.lowercased()) }
         guard urls != items.map(\.url) || items.contains(where: { $0.inclusion !== context.session.sourceInclusion($0.url) }) else { return }
         let previous = Dictionary(uniqueKeysWithValues: items.map { ($0.url, $0) })
-        excluded.formUnion(Set(previous.keys).subtracting(urls))
-        excluded.subtract(urls)
         let wasEmpty = items.isEmpty
         items = urls.map { url in
             let retained = previous[url].flatMap { $0.inclusion === context.session.sourceInclusion(url) ? $0 : nil }
@@ -119,7 +114,6 @@ import DoviRemuxerCore
             return source
         }
         deferredInheritance.formIntersection(items.map { ObjectIdentifier($0.inclusion) })
-        roots = roots.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true || urls.contains($0) }
         if !busy { status = sourceListStatus }
     }
     func inherit(_ context: RemuxModel, deferredOnly: Bool = false, expandSingle: Bool = false) {
@@ -223,16 +217,14 @@ import DoviRemuxerCore
         panel.message = localized("Videos, HEVC, RPU, SUP, TXT/EDL or folders")
         if panel.runModal() == .OK { add(panel.urls, context: context) }
     }
-    @discardableResult func add(_ urls: [URL], context: RemuxModel, searchSubfoldersIfEmpty: Bool = true) -> Bool {
+    @discardableResult func add(_ urls: [URL], context: RemuxModel) -> Bool {
         guard !busy || readingMetadata, !urls.isEmpty, let tools = context.tools else { return false }
         session = context.session
         let id = UUID(), runner = ToolRunner(timeout: 20)
         self.runner = runner; context.lightRunners[id] = runner; context.lightInputs[id] = urls; busy = true; readingMetadata = false; error = nil
-        var seen = Set<URL>()
-        let scanRoots = (roots + urls).map { $0.resolvingSymlinksInPath() }.filter { seen.insert($0).inserted }
         let recursive = context.session.recursive, maxLevels = context.configuration.folderSearchLevels
         let recursionRevision = context.session.recursionRevision
-        let searchDeeper = searchSubfoldersIfEmpty && context.session.searchSubfoldersIfEmpty && items.isEmpty
+        let searchDeeper = context.session.searchSubfoldersIfEmpty && items.isEmpty
         // A scan must not undo newer removals or analyze replacements added after it began.
         let existingSources = Dictionary(uniqueKeysWithValues: context.session.inputs.map { ($0, context.session.sourceInclusion($0)) })
         Task {
@@ -242,22 +234,14 @@ import DoviRemuxerCore
             }
             do {
                 let scan = try await Task.detached {
-                    try Batch.discoverInputs(scanRoots, recursive: recursive, searchSubfoldersIfEmpty: searchDeeper, extensions: ExportPlan.inputExtensions, maxLevels: maxLevels, checkCancellation: runner.checkCancellation)
+                    try Batch.discoverInputs(urls, recursive: recursive, searchSubfoldersIfEmpty: searchDeeper, extensions: ExportPlan.inputExtensions, maxLevels: maxLevels, checkCancellation: runner.checkCancellation)
                 }.value
                 try runner.checkCancellation()
-                let requested = Set(urls.map { $0.resolvingSymlinksInPath() })
-                excluded.subtract(requested)
                 let current = Set(context.session.inputs)
-                let inputs = scan.inputs.filter { !excluded.contains($0) && (existingSources[$0] == nil || current.contains($0)) }
+                let inputs = scan.inputs.filter { existingSources[$0] == nil || current.contains($0) }
                 context.session.updateRecursion(scan.recursive, ifUnchangedSince: recursionRevision)
-                context.lightInputs[id] = inputs; roots = scanRoots
-                let removed = Set(discovered.subtracting(inputs).filter {
-                    current.contains($0) && existingSources[$0] === context.session.sourceInclusion($0)
-                })
-                items.removeAll { removed.contains($0.url) }
-                context.session.remove(Array(removed))
-                discovered = Set(inputs)
-                context.session.add(inputs.filter { !current.contains($0) || requested.contains($0) })
+                context.lightInputs[id] = inputs
+                context.session.add(inputs)
                 synchronizeSources(context, expandSingle: true)
                 let sources = items.filter { (existingSources[$0.url] === $0.inclusion || !current.contains($0.url)) && $0.needsAnalysis }
                 for source in sources where context.analysis.reads[source.url]?.status == .failed {

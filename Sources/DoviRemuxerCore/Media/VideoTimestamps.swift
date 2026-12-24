@@ -86,8 +86,15 @@ struct VideoTimeline {
               let format = probe["format"] as? [String: Any], let streams = probe["streams"] as? [[String: Any]] else {
             throw DoviRemuxerError(localized("Invalid ffprobe metadata: \(video.source.path)"))
         }
-        let formatStart = MediaTime.start(of: format) ?? 0
-        let videoStart = streams.first { ($0["index"] as? Int) == video.index }.flatMap(MediaTime.start) ?? formatStart
+        // ffprobe rounds start_time. Match the exact frame times, or the first frame can land just below zero.
+        func start(of stream: [String: Any]) -> Double? {
+            guard let pts = stream["start_pts"] as? Int64, let base = (stream["time_base"] as? String)?.split(separator: "/"), base.count == 2,
+                  let numerator = Double(base[0]), let denominator = Double(base[1]), denominator > 0 else { return MediaTime.start(of: stream) }
+            return Double(pts) * numerator / denominator
+        }
+        let reportedStart = MediaTime.start(of: format) ?? 0
+        let formatStart = streams.compactMap(start).first { abs($0 - reportedStart) < 0.000_001 } ?? reportedStart
+        let videoStart = streams.first { ($0["index"] as? Int) == video.index }.flatMap(start) ?? formatStart
         let formatName = format["format_name"] as? String ?? ""
         let isTransport = formatName == "mpegts"
         // Keep FFmpeg's correction of TS discontinuities, which also rebases a video-only read to its start.
@@ -100,7 +107,7 @@ struct VideoTimeline {
             let remaining = Set(remainingTracks.filter { $0.source == video.source && $0.kind != .video }.map(\.index))
             let remainingStart = streams.compactMap { stream -> Double? in
                 guard let index = stream["index"] as? Int, remaining.contains(index) else { return nil }
-                return MediaTime.start(of: stream)
+                return start(of: stream)
             }.min() ?? videoStart
             timeline.muxOrigin = min(videoStart, remainingStart)
             timeline.sourceOffset = remainingStart - timeline.muxOrigin

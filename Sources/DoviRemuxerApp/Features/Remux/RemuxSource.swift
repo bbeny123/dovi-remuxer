@@ -93,9 +93,11 @@ struct RemuxSource: Identifiable {
             && tracks.contains { $0.selected && $0.kind == .video && $0.codec == "hevc" && ($0.dvProfile != nil || $0.dvUncertain) })
     }
     func validateL5(rules: BatchRules) throws {
-        if effectiveRPU(rules: rules).enabled, usesDetectedL5(rules: rules), let message = l5DetectionFailure {
-            throw RemuxL5Error(message: message)
+        guard effectiveRPU(rules: rules).enabled, usesDetectedL5(rules: rules) else { return }
+        if selectsRawHEVC {
+            throw RemuxL5Error(message: localized("Raw HEVC has no index for fast seeking. Use a video in a container for L5 auto detection."))
         }
+        if let message = l5DetectionFailure { throw RemuxL5Error(message: message) }
     }
     var l5DetectionFailure: String? {
         guard hasL5DetectionAttempt, detectedL5Area == nil else { return nil }
@@ -109,7 +111,7 @@ struct RemuxSource: Identifiable {
     }
     var hasL5DetectionAttempt: Bool { l5Detection != nil || l5DetectionError != nil }
     func needsL5Detection(rules: BatchRules, count: Int) -> Bool {
-        guard canDetectL5(rules: rules, preservingManual: false), usesDetectedL5(rules: rules),
+        guard canDetectL5(rules: rules), usesDetectedL5(rules: rules),
               let video = tracks.first(where: { $0.kind == .video && $0.selected }) else { return false }
         return !hasL5DetectionAttempt || l5SampleCount != count || l5DetectionStamp != (try? FileStamp(video.source))
     }
@@ -118,13 +120,25 @@ struct RemuxSource: Identifiable {
               tracks.first(where: { $0.kind == .video && $0.selected })?.sourceStamp == stamp else { return nil }
         return l5Detection?.majorityArea
     }
-    func canDetectL5(rules: BatchRules, preservingManual: Bool) -> Bool {
-        let options = effectiveRPU(rules: rules)
-        return options.enabled && (!preservingManual || usesDetectedL5(rules: rules) || options.l5 == .keep)
+    var selectsRawHEVC: Bool {
+        tracks.first { $0.selected && $0.kind == .video }?.source.pathExtension.lowercased() == "hevc"
+    }
+    func canDetectL5(rules: BatchRules) -> Bool {
+        effectiveRPU(rules: rules).enabled && !selectsRawHEVC
             && tracks.contains { $0.selected && $0.kind == .video && $0.codec == "hevc" && ($0.dvProfile != nil || $0.dvUncertain) }
     }
     mutating func useConstantL5(_ area: ActiveArea) {
         rpu.area = area; rpu.l5 = .constant; l5DetectionActive = false; customRules.insert(.l5)
+    }
+    mutating func addTrack(_ track: Track) {
+        let index = tracks.firstIndex { $0.id == track.id }
+        if track.kind == .subtitles {
+            if let index { tracks[index].selected = true } else { tracks.append(track) }
+            manualSubtitles.insert(track.source)
+        } else {
+            if let index { tracks[index] = track } else { tracks.append(track) }
+            selectVideo(track.id)
+        }
     }
     mutating func updateTrack(_ updated: Track, rules: BatchRules) {
         guard let i = tracks.firstIndex(where: { $0.id == updated.id }),

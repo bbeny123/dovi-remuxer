@@ -323,7 +323,7 @@ public final class RemuxJob: Sendable {
             staged = try FileStamp(staging)
             produced = staged
             guard staged.path == stagingPath else { throw conflict(staging) }
-            try validatePreparedTracks(staging, expected: preparation.tracks, job: job, log: log)
+            try validatePreparedVideo(staging, expected: preparation.video, job: job, log: log)
             try runner.checkCancellation(); try checkInputs()
             guard try FileStamp(staging) == staged else { throw conflict(staging) }
             try record(staged); recorded = true
@@ -400,23 +400,17 @@ public final class RemuxJob: Sendable {
         }
         return value
     }
-    private func validatePreparedTracks(_ url: URL, expected: [Track], job: URL, log: @escaping LogSink) throws {
+    private func validatePreparedVideo(_ url: URL, expected: Track, job: URL, log: @escaping LogSink) throws {
         let data = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-show_streams", "-of", "json", url.path]), job: job.lastPathComponent, stage: "HEVC", source: job, capture: true, log: log)
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let streams = json["streams"] as? [[String: Any]], streams.count == expected.count else {
-            throw DoviRemuxerError(localized("Prepared MKV track count differs from the selection."))
+              let streams = json["streams"] as? [[String: Any]], streams.count == 1,
+              streams[0]["codec_type"] as? String == "video", streams[0]["codec_name"] as? String == expected.codec else {
+            throw DoviRemuxerError(localized("Invalid prepared MKV track type, codec or order."))
         }
-        for (stream, track) in zip(streams, expected) {
-            let kind = track.kind == .subtitles ? "subtitle" : track.kind.rawValue
-            let codec = track.codec == "mov_text" ? "subrip" : track.codec
-            guard stream["codec_type"] as? String == kind, stream["codec_name"] as? String == codec else {
-                throw DoviRemuxerError(localized("Invalid prepared MKV track type, codec or order."))
-            }
-            if let profile = track.dvProfile {
-                let sides = stream["side_data_list"] as? [[String: Any]] ?? []
-                guard sides.contains(where: { $0["dv_profile"] as? Int == profile }) else {
-                    throw DoviRemuxerError(localized("Prepared HEVC did not preserve DV configuration \(profile)."))
-                }
+        if let profile = expected.dvProfile {
+            let sides = streams[0]["side_data_list"] as? [[String: Any]] ?? []
+            guard sides.contains(where: { $0["dv_profile"] as? Int == profile }) else {
+                throw DoviRemuxerError(localized("Prepared HEVC did not preserve DV configuration \(profile)."))
             }
         }
     }

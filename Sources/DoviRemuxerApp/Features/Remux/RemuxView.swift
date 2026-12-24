@@ -43,7 +43,7 @@ struct RemuxSourcesView: View {
         VStack(alignment: .leading, spacing: 12) {
             SourceListHeader(selected: remux.items.count(where: \.selected), count: remux.items.count, selectAll: { value in
                 for i in remux.items.indices { remux.items[i].selected = value }
-            }, clearDisabled: remux.items.isEmpty && remux.roots.isEmpty,
+            }, clearDisabled: remux.items.isEmpty,
                 history: model.session.availableHistory(excluding: remux.items.map(\.url), types: Batch.inputExtensions),
                 clear: {
                     remux.clear()

@@ -50,6 +50,11 @@ func checkDerivedNames(_ root: URL) throws {
     let subtitles = ["Show.S01E02.pl.srt", "Show.2020.S01E02.UHD.eng.srt", "Show.2020.S01E02.UHD.mkv.de.srt", "Show.S01E03.pl.srt", "Other.pl.srt"]
     for file in subtitles { try Data().write(to: folder.appendingPathComponent(file)) }
     try expect(Set(try Subtitles.discover(beside: series).map { $0.source.lastPathComponent }) == Set(subtitles.prefix(3)), "adjacent SRT discovery accepts clean title, input stem and complete input filename without duplicates")
+    let sequels = root.appendingPathComponent("naming-years")
+    try FileManager.default.createDirectory(at: sequels, withIntermediateDirectories: true)
+    for file in ["Avatar.2009.pl.srt", "Avatar.en.srt", "Avatar.The.Way.of.Water.2022.pl.srt"] { try Data().write(to: sequels.appendingPathComponent(file)) }
+    try expect(Set(try Subtitles.discover(beside: sequels.appendingPathComponent("Avatar.2009.2160p.mkv")).map { $0.source.lastPathComponent })
+               == ["Avatar.2009.pl.srt", "Avatar.en.srt"], "A film does not take a sequel's subtitles from the same folder")
     let alias = root.appendingPathComponent("naming-alias")
     try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: folder)
     let originalSubtitle = folder.appendingPathComponent(subtitles[0])

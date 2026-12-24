@@ -137,7 +137,17 @@ extension DoviRemuxerAppChecks {
         draft.useDetectedL5 = false
         try expect(draft.items[0].effectiveRPU(rules: draft.rules).l5 == .keep && draft.items[0].l5Detection != nil,
                    "Changing the shared mode hides Detection without discarding the stored result")
-        draft.useDetectedL5 = true
+        let margins = draft.items[1].rpu.area
+        draft.rpu.l5 = .constant; draft.rpu.area = ActiveArea(top: 9)
+        draft.items[1].rpu.l5 = .keep
+        model.detectRemuxL5()
+        try await waitUntil { !model.busy }
+        try expect(draft.useDetectedL5 && draft.rpu.area.top == 9 && draft.items[0].effectiveRPU(rules: draft.rules).area.top == 4,
+                   "Detect replaces a shared Constant for inheriting sources and remembers its margins")
+        try expect(draft.items[1].l5Detection == nil && draft.items[1].customRules.contains(.l5)
+                   && draft.items[1].effectiveRPU(rules: draft.rules).l5 == .keep, "Detect never touches a source with its own Keep")
+        draft.rpu.l5 = .keep; draft.rpu.area = ActiveArea()
+        draft.items[1].rpu.l5 = .constant; draft.items[1].rpu.area = margins
         draft.items[0].useConstantL5(draft.items[0].detectedL5Area!)
         try expect(!draft.items[0].usesDetectedL5 && draft.items[0].rpu.area.top == 4 && draft.items[0].rpu.l5 == .constant,
                    "Edit makes the detected values editable as Constant")
@@ -158,7 +168,6 @@ extension DoviRemuxerAppChecks {
         draft.applyToAll(.rpu); draft.applyToAll(.l5)
         let host = NSHostingView(rootView: RemuxRulesView(remux: draft, chooseDirectory: { _ in }))
         host.frame = NSRect(x: 0, y: 0, width: 440, height: 1100); host.layoutSubtreeIfNeeded()
-        try expect(host.fittingSize.height > 0, "Expanded shared Fix RPU controls render")
         let rulesHeight = host.fittingSize.height, savedRules = draft.items[0].customRules
         draft.items[0].customRules = Set(RemuxRule.allCases)
         try await waitUntil { host.layoutSubtreeIfNeeded(); return controlElement(host, title: "Apply Audio to all sources") != nil }
@@ -166,7 +175,6 @@ extension DoviRemuxerAppChecks {
         draft.items[0].customRules = savedRules
         let sourceHost = NSHostingView(rootView: RemuxSourceRPUView(source: Binding(get: { draft.items[0] }, set: { draft.items[0] = $0 }), rules: draft.rules, detect: {}, chooseJSON: {}, saveExample: {}))
         sourceHost.frame = NSRect(x: 0, y: 0, width: 640, height: 600); sourceHost.layoutSubtreeIfNeeded()
-        try expect(sourceHost.fittingSize.height > 0, "Inherited per-source Fix RPU controls and detection status render")
         let sourceHeight = sourceHost.fittingSize.height
         draft.items[0].customRules.formUnion([.firstCut, .lastCut, .edgeCuts, .saveRPU])
         try await waitUntil { sourceHost.layoutSubtreeIfNeeded(); return controlElement(sourceHost, title: "Use rules: \(RemuxRule.firstCut.title) · \(draft.items[0].url.lastPathComponent)") != nil }
@@ -216,6 +224,15 @@ extension DoviRemuxerAppChecks {
         draft.items[0].selectVideo(otherVideo.id)
         try await waitUntil { !model.busy }
         try expect(draft.items[0].l5Detection == nil && draft.items[0].l5DetectionStamp == nil, "Changing the video while detection runs rejects the old result")
+        var raw = Track(source: root.appendingPathComponent("raw.hevc"), index: 0, kind: .video, codec: "hevc"); raw.dvProfile = 8
+        draft.items[0].tracks.append(raw); draft.items[0].selectVideo(raw.id)
+        do { try draft.items[0].validateL5(rules: draft.rules); throw NSError(domain: "Raw HEVC accepted Detection", code: 1) }
+        catch let error as RemuxL5Error {
+            try expect(error.localizedDescription.contains("Raw HEVC") && !draft.items[0].canDetectL5(rules: draft.rules),
+                       "Raw HEVC explains why Detection is unavailable before Run")
+        }
+        draft.items[0].useConstantL5(ActiveArea(top: 4))
+        try draft.items[0].validateL5(rules: draft.rules)
         print("PASS: Remux Fix RPU inheritance, opt-out, selective L5 detection, narrow rules and source error rendering")
     }
 

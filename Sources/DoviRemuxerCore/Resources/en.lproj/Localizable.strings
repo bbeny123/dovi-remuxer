@@ -105,7 +105,7 @@
 "All selected" = "All selected";
 "Also remove lines whose average signal is below the black threshold when each is weaker than both following image lines by the edge threshold ratio. Those image lines need not have similar brightness. Up to 1 or 2 pixels, according to Edge refinement. Default: on." = "Also remove lines whose average signal is below the black threshold when each is weaker than both following image lines by the edge threshold ratio. Those image lines need not have similar brightness. Up to 1 or 2 pixels, according to Edge refinement. Default: on.";
 "Always include subfolders" = "Always include subfolders";
-"Analyse selected sources once. Constant values and JSON overrides are preserved." = "Analyse selected sources once. Constant values and JSON overrides are preserved.";
+"Analyse selected sources that use the shared L5 rule. Sources with their own L5 setting are unchanged." = "Analyse selected sources that use the shared L5 rule. Sources with their own L5 setting are unchanged.";
 "Analysed at Run" = "Analysed at Run";
 "Analysed: %lld/%lld" = "Analysed: %lld/%lld";
 "Analysis L5" = "Analysis L5";
@@ -917,6 +917,7 @@
 "L8 Hue" = "L8 Hue";
 "L8 Saturation" = "L8 Saturation";
 "L8 Trims" = "L8 Trims";
+"LATM audio" = "LATM audio";
 "Language" = "Language";
 "Language lists are independent of Remux. All selects every language and preserves the list for later use." = "Language lists are independent of Remux. All selects every language and preserves the list for later use.";
 "Language missing: %@" = "Language missing: %@";
@@ -1196,7 +1197,6 @@
 "Preparation" = "Preparation";
 "Prepare RPU sample → %@" = "Prepare RPU sample → %@";
 "Prepared HEVC did not preserve DV configuration %lld." = "Prepared HEVC did not preserve DV configuration %lld.";
-"Prepared MKV track count differs from the selection." = "Prepared MKV track count differs from the selection.";
 "Preparing HEVC in MKV with timestamps and DV configuration." = "Preparing HEVC in MKV with timestamps and DV configuration.";
 "Preparing text…" = "Preparing text…";
 "Present: %@" = "Present: %@";

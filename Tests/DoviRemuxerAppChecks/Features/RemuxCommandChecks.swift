@@ -31,18 +31,24 @@ extension DoviRemuxerAppChecks {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, document.bounds.height - scroll.contentSize.height)))
         scroll.reflectScrolledClipView(scroll.contentView)
         try await pressControl("Commands", in: window)
-        try await Task.sleep(for: .seconds(1))
-        try expect(sources.allSatisfy { source in model.logs.filter { $0.level == .command && $0.message.contains(" -J ") && $0.source == source }.count <= 1 },
-                   "Growing command cards do not restart an identification already in progress")
-        for bottom in [true, false, true] {
-            host.layoutSubtreeIfNeeded()
-            let offset = bottom ? document.bounds.height : 0
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, offset - scroll.contentSize.height)))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            try await Task.sleep(for: .seconds(1))
+        func identifications(_ source: URL) -> Int {
+            model.logs.count { $0.level == .command && $0.message.contains(" -J ") && $0.source == source }
         }
-        let counts = sources.map { source in model.logs.filter { $0.level == .command && $0.message.contains(" -J ") && $0.source == source }.count }
-        try expect(counts == [1, 1, 1], "Opening Commands and scrolling identifies each unchanged source exactly once")
+        func scrollThrough() async throws {
+            for bottom in [true, false, true] {
+                host.layoutSubtreeIfNeeded()
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom ? max(0, document.bounds.height - scroll.contentSize.height) : 0))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        // The last source is identified slowly, so this scrolls while its read is still running.
+        try await waitUntil { identifications(sources[2]) > 0 }
+        try await scrollThrough()
+        try await waitUntil { controlElement(host, title: "Copy commands for C.2022.ts") != nil }
+        try await scrollThrough()
+        let counts = sources.map(identifications)
+        try expect(counts == [1, 1, 1], "Opening Commands and scrolling identifies each unchanged source exactly once: \(counts)")
         let copy = "Copy commands for C.2022.ts"
         try await waitUntil { controlElement(host, title: copy) != nil }
         host.layoutSubtreeIfNeeded()
@@ -70,12 +76,19 @@ extension DoviRemuxerAppChecks {
         try await pressControl("Commands", in: window)
         try await waitUntil { controlElement(host, title: firstCopy) != nil }
         try expect(model.logs.filter { $0.level == .command && $0.message.contains(" -J ") }.count == 3, "Reopening Commands reuses the completed metadata")
-        model.remux.rpu.enabled = true
+        let track = model.remux.items[0].tracks.firstIndex { $0.selected }!
+        model.remux.items[0].tracks[track].languageOverride = "invalid"
+        try await waitUntil { controlElement(host, title: "Invalid language code: invalid") != nil }
+        try expect(controlElement(host, title: sources[0].lastPathComponent) != nil, "An invalid Commands preview identifies its input above the error")
+        model.remux.items[0].tracks[track].languageOverride = ""
+        try await waitUntil { controlElement(host, title: firstCopy) != nil }
+        model.remux.rpu.enabled = true; model.remux.useDetectedL5 = false // Raw HEVC cannot use Detection.
         try await drop(model, [root.appendingPathComponent("replacement.HEVC")], onto: sources[0])
         try await waitUntil { controlElement(host, title: "Only if RPU is unchanged") != nil }
         try await pressControl(firstCopy, in: window)
         let conditional = NSPasteboard.general.string(forType: .string) ?? ""
-        try expect(conditional.contains("# Only if RPU changes:") && conditional.contains("# Only if RPU is unchanged") && conditional.contains("--track-order"),
+        try expect(conditional.contains("# Only if RPU changes:") && conditional.contains("# Only if RPU is unchanged") && conditional.contains("--track-order")
+                   && conditional.contains("--attachments"),
                    "Fix RPU copies an honest conditional plan and resolved unchanged-video commands")
         try expect(!model.logs.contains { $0.level == .command && $0.tool == "dovi_tool" }, "Previewing the conditional plan never processes RPU")
         try await drop(model, [root.appendingPathComponent("Extra.pl.srt")], onto: sources[0])

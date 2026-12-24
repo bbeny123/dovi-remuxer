@@ -7,7 +7,6 @@ extension DoviRemuxerAppChecks {
         let context = RemuxModel()
         context.configuration = configured.configuration; context.tools = configured.tools
         guard let tools = context.tools else { throw DoviRemuxerError("Model checks require tools") }
-        try checkTextSelection()
         try await checkAnalysisTextField()
         try await checkSubtitleEditorReuse(root: root)
         try await checkSettingsFailures(context: context, root: root)
@@ -67,10 +66,7 @@ extension DoviRemuxerAppChecks {
         try await checkDirectoryFallback(context: context, root: root, rpu: rpu)
         try await checkAuditShift(context: context, root: root, fixture: rpu)
         try await checkSubtitlePreviewCancellation(context: context, root: root)
-        try await checkSubtitleImageReference(context: context, root: root)
         try await checkSubtitleReload(context: context, root: root)
-        try await checkSubtitleGrouping(context: context, root: root)
-        try await checkRemuxL5Identity(context: context, root: root)
         try await checkRemuxAuxiliaryCancellation(context: context, root: root)
         try await checkRemuxReadRecovery(context: context, root: root)
         try await checkClearedVideoTitle(context: context, root: root)

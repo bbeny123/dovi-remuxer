@@ -36,7 +36,7 @@ struct RemuxRulesView: View {
         let workingDirectory = snapshot.workingDirectory
         let selected = remux.items.filter(\.selected)
         let plans = planning?.plans ?? [:]
-        let kinds = remux.workingKinds(plans)
+        let kinds = remux.workingKinds(plans, rules: currentRules)
         let selectedPlans = selected.compactMap { plans[$0.url] }
         let requests = selectedPlans.map(\.request)
         let revision = WorkingRevision(cleanup: cleanupGeneration, planning: remux.planningRevision,
@@ -107,8 +107,8 @@ struct RemuxRulesView: View {
                         }.labelsHidden().frame(width: 110)
                         Button(localized("Detect"), action: detectL5).controlSize(.regular).fixedSize()
                             .disabled(!remux.items.contains { item in
-                                item.selected && item.canDetectL5(rules: currentRules, preservingManual: true)
-                            }).help(localized("Analyse selected sources once. Constant values and JSON overrides are preserved."))
+                                item.selected && !item.customRules.contains(.l5) && item.canDetectL5(rules: currentRules)
+                            }).help(localized("Analyse selected sources that use the shared L5 rule. Sources with their own L5 setting are unchanged."))
                         detectionBadge(rules: currentRules)
                         Spacer(minLength: 0)
                     }
@@ -168,7 +168,7 @@ struct RemuxRulesView: View {
         }.frame(minHeight: 24)
     }
     @ViewBuilder private func detectionBadge(rules: BatchRules) -> some View {
-        let analysed = remux.items.filter { $0.selected && !$0.customRules.contains(.l5) && $0.effectiveRPU(rules: rules).enabled && $0.canDetectL5(rules: rules, preservingManual: true) }
+        let analysed = remux.items.filter { $0.selected && !$0.customRules.contains(.l5) && $0.canDetectL5(rules: rules) }
         if remux.useDetectedL5, !analysed.isEmpty {
             let usable = analysed.filter { $0.detectedL5Area != nil }.count
             let consistent = analysed.filter { $0.detectedL5Area != nil && $0.l5Detection?.status == .consistent }.count

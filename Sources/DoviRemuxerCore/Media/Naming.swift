@@ -3,6 +3,8 @@ import Foundation
 public struct MediaName: Sendable {
     public let title: String
     public let episode: String?
+    /// Release year removed from a film title.
+    let year: String?
     public init(_ input: URL) {
         let stem = input.deletingPathExtension().lastPathComponent
         let episodePattern = #"(?i)\bS([0-9]{1,3})E([0-9]{1,3})\b"#
@@ -12,18 +14,21 @@ public struct MediaName: Sendable {
            let range = Range(match.range, in: dotted),
            let season = Range(match.range(at: 1), in: dotted), let number = Range(match.range(at: 2), in: dotted) {
             let token = String(format: "S%02dE%02d", Int(dotted[season])!, Int(dotted[number])!)
-            episode = token
+            episode = token; year = nil
             title = Self.spaces(Self.withoutYear(String(dotted[..<range.lowerBound])) + " " + token)
         } else {
             episode = nil
             title = Self.spaces(Self.withoutYear(dotted))
+            year = title == Self.spaces(dotted) ? nil : Self.years(dotted).last.map(String.init)
         }
     }
+    private static func years(_ text: String) -> [Substring] {
+        text.split(whereSeparator: \.isWhitespace).filter { $0.wholeMatch(of: #/(?:19|20)[0-9]{2}/#) != nil }
+    }
     private static func withoutYear(_ text: String) -> String {
-        let regex = try! NSRegularExpression(pattern: #"(?:^|\s)((?:19|20)[0-9]{2})(?=\s|$)"#)
-        guard let match = regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).last,
-              let range = Range(match.range, in: text), range.lowerBound != text.startIndex else { return text }
-        return String(text[..<range.lowerBound])
+        guard let year = years(text).last else { return text }
+        let title = text[..<year.startIndex]
+        return title.allSatisfy(\.isWhitespace) ? text : String(title)
     }
     private static func spaces(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
     private static func cleaned(_ text: String) -> String {
@@ -47,13 +52,17 @@ public struct MediaName: Sendable {
     public static func derivedName(_ input: URL, suffix: String) throws -> String {
         try safeComponent(input.lastPathComponent + "." + suffix)
     }
-    public static func matchesSubtitle(_ subtitle: URL, title: String) -> Bool {
+    /// With a release year, a different year after the title means another film, such as a sequel.
+    public static func matchesSubtitle(_ subtitle: URL, title: String, year: String? = nil) -> Bool {
         func normalized(_ value: String) -> String {
             spaces(value.replacingOccurrences(of: ".", with: " ").replacingOccurrences(of: "_", with: " ")).lowercased()
         }
         let name = normalized(subtitle.deletingPathExtension().lastPathComponent)
         let base = normalized(title)
-        return subtitle.pathExtension.lowercased() == "srt" && (name == base || name.hasPrefix(base + " ") || name.hasPrefix(base + "-"))
+        guard subtitle.pathExtension.lowercased() == "srt",
+              name == base || name.hasPrefix(base + " ") || name.hasPrefix(base + "-") else { return false }
+        let years = years(String(name.dropFirst(base.count)))
+        return year.map { years.isEmpty || years.contains(Substring($0)) } ?? true
     }
 }
 
@@ -169,13 +178,13 @@ public enum Subtitles {
             includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]))
     }
     public static func discover(beside input: URL, among files: [URL]) -> [Track] {
-        let names = [input.lastPathComponent, input.deletingPathExtension().lastPathComponent, MediaName(input).title]
+        let name = MediaName(input), names = [input.lastPathComponent, input.deletingPathExtension().lastPathComponent]
         let copies = try? AppDataStorage.directory(source: input, kind: remuxCopies, recovery: true, create: false)
         var seen = Set<String>()
         return files
             .filter { file in
                 file.pathExtension.lowercased() == "srt"
-                    && names.contains { MediaName.matchesSubtitle(file, title: $0) }
+                    && (names.contains { MediaName.matchesSubtitle(file, title: $0) } || MediaName.matchesSubtitle(file, title: name.title, year: name.year))
                     && (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
             }
             .filter { file in

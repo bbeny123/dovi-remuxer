@@ -176,6 +176,13 @@ for (source, title) in [("Blade.Runner.2049.2017.2160p.mkv", "Blade Runner 2049"
 try expect(MediaName(URL(fileURLWithPath: "/Series.S01E02.2160p.mkv")).episode == "S01E02", "episode folder token")
 try expect(MediaName.matchesSubtitle(URL(fileURLWithPath: "/Example.Film.pol.srt"), title: "Example Film"), "matching subtitle")
 try expect(!MediaName.matchesSubtitle(URL(fileURLWithPath: "/ExampleXFilm.pol.srt"), title: "Example Film"), "dots are literal")
+for (subtitle, title, year, expected) in [("Avatar.The.Way.of.Water.2022.pl", "Avatar", "2009", false), ("Rocky.II.1979.en", "Rocky", "1976", false),
+                                          ("Avatar.2009.pl", "Avatar", "2009", true), ("Avatar.pl", "Avatar", "2009", true),
+                                          ("Avatar.2022.pl", "Avatar", nil, true), ("Blade.Runner.2049.2017.pl", "Blade Runner 2049", "2017", true),
+                                          ("1917.2019.pl", "1917", "2019", true), ("Film.2010.Remastered.2015.pl", "Film", "2010", true)] {
+    try expect(MediaName.matchesSubtitle(URL(fileURLWithPath: "/\(subtitle).srt"), title: title, year: year) == expected,
+               "subtitle \(subtitle) for \(title) \(year ?? "without a year")")
+}
 try expect(!MediaName.matchesSubtitle(URL(fileURLWithPath: "/Example.Film2.pol.srt"), title: "Example Film"), "title boundary")
 try expect(MediaName.matchesSubtitle(URL(fileURLWithPath: "/Film.[Cut].eng.srt"), title: "Film [Cut]"), "regex metacharacters are literal")
 for name in ["Film.pol.forced.srt", "Film-FORCED.pl.srt", "Film.FORCED.pol.srt"] {
@@ -233,6 +240,7 @@ request.tracks[0].dvProfile = 8
 var truehd = Track(source: url, index: 2, kind: .audio, codec: "truehd"); truehd.selected = true
 request.tracks.append(truehd)
 try expect(request.resolvedFormat == .mkv, "selected lossless requires MKV")
+try expect(request.warnings.contains("Lossy audio precedes lossless audio."), "lossy audio before lossless is reported")
 request.tracks[2].selected = false
 try expect(request.resolvedFormat == .mp4, "unselected lossless does not block MP4")
 var pgs = Track(source: url, index: 3, kind: .subtitles, codec: "hdmv_pgs_subtitle"); pgs.selected = true
@@ -293,7 +301,6 @@ if let path = CommandLine.arguments.dropFirst().first {
     config.tools["cm_analyze"] = "/path with spaces/cm_analyze"
     try config.save(to: file)
     let loaded = try Configuration.load(from: file)
-    try runCheckGroups(path: path, sample: sample)
     try expect(loaded.remux.audioLanguages == ["pl", "eng"] && loaded.rememberOutputDirectory && loaded.tools == config.tools, "JSON round trip")
     try expect(try JSONDecoder().decode(Configuration.self, from: Data(contentsOf: file)) == loaded,
                "Saved settings are standard JSON")
@@ -366,4 +373,5 @@ if let path = CommandLine.arguments.dropFirst().first {
     catch is CancellationError { }
     print("✓ Drop classification, shallow folder scanning, auxiliary files and cancellation passed.")
     print("✓ JSON round trip and partial config defaults passed.")
+    try runCheckGroups(path: path, sample: sample)
 }

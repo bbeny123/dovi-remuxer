@@ -27,8 +27,6 @@ enum RemuxRule: CaseIterable, Hashable {
     private let defaultRules: BatchRules
     var detectingL5: URL?
     var items: [RemuxSource] = []
-    var roots: [URL] = []
-    var discovered = Set<URL>()
     @ObservationIgnored var session: SourceSession?
     @ObservationIgnored var deferredInheritance = Set<ObjectIdentifier>()
     var format = OutputFormat.auto
@@ -116,14 +114,10 @@ enum RemuxRule: CaseIterable, Hashable {
     func remove(_ url: URL) {
         session?.remove([url])
         items.removeAll { $0.url == url }
-        roots.removeAll { $0 == url }
-        // Refresh must not silently restore a source explicitly removed from a folder.
-        excluded.insert(url)
     }
-    var excluded = Set<URL>()
     func clear() {
         planning = nil
         session?.clear(types: Batch.inputExtensions)
-        items.removeAll(); roots.removeAll(); discovered.removeAll(); excluded.removeAll()
+        items.removeAll()
     }
 }

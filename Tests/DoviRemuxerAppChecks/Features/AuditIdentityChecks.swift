@@ -61,17 +61,16 @@ extension DoviRemuxerAppChecks {
             try await waitUntil { exporting ? !export.busy : !context.busy }
             try expect(Set(context.session.inputs) == Set([a, b, c]), "Recursive discovery includes both nested sources")
 
-            context.session.recursive = false
-            if exporting { export.add([directory], context: context, searchSubfoldersIfEmpty: false) }
-            else { context.dropInputs([directory], searchSubfoldersIfEmpty: false) }
-            // Replace B after launch, before the asynchronous scan can publish its omissions.
+            if exporting { export.add([directory], context: context) }
+            else { context.dropInputs([directory]) }
+            // Replace B after launch, before the asynchronous scan can publish its results.
             context.session.remove([a, b]); context.session.add([b])
             context.synchronizeRemuxInputs(); export.synchronizeSources(context)
             let replacement = context.session.sourceInclusion(b)
             try await waitUntil { exporting ? !export.busy : !context.busy }
             let loaded = exporting ? export.items.first { $0.url == b }?.asset : context.remux.items.first { $0.url == b }?.asset
-            try expect(Set(context.session.inputs) == Set([b]) && context.session.sourceInclusion(b) === replacement && replacement.selected && loaded == nil,
-                       "A stale scan removes only its omission, never resurrects a removed source or analyzes its replacement")
+            try expect(Set(context.session.inputs) == Set([b, c]) && context.session.sourceInclusion(b) === replacement && replacement.selected && loaded == nil,
+                       "A stale scan never resurrects a removed source or analyzes its replacement")
             if exporting { export.inherit(context, deferredOnly: true) }
             else { context.inheritRemuxInputs(deferredOnly: true) }
             try await waitUntil { exporting ? !export.busy : !context.busy }

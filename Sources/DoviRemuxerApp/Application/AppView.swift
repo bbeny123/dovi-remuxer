@@ -187,7 +187,7 @@ struct AppView: View {
             navigationGroup([.comparison, .subtitles, .watcher])
             navigationSeparator.padding(.horizontal, 3)
             cleanupMenu
-            SubfoldersButton(recursive: Binding(get: { model.session.recursive }, set: { setFolderSearch($0) }))
+            SubfoldersButton(recursive: Binding(get: { model.session.recursive }, set: { model.session.recursive = $0 }))
             settingsButton
         }.padding(.trailing, 10).fixedSize()
     }
@@ -296,17 +296,6 @@ struct AppView: View {
         let failed = action.workingFiles && model.tempCleanupFailed || action.appData && model.appDataCleanupFailed
         if model.configuration.confirmCleanup || failed { cleanupNotice = results.joined(separator: "\n") }
         else { cleanupStatus = results.joined(separator: " · ").replacingOccurrences(of: "\n", with: " · ") }
-    }
-
-    private func setFolderSearch(_ recursive: Bool) {
-        model.session.recursive = recursive
-        switch section {
-        case .remux where !model.remux.roots.isEmpty:
-            model.dropInputs(model.remux.roots, searchSubfoldersIfEmpty: false)
-        case .export where !export.roots.isEmpty:
-            export.add(export.roots, context: model, searchSubfoldersIfEmpty: false)
-        default: break
-        }
     }
 
     private func navigationGroup(_ items: [AppSection]) -> some View {

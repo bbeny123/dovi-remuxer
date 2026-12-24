@@ -77,6 +77,11 @@ func checkTransportAudioRemux(_ root: URL) throws {
         var request = BatchRules(configuration: config).request(for: try Inspector(tools: tools, temp: config.tempURL).inspect(source, runner: runner), subtitles: [])
         for i in request.tracks.indices where request.tracks[i].kind == .audio { request.tracks[i].selected = fixture.audio.contains(request.tracks[i].index) }
         request.options.format = .mkv; request.options.outputDirectory = root.appendingPathComponent("transport-out")
+        if fixture.name == "LATM.ts" {
+            var automatic = request; automatic.options.format = .auto
+            automatic.tracks[0].dvProfile = 8
+            try expect(automatic.resolvedFormat == .mkv && automatic.mp4Problems == ["LATM audio"], "Auto avoids MP4 for LATM: \(automatic.mp4Problems)")
+        }
         let output = try RemuxJob(tools: tools, runner: runner).run(request).output
         let audio = try Inspector(tools: tools, temp: config.tempURL).inspect(output, runner: runner).tracks.first { $0.kind == .audio }
         try expect(audio?.codec == fixture.codec, "\(fixture.name) remuxes to MKV: \(audio?.codec ?? "no audio")")
@@ -105,14 +110,35 @@ func checkTrackDescriptions(_ root: URL) throws {
     rules.outputDirectory = root.appendingPathComponent("descriptions-out")
     for sample in [nil, 0.5] {
         rules.sampleSeconds = sample
-        let request = rules.request(for: asset, subtitles: names.map { Subtitles.track(at: root.appendingPathComponent("Commentary." + $0 + ".srt")) })
+        var request = rules.request(for: asset, subtitles: names.map { Subtitles.track(at: root.appendingPathComponent("Commentary." + $0 + ".srt")) })
         try expect(request.chosen.filter { $0.kind == .audio }.map(\.index) == [1], "Titles and flags both identify commentary audio")
+        let external = request.tracks.indices.filter { request.tracks[$0].isExternal }
+        request.tracks[external[0]].forced = true; request.tracks[external[1]].isDefault = true
         let output = try RemuxJob(tools: tools, runner: runner).run(request).output
         let json = try JSONSerialization.jsonObject(with: runner.run(ToolCommand(tools["mkvmerge"], ["-J", output.path]), job: "fixture", stage: "fixture", capture: true)) as? [String: Any]
         let subtitles = (json?["tracks"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "subtitles" }.compactMap { $0["properties"] as? [String: Any] }
         let tags = subtitles.map { $0["language_ietf"] as? String ?? "" }, sdh = subtitles.map { $0["flag_hearing_impaired"] as? Bool ?? false }
         try expect(Array(tags.prefix(3)) == ["pt-BR", "zh-Hant", "en"] && !tags[3].contains("XX"), "MKV keeps known subtitle regions and scripts: \(tags)")
         try expect(sdh == [false, false, true, false], "MKV marks SDH subtitles")
+        for (flag, index) in [("forced_track", 0), ("default_track", 1)] {
+            try expect(subtitles.map { $0[flag] as? Bool ?? false } == (0..<4).map { $0 == index }, "MKV keeps edited \(flag)")
+        }
+    }
+    // SRT carries SDH into MP4, and MP4 carries SDH and commentary flags into MKV.
+    rules.sampleSeconds = nil; rules.format = .mp4; rules.outputDirectory = root.appendingPathComponent("flags-out")
+    rules.skipCommentary.audio = false; rules.skipCommentary.subtitles = false; rules.srtAllLanguages = true
+    let sdh = root.appendingPathComponent("Commentary.en.sdh.srt")
+    var request = rules.request(for: asset, subtitles: [Subtitles.track(at: sdh)])
+    for expected in [OutputFormat.mp4, .mkv] {
+        request.options.format = expected
+        let output = try RemuxJob(tools: tools, runner: runner).run(request).output
+        let result = try Inspector(tools: tools, temp: config.tempURL).inspect(output, runner: runner)
+        let probe = try JSONSerialization.jsonObject(with: runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-show_streams", "-of", "json", output.path]),
+                                                                      job: "fixture", stage: "fixture", capture: true)) as? [String: Any]
+        let flags = (probe?["streams"] as? [[String: Any]] ?? []).map { $0["disposition"] as? [String: Int] ?? [:] }
+        try expect(flags.last?["hearing_impaired"] == 1 && flags.filter { $0["comment"] == 1 }.count == 1,
+                   "\(expected.rawValue) keeps SDH and commentary flags: \(flags)")
+        request = rules.request(for: result, subtitles: [])
     }
     print("✓ Commentary titles, subtitle regions and SDH flags reach the MKV.")
 }

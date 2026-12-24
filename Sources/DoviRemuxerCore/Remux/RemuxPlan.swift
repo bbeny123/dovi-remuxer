@@ -60,6 +60,7 @@ public struct RemuxRequest: Hashable, Sendable {
         var problems: [String] = []
         if chosen.contains(where: { $0.kind == .video && $0.dvProfile == 7 }) { problems.append(localized("Dolby Vision Profile 7")) }
         if chosen.contains(where: { $0.kind == .audio && $0.lossless }) { problems.append(localized("lossless audio")) }
+        if chosen.contains(where: { $0.codec == "aac_latm" }) { problems.append(localized("LATM audio")) }
         if chosen.contains(where: { $0.kind == .subtitles && $0.bitmap }) { problems.append(localized("bitmap subtitles")) }
         if assets.contains(where: { $0.attachments.contains(where: \.selected) }) { problems.append(localized("attachments")) }
         return problems
@@ -302,9 +303,9 @@ public struct RemuxPlan: Sendable {
                     if let language = originalLanguage ?? track.muxLanguage { args += ["--language", "\(id):\(language)"] }
                     args += ["--track-name", "\(id):\(track.title)",
                              "--default-track-flag", "\(id):\(track.isDefault ? 1 : 0)", "--forced-display-flag", "\(id):\(track.forced ? 1 : 0)"]
-                    if track.isExternal && track.hearingImpaired { args += ["--hearing-impaired-flag", "\(id):1"] }
-                    // A clipped subtitle is rebuilt from SRT, which carries no track flags.
-                    if track.kind == .subtitles, track.isExternal || request.options.sampleSeconds != nil {
+                    // mkvmerge keeps these flags only from MKV. A clipped subtitle is rebuilt from SRT, which has none.
+                    if source.pathExtension.lowercased() != "mkv" || track.kind == .subtitles && request.options.sampleSeconds != nil {
+                        if track.hearingImpaired { args += ["--hearing-impaired-flag", "\(id):1"] }
                         if track.isOriginal == true { args += ["--original-flag", "\(id):1"] }
                         if track.isCommentary == true { args += ["--commentary-flag", "\(id):1"] }
                     }
@@ -353,8 +354,11 @@ public struct RemuxPlan: Sendable {
             if let language = track.muxLanguage {
                 args += ["-metadata:s:\(i)", "language=" + language]
             }
-            // Relative changes retain commentary and accessibility flags from the input.
-            let flags = (track.isDefault ? "+default" : "-default") + (track.forced ? "+forced" : "-forced")
+            // Relative changes retain commentary and accessibility flags from the input. External SRT has none.
+            var flags = (track.isDefault ? "+default" : "-default") + (track.forced ? "+forced" : "-forced")
+            if track.isExternal {
+                flags += (track.hearingImpaired ? "+hearing_impaired" : "") + (track.isCommentary == true ? "+comment" : "")
+            }
             args += ["-metadata:s:\(i)", "handler_name=" + track.title, "-metadata:s:\(i)", "title=" + track.title,
                      "-disposition:\(i)", flags]
         }

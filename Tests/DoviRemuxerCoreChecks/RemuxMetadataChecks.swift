@@ -284,6 +284,35 @@ func checkRemuxDVCompatibility(_ root: URL, request original: RemuxRequest, tool
     }
 }
 
+/// ffprobe rounds this start time up, past the first frame.
+func checkRemuxFractionalStart(_ root: URL, request original: RemuxRequest, tools: Tools, job: RemuxJob) throws {
+    let runner = ToolRunner(), exact = root.appendingPathComponent("Exact start.mp4"), source = root.appendingPathComponent("Fractional start.mp4")
+    // The shift needs a second pass, because MKV timestamps are in milliseconds.
+    for (input, output, shift) in [(original.asset.url, exact, []), (exact, source, ["-bsf:v", "setts=pts=PTS+1:dts=DTS"])] {
+        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", input.path, "-map", "0:v:0", "-c", "copy", "-strict", "-2",
+            "-tag:v", "hvc1", "-use_editlist", "0", "-video_track_timescale", "24000"] + shift + [output.path]), job: "Fractional start", stage: "Fixture")
+    }
+    let probe = try JSONSerialization.jsonObject(with: runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-show_streams", "-of", "json", source.path]),
+                                                                  job: "Fractional start", stage: "Fixture", capture: true)) as? [String: Any]
+    let stream = (probe?["streams"] as? [[String: Any]])?.first
+    let rounded = (stream?["start_time"] as? String).flatMap(Double.init) ?? 0, start = Double(stream?["start_pts"] as? Int ?? 0) / 24_000
+    try expect(rounded > start, "The fixture's reported start is after its first frame: \(rounded) vs \(start)")
+    func firstTime(_ url: URL) throws -> Double? {
+        let data = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-select_streams", "v:0", "-show_packets",
+            "-show_entries", "packet=pts_time", "-of", "csv=p=0", url.path]), job: "Fractional start", stage: "Fixture", capture: true)
+        return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isWhitespace).compactMap { Double($0) }.min()
+    }
+    var request = original
+    request.asset = try Inspector(tools: tools, temp: root).inspect(source, runner: runner)
+    request.tracks = TrackSelection.apply(to: request.asset.tracks, audioLanguages: [], srtLanguages: [])
+    for format in [OutputFormat.mkv, .mp4] {
+        request.options.format = format
+        request.options.outputDirectory = root.appendingPathComponent("Fractional start \(format.rawValue)")
+        let start = try firstTime(job.run(request).output)
+        try expect(start.map { abs($0) < 0.05 } == true, "Fix RPU accepts a fractional \(format.rawValue) start: \(String(describing: start))")
+    }
+}
+
 func checkRemuxNegativeTimestamps(_ root: URL, request original: RemuxRequest, tools: Tools, job: RemuxJob) throws {
     let runner = ToolRunner(), inspector = Inspector(tools: tools, temp: root)
     let full = root.appendingPathComponent("Before preroll trim.mp4"), trimmed = root.appendingPathComponent("After preroll trim.mp4")

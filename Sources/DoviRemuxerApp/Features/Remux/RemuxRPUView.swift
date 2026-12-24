@@ -88,7 +88,7 @@ struct RemuxSourceRPUView: View {
                                 Text(localized("Detect"))
                             }.frame(maxWidth: .infinity)
                         }.frame(width: 110)
-                            .disabled(detectingL5 != nil || !source.canDetectL5(rules: rules, preservingManual: false))
+                            .disabled(detectingL5 != nil || !source.canDetectL5(rules: rules))
                         detectionStatus
                     }
                     Button(localized("Inspect L5"), action: inspect).fixedSize()
@@ -106,7 +106,7 @@ struct RemuxSourceRPUView: View {
 
                             Spacer(minLength: 0)
                         }
-                    } else if !source.hasL5DetectionAttempt {
+                    } else if !source.hasL5DetectionAttempt, !source.selectsRawHEVC {
                         HStack(spacing: 6) {
                             Image(systemName: "exclamationmark.triangle.fill")
                             Text(localized("L5 will be detected at Run. You can also use Detect.")).inlineFont(.caption1)

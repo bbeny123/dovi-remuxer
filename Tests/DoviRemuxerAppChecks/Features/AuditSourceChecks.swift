@@ -85,28 +85,7 @@ extension DoviRemuxerAppChecks {
         try await checkAuditAuxiliary(context: configured, root: root, fixture: fixture)
         try await checkAuditRPUAvailability(context: configured, root: root)
         try checkAuditHEVCLayerReservations(context: configured, root: root)
-        for exporting in [false, true] {
-            let context = auditContext(configured), exports = ExportModel(configuration: context.configuration)
-            let folder = root.appendingPathComponent(exporting ? "export-exclusions" : "remux-exclusions")
-            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-            let a = folder.appendingPathComponent("A.mkv"), b = folder.appendingPathComponent("B.mkv")
-            for source in [a,b] { try fm.copyItem(at: fixture, to: source) }
-            func refresh() async throws {
-                let accepted = exporting ? exports.add([folder], context: context) : context.dropInputs([folder])
-                try expect(accepted, "Folder refresh is accepted")
-                try await waitUntil { !context.busy && !exports.busy }
-            }
-            try await refresh()
-            if exporting { exports.remove(a) } else { context.remux.remove(a) }
-            try await refresh()
-            try expect(!context.session.inputs.contains(a), "Folder refresh preserves explicit exclusions")
-            context.session.add([a])
-            context.synchronizeRemuxInputs(); exports.synchronizeSources(context)
-            try await refresh()
-            try expect(context.session.inputs.contains(a) && context.session.inputs.contains(b),
-                       "Explicit re-addition in another workspace clears an old folder exclusion")
-        }
-        print("✓ Shared-source refresh, late metadata/additions and folder exclusions passed.")
+        print("✓ Shared-source refresh and late metadata/additions passed.")
     }
     @MainActor private static func checkAuditRPUAvailability(context configured: RemuxModel, root: URL) async throws {
         let context = auditContext(configured), queue = JobQueue(), manager = FileManager.default

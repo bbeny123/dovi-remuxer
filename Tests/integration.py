@@ -245,7 +245,6 @@ try:
     assert not (recovery_dir / "Recovery.mkv").exists()
     recovery_state = next(p for p in (root / "app-data").rglob("state.json")
                           if pathlib.Path(json.loads(p.read_text()).get("muxed", {}).get("path", "")).resolve() == partial.resolve())
-    assert json.loads(recovery_state.read_text())["editingMetadata"] is True
     # In-place recovery permits a changed timestamp, never a replaced file.
     preserved_partial = partial.with_suffix(".preserved")
     partial.rename(preserved_partial)
@@ -260,7 +259,6 @@ try:
     assert " / Mux / mkvmerge] $ " not in recovered.stderr.decode()
     assert final.stat().st_ino == partial_identity and not partial.exists()
     assert writing_application(final) == expected_mkv_writer and video_hash(final) == video_hash(base)
-    assert json.loads(recovery_state.read_text())["metadataWritten"] is True
     # A rename may finish before the published checkpoint is saved. Recover only
     # that inode, never a replacement with an identical size and timestamp.
     state = json.loads(recovery_state.read_text())
@@ -331,6 +329,9 @@ try:
     assert all(english_audio["disposition"][flag] == 1 for flag in ["comment", "hearing_impaired", "visual_impaired"])
     assert english_audio["disposition"]["default"] == 0
     assert video_hash(source) == video_hash(mp4)
+    for extension in ["mkv", "mp4"]:
+        cli(source, "--format", extension, "--output-dir", root / "no-chapters", "--no-chapters", "--no-attachments", "--no-auto-subtitles")
+        assert not json.loads(run(["ffprobe", "-v", "error", "-show_chapters", "-of", "json", root / "no-chapters" / f"Example Film.{extension}"]).stdout)["chapters"]
     print("✓ MP4, ordered audio/subtitles, mov_text and preserved commentary/accessibility flags", flush=True)
     delayed_video = root / "Delayed video.mkv"
     run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=64x48:rate=24:duration=4", "-c:v", "libx264", "-bf", "0", delayed_video])

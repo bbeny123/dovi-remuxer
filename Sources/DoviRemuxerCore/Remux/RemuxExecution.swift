@@ -7,7 +7,7 @@ public struct RemuxExecution: Sendable {
     public let folder: URL
     public let partial: URL
     public struct Preparation: Sendable {
-        let tracks: [Track]
+        let video: Track
         public let output: URL
         public let staging: URL
         let command: ToolCommand
@@ -68,7 +68,7 @@ public struct RemuxExecution: Sendable {
             var args = ["-o", staging.path, "--default-duration", "0:\(rate)fps"]
             if let seconds = plan.request.options.sampleSeconds { args += ["--split", "parts:00:00:00-" + (try MediaTime.timestamp(seconds))] }
             args.append("=" + video.source.path)
-            preparation = Preparation(tracks: [video], output: output, staging: staging, command: RemuxMux.matroska(tools, args))
+            preparation = Preparation(video: video, output: output, staging: staging, command: RemuxMux.matroska(tools, args))
         } else { preparation = nil }
         mux = try plan.command(to: partial, tools: tools, preparedMKV: preparation?.output, writingApplication: label,
                                writeColorRecord: writeColorRecord, mkvTimestampScale: mkvTimestampScale?.value)

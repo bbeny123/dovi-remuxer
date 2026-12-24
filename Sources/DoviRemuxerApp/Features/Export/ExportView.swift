@@ -50,7 +50,7 @@ struct ExportView: View {
         VStack(alignment: .leading, spacing: 12) {
             SourceListHeader(selected: export.items.count(where: \.selected), count: export.items.count,
                 selectAll: { value in for i in export.items.indices { export.items[i].selected = value } },
-                clearDisabled: export.items.isEmpty && export.roots.isEmpty,
+                clearDisabled: export.items.isEmpty,
                 history: context.session.availableHistory(excluding: export.items.map(\.url), types: ExportPlan.inputExtensions),
                 clear: { export.clear() }, add: { export.choose(context) },
                 useHistory: { export.add([$0], context: context) })

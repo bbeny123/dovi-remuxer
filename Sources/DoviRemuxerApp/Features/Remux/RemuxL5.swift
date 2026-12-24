@@ -20,8 +20,7 @@ extension RemuxModel {
         guard !busy, tools != nil else { return }
         let rules = remux.rules
         let inputs = remux.items.filter {
-            (source == $0.url || source == nil && $0.selected)
-                && $0.canDetectL5(rules: rules, preservingManual: source == nil)
+            (source == $0.url || source == nil && $0.selected && !$0.customRules.contains(.l5)) && $0.canDetectL5(rules: rules)
         }.compactMap { item in
             item.tracks.first(where: { $0.kind == .video && $0.selected }).map { (source: item.url, track: $0) }
         }
@@ -46,8 +45,8 @@ extension RemuxModel {
         }
     }
 
-    /// nil preserves the selected rule during Run; explicit Detect actions choose their scope.
-    func analyseRemuxL5(_ inputs: [(source: URL, track: Track)], individual: Bool? = nil, runner: ToolRunner) async throws -> Bool {
+    /// Only the card's own Detect gives that source a separate rule.
+    func analyseRemuxL5(_ inputs: [(source: URL, track: Track)], individual: Bool = false, runner: ToolRunner) async throws -> Bool {
         guard let tools else { throw DoviRemuxerError(localized("Check the tool paths in Settings → Tools.")) }
         let settings = configuration.l5Settings
         let temp = try remux.directories.workingDirectory
@@ -75,15 +74,10 @@ extension RemuxModel {
                   let v = remux.items[i].tracks.firstIndex(where: { $0.kind == .video && $0.selected }),
                   remux.items[i].tracks[v].id == track.id else { continue }
             if case .failure(let failure) = result, failure is CancellationError { throw CancellationError() }
-            if let individual {
-                if individual {
-                    remux.items[i].rpu.l5 = .keep
-                    remux.items[i].customRules.insert(.l5)
-                    remux.items[i].l5DetectionActive = true
-                } else {
-                    remux.items[i].customRules.remove(.l5)
-                    remux.items[i].l5DetectionActive = false
-                }
+            if individual {
+                remux.items[i].rpu.l5 = .keep
+                remux.items[i].customRules.insert(.l5)
+                remux.items[i].l5DetectionActive = true
             }
             remux.items[i].l5SampleCount = settings.samples
             remux.items[i].l5DetectionStamp = before

@@ -19,7 +19,7 @@ extension DoviRemuxerAppChecks {
         source.tracks.append(video)
         workspace.items = [source]; workspace.rpu.enabled = false; workspace.format = .auto; workspace.keepAttachments = false
         await workspace.refreshPreviews()
-        try expect(workspace.workingKinds(plans) == [.muxMKV], "Auto MP4 with added raw video exposes the large Mux MKV destination")
+        try expect(workspace.workingKinds(plans, rules: workspace.rules) == [.muxMKV], "Auto MP4 with added raw video exposes the large Mux MKV destination")
         workspace.outputPath = root.appendingPathComponent("Working outputs").path
         workspace.createSubfolder = true
         workspace.items[0].title = "Selected title"
@@ -33,26 +33,26 @@ extension DoviRemuxerAppChecks {
         workspace.items.removeFirst()
         workspace.format = .mkv
         await workspace.refreshPreviews()
-        try expect(workspace.workingKinds(plans).isEmpty, "MKV with unchanged raw video needs no Mux MKV destination")
+        try expect(workspace.workingKinds(plans, rules: workspace.rules).isEmpty, "MKV with unchanged raw video needs no Mux MKV destination")
         workspace.items[0].customRules.insert(.container); workspace.items[0].format = .mp4
         await workspace.refreshPreviews()
-        try expect(workspace.workingKinds(plans) == [.muxMKV], "A source MP4 override exposes Mux MKV despite shared MKV")
+        try expect(workspace.workingKinds(plans, rules: workspace.rules) == [.muxMKV], "A source MP4 override exposes Mux MKV despite shared MKV")
         workspace.items[0].asset = nil
-        try expect(workspace.workingKinds(plans) == [.muxMKV], "Explicit source MP4 keeps its destination before metadata is ready")
+        try expect(workspace.workingKinds(plans, rules: workspace.rules) == [.muxMKV], "Explicit source MP4 keeps its destination before metadata is ready")
         workspace.items[0].customRules.insert(.rpu); workspace.items[0].rpu.enabled = true
         await workspace.refreshPreviews()
-        try expect(workspace.workingKinds(plans) == [.baseHEVC, .hybridHEVC, .muxMKV] && workspace.diskAllocations.count == 4,
+        try expect(workspace.workingKinds(plans, rules: workspace.rules) == [.baseHEVC, .hybridHEVC, .muxMKV] && workspace.diskAllocations.count == 4,
                    "A source Fix RPU override exposes and budgets all video intermediates before analysis")
         workspace.items[0].customRules.remove(.rpu)
         await workspace.refreshPreviews()
-        try expect(workspace.workingKinds(plans) == [.muxMKV] && workspace.diskAllocations.count == 1,
+        try expect(workspace.workingKinds(plans, rules: workspace.rules) == [.muxMKV] && workspace.diskAllocations.count == 1,
                    "Resetting to disabled shared Fix RPU ignores the retained inactive source value")
         workspace.rpu.enabled = true; workspace.items[0].rpu.enabled = false; workspace.items[0].customRules.insert(.rpu)
         await workspace.refreshPreviews()
-        try expect(workspace.workingKinds(plans) == [.muxMKV] && workspace.diskAllocations.count == 1,
+        try expect(workspace.workingKinds(plans, rules: workspace.rules) == [.muxMKV] && workspace.diskAllocations.count == 1,
                    "Sources overriding shared Fix RPU off do not expose or budget its intermediates")
         workspace.items[0].selected = false
-        try expect(workspace.workingKinds(plans).isEmpty && workspace.diskAllocations.isEmpty, "Unselected sources have no working destinations or disk estimates")
+        try expect(workspace.workingKinds(plans, rules: workspace.rules).isEmpty && workspace.diskAllocations.isEmpty, "Unselected sources have no working destinations or disk estimates")
 
         workspace.items[0].selected = true; workspace.items[0].asset = asset
         workspace.items[0].customRules.remove(.rpu); workspace.rpu.enabled = false

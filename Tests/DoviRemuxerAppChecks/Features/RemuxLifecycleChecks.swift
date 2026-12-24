@@ -64,10 +64,19 @@ extension DoviRemuxerAppChecks {
         let (timeoutContext, timeoutGate) = try gatedAuditContext(configured, tool: "mkvmerge", root: directory.appendingPathComponent("timeout"))
         defer { timeoutGate.release() }
         results = [:]
-        try await timeoutContext.readRemuxCommands([request, secondRequest], tools: timeoutContext.tools, log: { _ in }) { url, result in
-            results[url] = result
-            if url == video { timeoutGate.release() }
+        let timedCommands = Task {
+            try await timeoutContext.readRemuxCommands([request, secondRequest], tools: timeoutContext.tools, log: { _ in }) { url, result in
+                results[url] = result
+                if url == video { timeoutGate.release() }
+            }
         }
+        try await waitUntil { fm.fileExists(atPath: timeoutGate.entered.path) }
+        // The batch registers its inputs. Each source has a separate runner with its own time limit.
+        guard let runner = timeoutContext.lightRunners.first(where: { timeoutContext.lightInputs[$0.key] == nil })?.value else {
+            throw DoviRemuxerError("Missing the active source's runner")
+        }
+        try runner.renewTimeout(0.5)
+        try await timedCommands.value
         guard case .failure(let timeout) = results[video], case .success(let values) = results[second] else {
             throw DoviRemuxerError("A source timeout prevented later command metadata")
         }
@@ -75,6 +84,22 @@ extension DoviRemuxerAppChecks {
                    "A source timeout preserves later successful commands without cancelling the batch")
         try expect(timeoutContext.lightRunners.isEmpty && timeoutContext.lightInputs.isEmpty,
                    "A batch with a source timeout releases all operation registrations")
+        let (addContext, addGate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory.appendingPathComponent("add"))
+        defer { addGate.release() }
+        let raw = directory.appendingPathComponent("Added.hevc")
+        try fm.copyItem(at: root.appendingPathComponent("replacement2.hevc"), to: raw)
+        addContext.session.add([video]); addContext.synchronizeRemuxInputs()
+        addContext.remux.items[0].asset = asset; addContext.remux.items[0].tracks = asset.tracks; addContext.remux.items[0].status = .ready
+        try expect(addContext.dropInputs([raw], onto: video), "A ready source accepts an added video")
+        try await waitUntil { fm.fileExists(atPath: addGate.entered.path) }
+        addContext.remux.items[0].title = "Edited while reading"
+        addContext.remux.items[0].keepChapters = false
+        addGate.release()
+        try await waitUntil { !addContext.busy }
+        let edited = addContext.remux.items[0]
+        try expect(addContext.error == nil && edited.title == "Edited while reading" && !edited.keepChapters
+                   && edited.tracks.filter { $0.kind == .video && $0.selected }.map(\.source.lastPathComponent) == [raw.lastPathComponent],
+                   "Reading an added video keeps edits made meanwhile: \(addContext.error ?? "")")
         print("✓ Auxiliary Remux capture and command metadata cancel without leaving registered work.")
     }
 }

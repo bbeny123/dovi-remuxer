@@ -46,6 +46,7 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
     } catch is RemuxConflict {}
     try expect(logs.withLock { $0.isEmpty }, "An existing sidecar conflict stops Fix RPU before any media tool runs")
     let normal = try job.run(request, log: log)
+    try expect(logs.withLock { !$0.contains { $0.tool == "dovi_tool" } } && normal.rpuOutput == nil, "Disabled fixes never read RPU")
     try request.plan().checkExistingOutput()
     var reconstructed = request
     reconstructed.options.outputDirectory = URL(fileURLWithPath: request.options.outputDirectory.path, isDirectory: false)
@@ -63,7 +64,6 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
     var changedSettings = request; changedSettings.options.title = "A different title"
     do { try changedSettings.plan().checkExistingOutput(); throw NSError(domain: "Mismatched output settings accepted", code: 1) }
     catch is RemuxConflict { }
-    try expect(logs.withLock { !$0.contains { $0.tool == "dovi_tool" } } && normal.rpuOutput == nil, "Disabled fixes never read RPU")
     request.options.rpu.enabled = true; request.options.rpu.fixL6 = false
     request.options.rpu.firstCut = false; request.options.rpu.edgeCuts = false
     request.options.rpu.lastCut = false
@@ -102,6 +102,7 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
     let fixed = try job.run(request, log: log)
     try checkRemuxVideoProperties(root, request: request, tools: tools, job: job)
     try checkRemuxDVCompatibility(root, request: request, tools: tools, job: job)
+    try checkRemuxFractionalStart(root, request: request, tools: tools, job: job)
     try checkRemuxNegativeTimestamps(root, request: request, tools: tools, job: job)
     try checkSharedRemuxHEVC(root, request: request, tools: tools)
     try checkDeletedFixedRemux(root, request: request, tools: tools)

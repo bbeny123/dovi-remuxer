@@ -22,21 +22,25 @@ extension DoviRemuxerAppChecks {
         try expect(context.error == nil && context.session.recursive && context.remux.items.map(\.url) == [video] && context.remux.items[0].expanded,
                    "An empty Remux list finds the nested video and enables shared Subfolders")
         if interactive { try await pressControl("Subfolders", in: window) }
-        else { context.session.recursive = false; context.dropInputs(context.remux.roots, searchSubfoldersIfEmpty: false) }
-        try await waitUntil { !context.busy && context.remux.items.isEmpty }
-        try expect(!context.session.recursive, "A manual uncheck disables recursion instead of triggering automatic fallback")
-        try expect(context.dropInputs(context.remux.roots, searchSubfoldersIfEmpty: false), "Manual Remux refresh accepted")
-        try await waitUntil { !context.busy }
-        try expect(!context.session.recursive && context.remux.items.isEmpty, "Refreshing the shallow list does not re-enable Subfolders")
-        context.session.add([a])
+        else { context.session.recursive = false }
+        try await waitUntil { !context.session.recursive }
+        try expect(!context.busy && context.remux.items.map(\.url) == [video], "Turning off Subfolders starts no scan and keeps the nested source")
+        context.remux.items[0].title = "Manual title"; context.remux.items[0].selected = false
+        try await drop(context, [nested])
+        try expect(!context.session.recursive && context.remux.items.map(\.url) == [video], "Dropping the folder again without Subfolders removes nothing")
         context.session.recursive = true
-        try expect(context.dropInputs(context.remux.roots, searchSubfoldersIfEmpty: false), "Recursive rescan accepted")
-        try await waitUntil { !context.busy }
-        try expect(context.remux.items.map(\.url) == [a, video], "Re-enabling Subfolders restores discovered inputs and retains unrelated shared sources")
+        try expect(!context.busy, "Turning on Subfolders waits for the next drop")
+        try await drop(context, [nested])
+        try expect(context.remux.items.map(\.url) == [video] && context.remux.items[0].title == "Manual title" && !context.remux.items[0].selected,
+                   "Dropping a known folder keeps its cards, edits and inclusion without duplicates")
+        let added = nested.appendingPathComponent("child/Later.mkv")
+        try FileManager.default.copyItem(at: video, to: added)
+        try await drop(context, [a])
+        try expect(context.remux.items.map(\.url) == [video, a], "A later drop does not scan earlier folders again")
+        try await drop(context, [nested])
+        try expect(context.remux.items.map(\.url) == [video, a, added], "Dropping the folder again adds only its new file")
+        try FileManager.default.removeItem(at: added)
         context.session.recursive = false
-        try expect(context.dropInputs(context.remux.roots, searchSubfoldersIfEmpty: false), "Shallow rescan accepted")
-        try await waitUntil { !context.busy }
-        try expect(context.remux.items.map(\.url) == [a], "Disabling Subfolders removes only that scan's omitted source")
         context.remux.clear()
         try expect(context.dropInputs([a]), "Initial Remux file accepted")
         try await waitUntil { !context.busy }
@@ -56,9 +60,9 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !export.busy }
         try expect(export.error == nil && context.session.recursive && export.items.map(\.url) == [video], "Empty Export automatically searches subfolders")
         if interactive { try await pressControl("Subfolders", in: window) }
-        else { context.session.recursive = false; export.add(export.roots, context: context, searchSubfoldersIfEmpty: false) }
-        try await waitUntil { !export.busy && export.items.isEmpty }
-        try expect(!context.session.recursive, "Export also respects manually disabling Subfolders")
+        else { context.session.recursive = false }
+        try await waitUntil { !context.session.recursive }
+        try expect(!export.busy && export.items.map(\.url) == [video], "Export keeps its sources when Subfolders is turned off")
         export.clear()
         try expect(export.add([a], context: context), "Initial Export file accepted")
         try await waitUntil { !export.busy }

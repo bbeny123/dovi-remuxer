@@ -48,9 +48,8 @@ extension RemuxWorkspace {
             return (video.source, plan.output.deletingLastPathComponent())
         }
     }
-    func workingKinds(_ plans: [URL: RemuxPlan]) -> [WorkingFileKind] {
+    func workingKinds(_ plans: [URL: RemuxPlan], rules: BatchRules) -> [WorkingFileKind] {
         guard items.contains(where: \.selected) else { return [] }
-        let rules = rules
         if items.contains(where: { $0.selected && $0.effectiveRPU(rules: rules).enabled }) { return [.baseHEVC, .hybridHEVC, .muxMKV] }
         var kinds: Set<WorkingFileKind> = []
         for source in items where source.selected {

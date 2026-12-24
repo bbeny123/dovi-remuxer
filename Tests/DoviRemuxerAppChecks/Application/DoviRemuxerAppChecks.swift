@@ -209,7 +209,7 @@ import DoviRemuxerCore
 
         try await checkSourceHistory(context: model, sources: [a, b, c], extra: only)
         try await checkUnifiedRemux(model: model, queue: queue, root: root, a: a, b: b, c: c, srt: srt, hevc: hevc, hevc2: hevc2,
-                                    one: one, nested: nested, many: many, only: only, window: window, navigation: navigation, interactive: true)
+                                    one: one, nested: nested, many: many, only: only, window: window, navigation: navigation)
         if remuxOnly { window.close(); return }
         try await checkQueue(model: model, queue: queue, root: root, a: a, window: window) { navigation.section = $0 }
         try await checkInfo(info, context: model, queue: queue, root: root, a: a, b: b, window: window, navigation: navigation)

@@ -99,7 +99,7 @@ def stop(signum, frame):
     event("exit")
     sys.exit(130)
 if "-J" in args and (root / "identify.delay").exists():
-    time.sleep(2 if args[-1].endswith("C.2022.ts") else 0.1)
+    time.sleep(1 if args[-1].endswith("C.2022.ts") else 0.1)
 if "-o" in args and (root / "gate.fail-once").exists():
     (root / "gate.fail-once").unlink()
     print("controlled mux failure", file=sys.stderr, flush=True)

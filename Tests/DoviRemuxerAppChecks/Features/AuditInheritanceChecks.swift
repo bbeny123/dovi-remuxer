@@ -64,6 +64,7 @@ extension DoviRemuxerAppChecks {
         let missing = exporting ? export.items.first { $0.url == b }?.status : context.remux.items.first { $0.url == b }?.status
         let cached = exporting ? export.items.first { $0.url == c }?.asset : context.remux.items.first { $0.url == c }?.asset
         try expect(missing == .ready && cached?.url == c, "Inheritance reads missing metadata while reusing cached sources")
+        try expect(!context.logs.contains { $0.level == .command && $0.tool == "ffprobe" && $0.source == c }, "Cached metadata starts no ffprobe")
         if exporting { export.inherit(context, deferredOnly: true) } else { context.inheritRemuxInputs(deferredOnly: true) }
         try expect(exporting ? !export.busy : !context.busy, "An idle callback does not repeat completed metadata")
     }
