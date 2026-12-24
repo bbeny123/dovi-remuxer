@@ -12,16 +12,16 @@ extension GenerateJob {
         return try store.path(.prores, recipe: FileStamp.hash(signature))
     }
 
-    private func baseCopyForProRes(_ prepared: GeneratePrepared, recipe: String) throws
-        -> (store: WorkingFileStore, output: URL, filter: String?, metadata: WorkingFileMetadata)? {
+    private func baseCopyForProRes(_ prepared: GeneratePrepared) throws
+        -> (store: WorkingFileStore, recipe: String, output: URL, filter: String?, metadata: WorkingFileMetadata)? {
         guard plan.resolvedOutput != .rpu, plan.options.fix.editorFile == nil,
               prepared.video.dvProfile != 7 || prepared.summary?.profile == 7 else { return nil }
         let losesEL = prepared.summary?.profile == 7 && keepsBL
         let hybrid = try plan.hybridPlan(generatedRPU: nil, fix: plan.options.fix)
-        let store = try plan.workingStore()
+        let store = try plan.workingStore(), recipe = try plan.baseHEVCRecipe(losesEL: losesEL)
         let existing = try losesEL
-            ? reusableBaseLayer(store: store, recipe: recipe)
-            : store.candidates(.baseHEVC, recipe: recipe).first(where: { try service.reusableWorkingFile($0, runner: runner, log: log) })?.files.first
+            ? reusableBaseLayer(store: store)
+            : service.reusableWorkingFile(.baseHEVC, recipe: recipe, in: store, runner: runner, log: log)?.files.first
         guard existing == nil, hybrid.exportedBaseHEVC(losesEL: losesEL) == nil else { return nil }
         let profile = plan.options.transferLevels ? prepared.summary?.profile : 8
         let (hdrFilter, hdr) = try hybrid.baseHEVCFilter(profile: profile, tools: tools, runner: runner, log: log)
@@ -29,19 +29,17 @@ extension GenerateJob {
         var metadata = WorkingFileMetadata()
         metadata.bitstreamHDR = hdr
         metadata.appliedHEVCColorFilter = hybrid.outputHEVCColorFilter
-        return (store, try store.path(.baseHEVC, recipe: recipe), filter, metadata)
+        return (store, recipe, try store.path(.baseHEVC, recipe: recipe), filter, metadata)
     }
 
-    func prores(_ prepared: GeneratePrepared, rate: String, workspace: TaskWorkspace, recipe: String) throws -> (url: URL, frames: Int, stamp: FileStamp, baseHEVC: FileStamp?) {
+    func prores(_ prepared: GeneratePrepared, rate: String, workspace: TaskWorkspace) throws -> (url: URL, frames: Int, stamp: FileStamp, baseHEVC: FileStamp?) {
         func removeLayers(_ expected: [FileStamp] = []) throws -> FileStamp? {
             let layers = try expected.isEmpty ? layerFiles() : expected.map { URL(fileURLWithPath: $0.path) }
             let retained = try workspace.withInputs(keepsBL ? Array(expected.prefix(1)) : []) { () -> FileStamp? in
                 guard keepsBL, let bl = layers.first, FileManager.default.fileExists(atPath: bl.path) else { return nil }
                 let stamp = try expected.first ?? FileStamp(bl)
                 let store = try plan.workingStore()
-                try store.remember(.baseHEVC, recipe: recipe, files: [stamp], owned: workspace.owns(bl))
-                // The surviving BL also stays reusable after analysis settings or its destination change.
-                try store.remember(.baseHEVC, recipe: plan.felLayerRecipe(), files: [stamp], owned: workspace.owns(bl))
+                try store.remember(.baseHEVC, recipe: plan.baseHEVCRecipe(losesEL: true), files: [stamp], owned: workspace.owns(bl))
                 return stamp
             }
             try removeIndexes(for: layers, workspace: workspace, expected: expected)
@@ -92,7 +90,7 @@ extension GenerateJob {
         let sourceExtension = plan.source.pathExtension.lowercased()
         let isTransport = ["ts", "m2ts"].contains(sourceExtension)
         let sharesBaseRead = !provenance.fel && (isTransport || ["mkv", "mp4"].contains(sourceExtension))
-        let base = try sharesBaseRead ? baseCopyForProRes(prepared, recipe: recipe) : nil
+        let base = try sharesBaseRead ? baseCopyForProRes(prepared) : nil
         func render(_ movie: URL, raw: URL? = nil, timing: URL? = nil) throws {
             if provenance.fel {
                 renderedLayers = try renderFEL(prepared, rate: rate, encoding: encoding, output: movie, workspace: workspace)
@@ -126,7 +124,7 @@ extension GenerateJob {
             ? [workspace.artifact(Self.proresTimingSettings, extension: "txt")] : []
         if base != nil || !timing.isEmpty {
             let outputs = timing + [base?.output, output].compactMap { $0 }
-            let rawSettings = base.map { copy in copy.filter.map { recipe + "|" + $0 } ?? recipe }
+            let rawSettings = base.map { copy in copy.filter.map { copy.recipe + "|" + $0 } ?? copy.recipe }
             // Publish ProRes last so a completed render can resume with both side outputs available.
             let stamps = try workspace.stageFiles("ProRes", inputs: [plan.source],
                 settings: timing.map { _ in Self.proresTimingSettings } + [rawSettings, signature].compactMap { $0 }, outputs: outputs) { indices, staging in
@@ -135,7 +133,7 @@ extension GenerateJob {
                 try render(movie, raw: base == nil ? nil : pending[timing.count], timing: timing.isEmpty ? nil : pending[0])
             }
             if let base {
-                try base.store.remember(.baseHEVC, recipe: recipe, files: [stamps[timing.count]], owned: true, metadata: base.metadata)
+                try base.store.remember(.baseHEVC, recipe: base.recipe, files: [stamps[timing.count]], owned: true, metadata: base.metadata)
             }
             stamp = stamps[outputs.count - 1]
         } else {
@@ -169,7 +167,7 @@ extension GenerateJob {
     }
     func layerFiles() throws -> [URL] {
         let store = try plan.workingStore()
-        if let pair = try store.candidates(.felLayers, recipe: plan.felLayerRecipe()).first(where: { try service.reusableWorkingFile($0, runner: runner, log: log) }) {
+        if let pair = try service.reusableWorkingFile(.felLayers, recipe: plan.felLayerRecipe(), in: store, runner: runner, log: log) {
             return pair.files.map { URL(fileURLWithPath: $0.path) }
         }
         return try ["BL", "EL"].map { try store.path(.felLayers, recipe: plan.felLayerRecipe(), component: $0) }
@@ -177,7 +175,7 @@ extension GenerateJob {
     private func prepareFELLayers(_ video: VideoDetails, workspace: TaskWorkspace) throws -> [FileStamp] {
         let store = try plan.workingStore()
         let recipe = try plan.felLayerRecipe()
-        if let candidate = try store.candidates(.felLayers, recipe: recipe).first(where: { try service.reusableWorkingFile($0, runner: runner, log: log) }) {
+        if let candidate = try service.reusableWorkingFile(.felLayers, recipe: recipe, in: store, runner: runner, log: log) {
             // Matching files remain borrowed when their provenance is recorded.
             if !candidate.verified {
                 workspace.emit(localized("BL + EL"), .warning, localized("Run accepted matching BL/EL files without provenance."))

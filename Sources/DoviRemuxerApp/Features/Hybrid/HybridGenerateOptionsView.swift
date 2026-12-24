@@ -54,7 +54,7 @@ struct HybridGenerateOptionsView: View {
                                     }, values: movie == nil ? [nil] + ProResEncoder.profiles.indices.map(Optional.some) : [hybrid.generationOptions.profile])
                     }
                 }.disabled(hybrid.selectedProRes != nil)
-                if hybrid.generationPrepared?.fel ?? (hybrid.asset?.tracks.first(where: { $0.kind == .video })?.dvProfile == 7) {
+                if hybrid.generationPrepared?.fel ?? (hybrid.asset?.tracks.video?.dvProfile == 7) {
                     setting(localized("FEL input")) {
                         HStack(spacing: 4) {
                             PopUpPicker(title: localized("FEL input"), selection: $hybrid.generationOptions.reconstructFEL,
@@ -148,7 +148,7 @@ struct HybridGenerateOptionsView: View {
         return false
     }
     private var cutsFPS: String {
-        hybrid.generationOptions.fps.isEmpty ? hybrid.asset?.tracks.first(where: { $0.kind == .video })?.frameRate ?? "" : hybrid.generationOptions.fps
+        hybrid.generationOptions.fps.isEmpty ? hybrid.asset?.tracks.video?.frameRate ?? "" : hybrid.generationOptions.fps
     }
     private var cutsIdentity: String {
         guard let file = hybrid.generationOptions.cuts.url else { return "" }

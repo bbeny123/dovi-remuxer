@@ -13,7 +13,7 @@ struct RemuxWorkingFileStatus: Sendable {
         for plan in plans {
             if Task.isCancelled { return }
             let request = plan.request
-            guard let video = request.chosen.first(where: { $0.kind == .video }) else { pending += 1; continue }
+            guard let video = request.chosen.video else { pending += 1; continue }
             var kinds: [WorkingFileKind] = []
             if plan.fixesRPU {
                 kinds.append(.hybridHEVC)

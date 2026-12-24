@@ -60,7 +60,7 @@ extension ExportJob {
         let tracks = plan.items.compactMap { item in item.track.map { (item, $0) } }
         let outputDirectory = plan.outputDirectory
         let expectedProfile = expectedRPUProfile
-        let rawRPU = ["bin", "rpu"].contains(input.pathExtension.lowercased())
+        let rawRPU = input.isRPU
         var needsFullRPU = false
         for item in plan.items where [.l5, .cuts, .edl].contains(item.kind) && plan.asset?.tracks.contains(where: { $0.kind == .video && $0.codec == "hevc" }) == true {
             let checkpoint = try plan.checkpoint(for: item, originalRPUKey: originalRPUKey)

@@ -400,7 +400,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
         if let value = manual ?? detected, value == Int.min { error = localized("Cannot invert a shift outside the integer range."); return }
         sourceSelectionRevision += 1
         if let manual { session.rememberManualShift(-manual, a: b, b: a) }
-        else if let detected { session.rememberShift(-detected, a: b, b: a) }
+        else if let detected { session.rememberShift(-detected, warning: session.shiftWarning(a, b), a: b, b: a) }
         inputs.swapAt(0, 1); analysisReference = b; analysisSelected = comparing ? a : b
         analysisShifts = [:]; restoreShifts(session); clearAnalysis(); session.makeReference(b); inherit(session)
     }
@@ -1021,7 +1021,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
                 if !originals, let base = comparisonBase {
                     if let baseStamp = request.sourceStamps.first(where: { $0.path == base.path }) {
                         for item in values where item.source != base && !item.shiftFallback {
-                            comparisonSession?.rememberShift(item.shift, a: baseStamp, b: item.sourceStamp)
+                            comparisonSession?.rememberShift(item.shift, warning: item.shiftWarning, a: baseStamp, b: item.sourceStamp)
                         }
                     }
                 }
@@ -1047,7 +1047,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
             }
             if request.sourceStamps.count == 2, let pairShift {
                 if pairShift.usedFallback { warnings = [request.inputs[1].lastPathComponent + localized(": could not determine shift — using 0")] }
-                else { comparisonSession?.rememberShift(pairShift.shift, a: request.sourceStamps[0], b: request.sourceStamps[1]) }
+                else { comparisonSession?.rememberShift(pairShift.shift, warning: pairShift.warning, a: request.sourceStamps[0], b: request.sourceStamps[1]) }
             }
         }
     }

@@ -76,10 +76,10 @@ import DoviRemuxerCore
     var needsFallbackFPS: Bool {
         selected.contains { source in
             let ext = source.url.pathExtension.lowercased()
-            let video = source.asset?.tracks.first { $0.kind == .video }
+            let video = source.asset?.tracks.video
             let metadataInput = ["bin", "rpu", "txt", "edl", "hevc"].contains(ext) || video?.codec == "hevc"
             let needsRate = options.kinds.contains(.edl) && metadataInput || ext == "edl" && options.kinds.contains(.cuts)
-                || ["bin", "rpu"].contains(ext) && options.kinds.contains(.rpu) && options.sampleSeconds != nil
+                || source.url.isRPU && options.kinds.contains(.rpu) && options.sampleSeconds != nil
             let rate = (video?.frameRate ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return needsRate && (rate.isEmpty || (try? MediaTime.fps(rate)) == nil)
         }

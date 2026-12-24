@@ -33,6 +33,12 @@ public enum MOVMasteringMinimum {
         repairs.withLock { $0[before] == after }
     }
 
+    /// The current stamp of a file unchanged since its repair.
+    package static func repaired(_ stamp: FileStamp) -> FileStamp? {
+        guard let current = try? FileStamp(URL(fileURLWithPath: stamp.path)), wasRepaired(stamp, current) else { return nil }
+        return current
+    }
+
     public static func zeroOffsets(_ url: URL) throws -> [UInt64] {
         let handle = try FileHandle(forReadingFrom: url); defer { try? handle.close() }
         return try zeroOffsets(handle)
@@ -73,6 +79,8 @@ public enum MOVMasteringMinimum {
                 }
                 offset = next
             }
+            // QuickTime can end a sample description with a 32-bit zero.
+            if prores.contains(parent), end - offset == 4, number(try read(offset, 4)) == 0 { return }
             guard offset == end else { throw DoviRemuxerError(localized("Incomplete MOV atom header.")) }
         }
         try walk(0, end, 0, parent: ""); return result

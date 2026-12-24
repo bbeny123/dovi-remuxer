@@ -109,11 +109,15 @@ struct RemuxSourcesView: View {
 
 struct InfoTip: View {
     let text: String
+    /// Takes the place of the information icon and leads its text.
+    var warning: String? = nil
     @State private var presented = false
     var body: some View {
-        Button { presented.toggle() } label: { Image(systemName: "info.circle") }
-            .buttonStyle(.plain).iconHover(.secondary).accessibilityLabel(localized("Information")).accessibilityHint(text)
-            .fastHelp(text, presented: $presented, triggerTogglesHelp: true)
+        let help = [warning, text].compactMap { $0 }.joined(separator: "\n\n")
+        Button { presented.toggle() } label: { Image(systemName: warning == nil ? "info.circle" : "exclamationmark.triangle.fill") }
+            .buttonStyle(.plain).iconHover(warning == nil ? .secondary : .orange)
+            .accessibilityLabel(warning ?? localized("Information")).accessibilityHint(text)
+            .fastHelp(help, presented: $presented, triggerTogglesHelp: true)
     }
 }
 

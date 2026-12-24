@@ -142,7 +142,7 @@ public struct ExportPlan: Equatable, Sendable {
         }
     }
     var hasDolbyVision: Bool {
-        guard let video = asset?.tracks.first(where: { $0.kind == .video }) else { return false }
+        guard let video = asset?.tracks.video else { return false }
         return video.dvSignalled || video.dvProfile != nil
     }
     public var outputs: [URL] { items.flatMap { $0.kind == .topsubs ? [$0.output, $0.output.deletingPathExtension()] : [$0.output] } }
@@ -152,7 +152,7 @@ public struct ExportPlan: Equatable, Sendable {
     }
     init(input: URL, asset: MediaAsset?, options: ExportOptions, enhancementLayer: Bool?) throws {
         var options = options
-        let video = asset?.tracks.first { $0.kind == .video }, ext = input.pathExtension.lowercased()
+        let video = asset?.tracks.video, ext = input.pathExtension.lowercased()
         if let rate = video?.frameRate, !rate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            (try? MediaTime.fps(rate)) != nil { options.fps = rate }
         if !options.kinds.contains(where: \.supportsSample) { options.sampleSeconds = nil }
@@ -162,7 +162,7 @@ public struct ExportPlan: Equatable, Sendable {
         if options.kinds.contains(.edl) && (["rpu", "bin", "txt", "edl"].contains(ext) || video?.codec == "hevc")
             || ext == "edl" && options.kinds.contains(.cuts) {
             _ = try SceneCuts.nominalFPS(options.fps)
-        } else if options.kinds.contains(.rpu) && options.sampleSeconds != nil && ["bin", "rpu"].contains(ext) {
+        } else if options.kinds.contains(.rpu) && options.sampleSeconds != nil && input.isRPU {
             _ = try MediaTime.fps(options.fps)
         }
         self.input = input; self.asset = asset; self.options = options

@@ -1114,6 +1114,7 @@
 "Offset" = "Offset";
 "On" = "On";
 "One sample — add more to compare" = "One sample — add more to compare";
+"Only %lld of %lld cuts match. Base and Donor may be different versions." = "Only %lld of %lld cuts match. Base and Donor may be different versions.";
 "Only active fixes inspect the original RPU from the video. Unchanged metadata skips video extraction and injection." = "Only active fixes inspect the original RPU from the video. Unchanged metadata skips video extraction and injection.";
 "Only if RPU changes: extract video, inject RPU, then remux; preserve DV profile, EL and timestamps" = "Only if RPU changes: extract video, inject RPU, then remux; preserve DV profile, EL and timestamps";
 "Only if RPU is unchanged" = "Only if RPU is unchanged";

@@ -8,11 +8,11 @@ extension GeneratePlan {
 }
 
 extension GenerateJob {
-    func temporaryLayers(workspace: TaskWorkspace, recipe: String) throws -> [URL] {
+    func temporaryLayers(workspace: TaskWorkspace) throws -> [URL] {
         let store = try plan.workingStore()
         let layers = try store.candidates(.felLayers, recipe: plan.felLayerRecipe())
-            + store.candidates(.baseHEVC, recipe: recipe)
-            + store.candidates(.baseHEVC, recipe: plan.felLayerRecipe())
+            + store.candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(losesEL: true))
+            + store.candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(losesEL: false))
         return Array(Set(layers.flatMap { $0.files.map { URL(fileURLWithPath: $0.path) } })).filter { workspace.owns($0) }
     }
     func donorShiftForMux(cached: Int?) throws -> Int? {
@@ -24,19 +24,14 @@ extension GenerateJob {
         let output = try plan.outputURL().deletingLastPathComponent()
         guard let base = try service.existingOriginal(plan.source, outputDirectory: output, runner: runner, log: log),
               let other = try service.existingOriginal(donor, outputDirectory: output, runner: runner, log: log) else { throw DonorShiftRequired() }
-        do { return try service.cuts(base, runner: runner, log: log).alignment(donor: service.cuts(other, runner: runner, log: log)).shift }
+        do { return try service.alignment(service.cuts(base, runner: runner, log: log), donor: other, of: donor, runner: runner, log: log).shift }
         catch is CancellationError { throw CancellationError() }
         catch { throw DonorShiftRequired(reason: error.localizedDescription) }
     }
-    func reusableBaseLayer(store: WorkingFileStore, recipe: String) throws -> FileStamp? {
-        let felRecipe = try plan.felLayerRecipe()
-        for key in [recipe, felRecipe] {
-            if let candidate = try store.candidates(.baseHEVC, recipe: key).first(where: { try service.reusableWorkingFile($0, runner: runner, log: log) }) {
-                return candidate.files[0]
-            }
-        }
-        return try store.candidates(.felLayers, recipe: felRecipe)
-            .first(where: { try service.reusableWorkingFile($0, runner: runner, log: log) })?.files.first
+    func reusableBaseLayer(store: WorkingFileStore) throws -> FileStamp? {
+        let candidate = try service.reusableWorkingFile(.baseHEVC, recipe: plan.baseHEVCRecipe(losesEL: true), in: store, runner: runner, log: log)
+            ?? service.reusableWorkingFile(.felLayers, recipe: plan.felLayerRecipe(), in: store, runner: runner, log: log)
+        return candidate?.files.first
     }
 
     func finishGenerated(_ stamp: FileStamp, metadata: WorkingFileMetadata, outputs: [URL], workspace: TaskWorkspace, recipe: String, baseHEVC: FileStamp? = nil) throws -> [FileStamp] {
@@ -70,7 +65,7 @@ extension GenerateJob {
                 donorAsset: preview.donorAsset, generatedRPU: preview.generatedRPU, destination: plan.outputURL())
             let layers = try layerFiles()
             let store = try plan.workingStore()
-            let bl = try baseHEVC ?? (keepsBL ? reusableBaseLayer(store: store, recipe: recipe) : nil)
+            let bl = try baseHEVC ?? (keepsBL ? reusableBaseLayer(store: store) : nil)
             let files = try HybridJob(plan: hybrid, tools: tools, service: service, runner: runner, log: log).run(outputs: outputs, decodedBaseFrames: metadata.frames,
                 validateRPUFrames: plan.options.validateRPUFrames, baseHasNoEmbeddedRPU: metadata.baseProfile == nil, generation: recipe, baseHEVC: bl, generatedStamp: stamp,
                 automaticShift: (plan.options.donorSync == .auto ? shift : nil) ?? metadata.automaticShift, additionalInputs: workspace.inputStamps,

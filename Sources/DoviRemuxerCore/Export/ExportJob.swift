@@ -7,7 +7,7 @@ struct ExportJob {
     let runner: ToolRunner
     let log: LogSink
 
-    var expectedRPUProfile: Int? { plan.asset?.tracks.first { $0.kind == .video }?.dvProfile }
+    var expectedRPUProfile: Int? { plan.asset?.tracks.video?.dvProfile }
 
     func run() throws -> [URL] {
         for stamp in Set((plan.asset?.tracks ?? []).compactMap(\.sourceStamp)) {
@@ -43,7 +43,7 @@ struct ExportJob {
             let seconds = sample ? options.sampleSeconds : nil
             // EL retains RPU metadata. Published HEVC already has the exact sample boundaries.
             let hevc = try completedRPUVideo(sampleSeconds: seconds, workspace: workspace)
-            let frameSample = seconds != nil && ["bin", "rpu"].contains(input.pathExtension.lowercased())
+            let frameSample = seconds != nil && input.isRPU
             let fps = frameSample ? try MediaTime.fps(options.fps) : MediaTime.defaultFPS
             let file = try service.extractedFile(input, sampleSeconds: seconds, fps: fps, outputDirectory: plan.outputDirectory,
                                                  persistIntermediate: rpuItem == nil || rpuScope != scope,

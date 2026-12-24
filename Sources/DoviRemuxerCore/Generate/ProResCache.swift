@@ -127,7 +127,8 @@ extension GeneratePlan {
         let files = recordsFolder.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) } ?? []
         for index in files where index.pathExtension == "json" {
             guard let data = try? Data(contentsOf: index), let record = try? JSONDecoder().decode(ProResRecord.self, from: data) else { continue }
-            guard (try? FileStamp(URL(fileURLWithPath: record.stamp.path))) == record.stamp else { invalid.insert(record.stamp.path); continue }
+            guard (try? FileStamp(URL(fileURLWithPath: record.stamp.path))) == record.stamp
+                || MOVMasteringMinimum.repaired(record.stamp) != nil else { invalid.insert(record.stamp.path); continue }
             records[record.stamp.path] = record
             candidates.append(URL(fileURLWithPath: record.stamp.path))
         }

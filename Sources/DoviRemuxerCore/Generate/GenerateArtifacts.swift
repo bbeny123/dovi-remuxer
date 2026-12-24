@@ -8,9 +8,12 @@ extension GeneratePlan {
     public func felLayerRecipe() throws -> String {
         try FileStamp.hash("fel-layers|" + FileStamp(source).key)
     }
+    public func baseHEVCRecipe(losesEL: Bool) throws -> String {
+        try HybridPlan.baseHEVCRecipe(source, losesEL: losesEL)
+    }
     func exportedMKVLayer(_ layer: HEVCLayer) -> FileStamp? {
         guard source.pathExtension.lowercased() == "mkv" else { return nil }
-        let color = asset?.tracks.first { $0.kind == .video }?.exportHEVCColorFilter
+        let color = asset?.tracks.video?.exportHEVCColorFilter
         return ExportPlan.publishedFullHEVC(layer, from: source, temp: options.remux.tempDirectory, colorFilter: color)
     }
 

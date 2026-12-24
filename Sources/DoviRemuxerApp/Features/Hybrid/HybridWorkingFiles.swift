@@ -19,7 +19,7 @@ extension HybridModel {
             if base?.pathExtension.lowercased() != "mov" {
                 kinds.append(.prores)
                 let reconstructsFEL = generationOptions.reconstructFEL
-                    && (generationPrepared?.fel ?? (asset?.tracks.first(where: { $0.kind == .video })?.dvProfile == 7))
+                    && (generationPrepared?.fel ?? (asset?.tracks.video?.dvProfile == 7))
                 if reusesFELBase(output) || reconstructsFEL { kinds.append(.felLayers) }
             }
             kinds.append(.generatedRPU)
@@ -39,7 +39,7 @@ extension HybridModel {
             if let movie = selectedProRes {
                 result[.prores] = WorkingFileStatus(verified: !movie.needsReview, file: movie.url)
             } else if let base, base.pathExtension.lowercased() == "mov",
-                      generationPrepared?.video.codec == "prores" || asset?.tracks.first(where: { $0.kind == .video })?.codec == "prores" {
+                      generationPrepared?.video.codec == "prores" || asset?.tracks.video?.codec == "prores" {
                 result[.prores] = WorkingFileStatus(verified: true, file: base)
             }
         }
@@ -89,7 +89,7 @@ extension HybridModel {
     func refreshWorkingFiles(context: RemuxModel) async -> Bool {
         guard let base, rpuSource != nil, !Task.isCancelled else { return false }
         do {
-            let store: WorkingFileStore, recipe: String, layerRecipe: String
+            let store: WorkingFileStore, recipe: String, layerRecipe: String, baseRecipes: [String]
             let generation: GeneratePlan?
             if operation.generates {
                 let plan = try generatePlan.get()
@@ -97,9 +97,12 @@ extension HybridModel {
                 store = try WorkingFileStore(source: base, output: plan.outputURL().deletingLastPathComponent(), temp: plan.options.remux.tempDirectory, options: plan.options.remux.workingFiles)
                 recipe = try plan.workingRecipe(configuration: context.configuration)
                 layerRecipe = try plan.felLayerRecipe()
+                baseRecipes = [try plan.baseHEVCRecipe(losesEL: asset?.tracks.video?.dvProfile == 7 && !plan.options.transferLevels)]
             } else {
                 let plan = try plan.get(); store = try plan.workingStore(); recipe = try plan.workingRecipe(configuration: context.configuration)
                 layerRecipe = recipe
+                // The final RPU decides whether a Profile 7 Base keeps its EL.
+                baseRecipes = try (asset?.tracks.video?.dvProfile == 7 ? [false, true] : [false]).map { try plan.baseHEVCRecipe(recipe, losesEL: $0) }
                 generation = nil
             }
             let key = workingKey(context, recipe: recipe)
@@ -109,14 +112,9 @@ extension HybridModel {
             let result = await Task.detached { Result {
                 var found: [WorkingFileKind: WorkingFileCandidate] = [:]
                 for kind in kinds {
-                    if let candidate = try store.candidates(kind, recipe: kind == .felLayers ? layerRecipe : recipe, loadL5: false).first {
-                        found[kind] = candidate
-                    } else if kind == .felLayers {
-                        found[kind] = generation?.exportedFELLayers()
-                    } else if generation != nil, kind == .baseHEVC,
-                              let candidate = try store.candidates(kind, recipe: layerRecipe, loadL5: false).first {
-                        found[kind] = candidate
-                    }
+                    let recipes = switch kind { case .baseHEVC: baseRecipes; case .felLayers: [layerRecipe]; default: [recipe] }
+                    found[kind] = try recipes.flatMap { try store.candidates(kind, recipe: $0, loadL5: false) }.first
+                        ?? (kind == .felLayers ? generation?.exportedFELLayers() : nil)
                 }
                 let movies = base.pathExtension.lowercased() == "mov" ? [] : generation?.proResFiles(in: store.output) ?? []
                 return (found, movies)

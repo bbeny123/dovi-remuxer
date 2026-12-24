@@ -41,7 +41,7 @@ extension ExportPlan {
             return (checkpoint.name, checkpoint.settings)
         case .rpu:
             let scope = options.sampleScope
-            if options.sampleSeconds != nil, ["bin", "rpu"].contains(input.pathExtension.lowercased()) {
+            if options.sampleSeconds != nil, input.isRPU {
                 return ("Streams", scope + "|fps-\(try MediaTime.fps(options.fps))")
             }
             return ("Streams", scope == "full" ? scope + originalRPUKey : scope)

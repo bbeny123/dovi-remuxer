@@ -72,7 +72,7 @@ struct RemuxSourceCard: View {
                     .accessibilityLabel(localized("Details: \(source.url.lastPathComponent)"))
                     .accessibilityValue(source.expanded ? localized("Expanded") : localized("Collapsed"))
                 if let request {
-                    if let profile = request.chosen.first(where: { $0.kind == .video })?.dvProfile { SourceBadge("DV \(profile)", color: .purple) }
+                    if let profile = request.chosen.video?.dvProfile { SourceBadge("DV \(profile)", color: .purple) }
                     SourceBadge(localized("Audio: \(request.chosen.filter { $0.kind == .audio }.count)"))
                     SourceBadge(localized("Subtitles: \(request.chosen.filter { $0.kind == .subtitles }.count)"))
                 }
@@ -164,7 +164,7 @@ struct RemuxSourceCard: View {
                     }
                 }
             }
-            if let video = request.chosen.first(where: { $0.kind == .video }),
+            if let video = request.chosen.video,
                video.codec == "hevc", video.dualTrackDV7 == nil, video.dvProfile != nil || video.dvUncertain {
                 Divider()
                 RemuxSourceRPUView(source: $source, rules: rules, detectingL5: detectingL5, detect: detectL5, chooseJSON: chooseL5, saveExample: saveL5Example, inspect: inspectL5)

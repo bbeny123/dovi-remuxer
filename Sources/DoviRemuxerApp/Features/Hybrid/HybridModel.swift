@@ -63,7 +63,7 @@ private extension HybridOptions {
     var donorSources: [URL] = []
     var baseRPUState = SourceRPUState.unknown { didSet { updateAutomaticCuts() } }
     var donorRPUState = SourceRPUState.unknown
-    private var detectedTiming: (sources: [FileStamp], shift: Int)?
+    private var detectedTiming: (sources: [FileStamp], shift: Int, warning: String?)?
     @ObservationIgnored var quickShiftSources: [FileStamp]?
     var shiftSources: [FileStamp]? {
         guard let base, let donor else { return nil }
@@ -74,7 +74,12 @@ private extension HybridOptions {
             guard let detectedTiming, detectedTiming.sources == shiftSources else { return nil }
             return detectedTiming.shift
         }
-        set { detectedTiming = newValue.flatMap { shift in shiftSources.map { ($0, shift) } } }
+        set { detectedTiming = newValue.flatMap { shift in shiftSources.map { ($0, shift, nil) } } }
+    }
+    var shiftWarning: String? {
+        guard options.sync == .auto else { return nil }
+        if let warning = generationPrepared?.shiftWarning { return warning }
+        return detectedShift == nil ? nil : detectedTiming?.warning
     }
     var generationShiftRequired = false
     var donorMetadataShiftRequired = false
@@ -155,13 +160,13 @@ private extension HybridOptions {
     var needsDetection: Bool {
         guard let base else { return false }
         func needsMetadata(_ source: URL, asset: MediaAsset?) -> Bool {
-            if ["bin", "rpu"].contains(source.pathExtension.lowercased()) { return false }
+            if source.isRPU { return false }
             if sourceIssues[source] != nil { return true }
             guard let asset else { return true }
             return asset.tracks.first?.sourceStamp.map { $0 != (try? FileStamp(source)) } ?? false
         }
         if let donor, needsMetadata(donor, asset: donorAsset) { return true }
-        if ["bin", "rpu"].contains(base.pathExtension.lowercased()) { return !detectionAllowed }
+        if base.isRPU { return !detectionAllowed }
         return needsMetadata(base, asset: asset)
     }
     var error: String?
@@ -327,19 +332,20 @@ private extension HybridOptions {
                 || manual == nil && detectedShift != value else { return }
         appliedShift = value
         options.sync = manual == nil ? .auto : .manual; options.shift = manual ?? 0; detectedShift = manual == nil ? value : nil
+        if let base, let donor { detectedTiming?.warning = session.shiftWarning(base, donor) }
     }
-    func rememberDetectedShift(_ shift: Int, sources: [FileStamp]?, session: SourceSession) {
+    func rememberDetectedShift(_ shift: Int, warning: String?, sources: [FileStamp]?, session: SourceSession) {
         guard let sources, sources.count == 2, sources == shiftSources, let base, let donor else { return }
-        session.rememberShift(shift, a: sources[0], b: sources[1])
+        session.rememberShift(shift, warning: warning, a: sources[0], b: sources[1])
         guard session.manualShift(base, donor) == nil else { return }
-        detectedTiming = (sources, shift); appliedShift = shift
+        detectedTiming = (sources, shift, session.shiftWarning(base, donor)); appliedShift = shift
     }
     func setSync(_ sync: RPUSync, session: SourceSession) {
         options.sync = sync
         guard let base, let donor else { return }
         appliedShift = sync == .manual ? options.shift : nil
         session.rememberManualShift(appliedShift, a: base, b: donor)
-        if sync == .auto, let detectedShift { rememberDetectedShift(detectedShift, sources: shiftSources, session: session) }
+        if sync == .auto, let detectedShift { rememberDetectedShift(detectedShift, warning: detectedTiming?.warning, sources: shiftSources, session: session) }
     }
     func setShift(_ shift: Int, session: SourceSession) {
         options.sync = .manual; options.shift = shift
@@ -449,7 +455,7 @@ private extension HybridOptions {
             if let base {
                 options.remux = RemuxOptions(input: base, configuration: context.configuration); options.remux.filename += ".Hybrid"
                 options.remux.workingFiles = remuxDefaults.workingFiles
-                options.output = ["bin", "rpu"].contains(base.pathExtension.lowercased()) ? .rpu : defaults.output
+                options.output = base.isRPU ? .rpu : defaults.output
             }
         }
         guard let base else { return }
@@ -497,7 +503,7 @@ private extension HybridOptions {
         deferredInheritance = false
         stopAnalysis(); prepared = nil
         detectionAllowed = true
-        if !["bin", "rpu"].contains(base.pathExtension.lowercased()) || donor != nil { readMetadata(base, context: context, completion: completion) }
+        if !base.isRPU || donor != nil { readMetadata(base, context: context, completion: completion) }
         else { completion?() }
     }
     private func readMetadata(_ base: URL, context: RemuxModel, completion: (() -> Void)? = nil) {
@@ -703,7 +709,7 @@ private extension HybridOptions {
         let temp = try directories.workingDirectory
         let output = rpuOutputDirectory ?? base.deletingLastPathComponent()
         let sampling = operation.generates ? nil : try HybridPlan.rpuSampling(
-            frameRate: asset?.tracks.first { $0.kind == .video }?.frameRate, hasDonor: donor != nil,
+            frameRate: asset?.tracks.video?.frameRate, hasDonor: donor != nil,
             donorTimingForMux: donorMuxTimingNeeded, options: resolvedOptions()
         )
         var requests: [RPUExtractionRequest] = []
@@ -718,7 +724,7 @@ private extension HybridOptions {
     }
     func extractRPU(side: Int? = nil, context: RemuxModel, queue: JobQueue) {
         guard !busy else { return }
-        if let base, asset == nil, !["bin", "rpu"].contains(base.pathExtension.lowercased()) {
+        if let base, asset == nil, !base.isRPU {
             detect(context) { [weak self] in self?.extractRPU(side: side, context: context, queue: queue) }; return
         }
         detectionAllowed = true
@@ -764,7 +770,7 @@ private extension HybridOptions {
                     status = localized("Preview") + " · " + value.summary.profileName + " · " + outputFrameCount(value.frames)
                     donorMetadataShiftRequired = value.usesVariableDonorMetadata
                     if let shift = value.automaticShift {
-                        rememberDetectedShift(shift, sources: shiftInputs, session: context.session)
+                        rememberDetectedShift(shift, warning: value.shiftWarning, sources: shiftInputs, session: context.session)
                     }
                 case .failure(let missing as RPUExtractionRequired): status = missing.localizedDescription
                 case .failure(is VideoScanRequired): status = VideoScanRequired().localizedDescription

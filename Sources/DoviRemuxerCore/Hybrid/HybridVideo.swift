@@ -10,7 +10,7 @@ extension HybridPlan {
     }
 
     func baseTimeline(tools: Tools, runner: ToolRunner, log: @escaping LogSink) throws -> VideoTimeline? {
-        guard let video = asset?.tracks.first(where: { $0.kind == .video }) else { return nil }
+        guard let video = asset?.tracks.video else { return nil }
         return try videoTimeline(video, tools: tools, runner: runner, log: log)
     }
 
@@ -21,7 +21,7 @@ extension HybridPlan {
 
     func baseHEVCFilter(profile: Int?, tools: Tools, runner: ToolRunner, log: @escaping LogSink) throws
         -> (filter: String?, hdr: DolbyVisionHDR?) {
-        guard let hdr = expectedMKVHDR(profile: profile), let video = asset?.tracks.first(where: { $0.kind == .video }) else {
+        guard let hdr = expectedMKVHDR(profile: profile), let video = asset?.tracks.video else {
             return (outputHEVCColorFilter, nil)
         }
         let filter = try RemuxVideoMetadata.hdrFilter(for: video, matching: hdr, tools: tools, runner: runner, log: log)
@@ -40,7 +40,7 @@ extension HybridPlan {
     }
 
     func expectedMKVHDR(profile: Int?) -> DolbyVisionHDR? {
-        guard resolvedOutput == .mkv, profile == 8, let base = asset?.tracks.first(where: { $0.kind == .video }) else { return nil }
+        guard resolvedOutput == .mkv, profile == 8, let base = asset?.tracks.video else { return nil }
         if base.dvProfile == 8, let id = base.dvBLCompatibilityID { return DolbyVisionHDR(rawValue: id) }
         return base.dolbyVisionHDR
     }
@@ -83,7 +83,7 @@ extension HybridJob {
                 if candidate.kind == .finalRPU {
                     let summary = try service.summary(candidate.url, runner: runner, log: log)
                     metadata.profile = summary.profile; metadata.frames = summary.frames
-                    metadata.baseProfile = plan.asset?.tracks.first(where: { $0.kind == .video })?.dvProfile
+                    metadata.baseProfile = plan.asset?.tracks.video?.dvProfile
                     if metadata.profile == 7 && metadata.baseProfile == nil && plan.resolvedOutput != .rpu {
                         metadata.baseProfile = try service.videoDetails(plan.base, runner: runner, log: log).dvProfile
                         if metadata.baseProfile == nil {
@@ -122,14 +122,16 @@ extension HybridJob {
         guard let donor = plan.donor, plan.donorTimingForMux else { return 0 }
         if plan.options.sync == .manual { return plan.options.shift }
         if let shift = plan.options.automaticShift { return shift }
-        let base = try service.extract(plan.base, runner: runner, log: log), other = try service.extract(donor, runner: runner, log: log)
-        return try service.cuts(base, runner: runner, log: log).alignment(donor: service.cuts(other, runner: runner, log: log)).shift
+        let output = try plan.outputURL().deletingLastPathComponent()
+        let base = try service.extract(plan.base, outputDirectory: output, runner: runner, log: log)
+        let other = try service.extract(donor, outputDirectory: output, runner: runner, log: log)
+        return try service.alignment(service.cuts(base, runner: runner, log: log), donor: other, of: donor, runner: runner, log: log).shift
     }
     func copyBaseWhileExtractingRPU(store: WorkingFileStore, recipe: String, workspace: TaskWorkspace, preserveTiming: Bool) throws -> FileStamp? {
         let container = plan.base.pathExtension.lowercased()
         guard let donor = plan.donor, plan.options.useDonorRPU,
               plan.resolvedOutput != .rpu, plan.options.remux.sampleSeconds == nil, container != "hevc",
-              let video = plan.asset?.tracks.first(where: { $0.kind == .video }),
+              let video = plan.asset?.tracks.video,
               service.cachedExtraction(plan.base, outputDirectory: store.output) == nil,
               !service.hasNoRPU(plan.base) else { return nil }
         let check: OriginalRPUCheck
@@ -175,6 +177,7 @@ extension HybridJob {
         if plan.base.pathExtension.lowercased() == "hevc", plan.options.remux.sampleSeconds == nil, !losesEL {
             return (try FileStamp(plan.base), nil)
         }
+        let recipe = try plan.baseHEVCRecipe(recipe, losesEL: losesEL)
         if let candidate = try store.candidates(.baseHEVC, recipe: recipe).first(where: { candidate in
             // A Profile 5 sample is copied without injection to enforce the final frame limit.
             // Unknown borrowed video may contain the whole film, even after being accepted.
@@ -327,15 +330,15 @@ extension HybridJob {
         }
         let shift = try plan.options.sync == .manual ? plan.options.shift : metadata.automaticShift ?? donorShiftForMux()
         let replaced = video != plan.base
-        let original = replaced ? plan.asset?.tracks.first(where: { $0.kind == .video }) : nil
+        let original = replaced ? plan.asset?.tracks.video : nil
         let properties = try original.flatMap { try RemuxVideoMetadata.read($0, tools: tools, runner: runner, log: log) }
         let sampling = plan.options.remux.sampleSeconds != nil
         let needsBaseTimeline = sampling ? replaced : properties != nil || plan.donorTimingForMux
         let baseTimeline = try needsBaseTimeline ? plan.baseTimeline(tools: tools, runner: runner, log: log) : nil
         let frameRate = try fpsRate()
         if plan.donorTimingForMux {
-            let baseFPS = preserveTiming || !replaced || plan.options.fps.isEmpty ? plan.asset?.tracks.first(where: { $0.kind == .video })?.frameRate : frameRate
-            let donorFPS = plan.donorAsset?.tracks.first(where: { $0.kind == .video })?.frameRate
+            let baseFPS = preserveTiming || !replaced || plan.options.fps.isEmpty ? plan.asset?.tracks.video?.frameRate : frameRate
+            let donorFPS = plan.donorAsset?.tracks.video?.frameRate
             if let warning = HybridPlan.donorFPSWarning(base: baseFPS, donor: donorFPS) {
                 workspace.emit(localized("Donor shift"), .warning, warning)
             }

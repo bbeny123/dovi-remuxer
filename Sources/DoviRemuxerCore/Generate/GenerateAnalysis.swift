@@ -1,7 +1,7 @@
 import Foundation
 
 extension GenerateJob {
-    func analyze(_ prepared: GeneratePrepared, movie: URL, rate: String, workspace: TaskWorkspace, recipe: String) throws -> FileStamp {
+    func analyze(_ prepared: GeneratePrepared, movie: URL, rate: String, metadata: WorkingFileMetadata, workspace: TaskWorkspace, recipe: String) throws -> FileStamp {
         guard let mastering = prepared.mastering else { throw DoviRemuxerError(localized("Mastering display metadata is incomplete. Choose an MDL preset before analysis.")) }
         let segments = try prepared.analysisL5.segments(frames: prepared.frames)
         var parts: [FileStamp] = []
@@ -73,7 +73,7 @@ extension GenerateJob {
         let stamps = try workspace.withInputs([analysisRPU]) {
             try workspace.stage("Generated RPU", inputs: [sourceRPU], settings: recipe, outputs: [output]) { try FileManager.default.copyItem(at: sourceRPU, to: $0[0]) }
         }
-        try store.remember(.generatedRPU, recipe: recipe, files: stamps, owned: true, metadata: WorkingFileMetadata(profile: 8, frames: prepared.frames, automaticShift: plan.options.donorSync == .auto ? prepared.donorShift : nil, baseProfile: prepared.summary?.profile, l5: prepared.outputL5, fps: rate))
+        try store.remember(.generatedRPU, recipe: recipe, files: stamps, owned: true, metadata: metadata)
         return stamps[0]
     }
 }

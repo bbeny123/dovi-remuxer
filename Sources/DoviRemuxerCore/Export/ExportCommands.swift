@@ -1,9 +1,9 @@
 import Foundation
 
 extension ExportPlan {
-    var hevcColorFilter: String? { asset?.tracks.first { $0.kind == .video }?.exportHEVCColorFilter }
+    var hevcColorFilter: String? { asset?.tracks.video?.exportHEVCColorFilter }
     var isDV7MKV: Bool {
-        input.pathExtension.lowercased() == "mkv" && asset?.tracks.first { $0.kind == .video }?.dvProfile == 7
+        input.pathExtension.lowercased() == "mkv" && asset?.tracks.video?.dvProfile == 7
     }
 
     private func rpuPipeFilter(full: Bool, source: URL?) -> String? {
@@ -41,7 +41,7 @@ extension ExportPlan {
         }
         let combined = hevc.first { $0.layer == .combined }
         let el = enhancementLayer == true && !canStreamFullELWithRPU ? hevc.first { $0.layer == .enhancement } : nil
-        let rawRPU = ["bin", "rpu"].contains(input.pathExtension.lowercased())
+        let rawRPU = input.isRPU
         let jointRPU = rpu != nil && !rawRPU && el == nil
             && (hevc.isEmpty || combined != nil || enhancementLayer == false || canSplitLayersWithRPU)
         if !hevc.isEmpty || jointRPU || !tracks.isEmpty {
@@ -109,7 +109,7 @@ extension ExportPlan {
            fullRPU || options.sampleSeconds == nil {
             // dovi_tool identifies its input format by the case-sensitive extension.
             let rawVideo = input.pathExtension == "hevc" && hasDolbyVision
-            let profile8Matroska = input.pathExtension == "mkv" && asset?.tracks.first { $0.kind == .video }?.dvProfile == 8
+            let profile8Matroska = input.pathExtension == "mkv" && asset?.tracks.video?.dvProfile == 8
             if rawVideo || profile8Matroska && tools.supportsMatroskaRPUExtraction {
                 return [RPUService.extractionCommand(input: input.path, output: rpu, tools: tools)]
             }

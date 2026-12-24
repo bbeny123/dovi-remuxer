@@ -70,7 +70,7 @@ public struct HybridJob: Sendable {
             var metadata: WorkingFileMetadata
             let rpu: URL
             let rpuStamp: FileStamp
-            if let cached = try store.candidates(.finalRPU, recipe: recipe).first(where: { try service.reusableWorkingFile($0, runner: runner, log: log) }) {
+            if let cached = try service.reusableWorkingFile(.finalRPU, recipe: recipe, in: store, runner: runner, log: log) {
                 try checkResume(cached.files)
                 metadata = try accepted(cached, store: store, recipe: recipe, workspace: workspace, automaticShift: automaticShift)
                 rpu = cached.url; rpuStamp = cached.files[0]
@@ -126,7 +126,7 @@ public struct HybridJob: Sendable {
             if plan.resolvedOutput == .mp4, metadata.profile == 7 { throw DoviRemuxerError(localized("DV Profile 7 requires MKV.")) }
             if plan.resolvedOutput == .hevc, plan.options.remux.sampleSeconds == nil, metadata.unchangedBaseRPU {
                 let isRaw = plan.base.pathExtension.lowercased() == "hevc"
-                if try isRaw || store.candidates(.baseHEVC, recipe: recipe).isEmpty {
+                if try isRaw || store.candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(recipe, losesEL: false)).isEmpty {
                     let copied = try finish(video: plan.base, isMKV: !isRaw, metadata: metadata, outputs: files, store: store,
                                             recipe: recipe, workspace: workspace, expected: [rpuStamp]).files
                     metadata.appliedHEVCColorFilter = plan.outputHEVCColorFilter
@@ -163,13 +163,13 @@ public struct HybridJob: Sendable {
         }
     }
     func fpsRate() throws -> String {
-        try HybridPlan.fpsRate(plan.options.fps, detected: plan.asset?.tracks.first(where: { $0.kind == .video })?.frameRate)
+        try HybridPlan.fpsRate(plan.options.fps, detected: plan.asset?.tracks.video?.frameRate)
     }
     func muxRequest(video: URL, profile: Int?, frameRate: String, donorOffset: Double, output: URL) throws -> RemuxRequest {
         guard var asset = plan.asset else { throw DoviRemuxerError(localized("No base video metadata.")) }
         var options = plan.options.remux
         for source in plan.options.donorSources { options.sourceOffsets[source.resolvingSymlinksInPath().path] = donorOffset }
-        if plan.donorTimingForMux, let donor = plan.donorAsset?.tracks.first(where: { $0.kind == .video }) {
+        if plan.donorTimingForMux, let donor = plan.donorAsset?.tracks.video {
             let timing = try plan.videoTimeline(donor, tools: tools, runner: runner, log: log)
             let absoluteOffset = donorOffset - timing.videoStart
             // Embedded streams are rebased by the muxer. SRT files start from Donor frame zero.
@@ -183,7 +183,7 @@ public struct HybridJob: Sendable {
         options.filename = options.sampleSeconds != nil && name.hasSuffix(".sample") ? String(name.dropLast(7)) : name
 
         var track: Track
-        let original = asset.tracks.first { $0.kind == .video }
+        let original = asset.tracks.video
         if video == plan.base, let original {
             track = original
         } else {

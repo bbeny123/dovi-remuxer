@@ -13,7 +13,7 @@ extension CheckReport {
             let lease = try TemporarySourceLease(input: source, root: service.temp, createDirectory: false)
             defer { withExtendedLifetime(lease) {} }
             let ext = source.pathExtension.lowercased()
-            let rawRPU = ["bin", "rpu"].contains(ext)
+            let rawRPU = source.isRPU
             let raw = rawRPU || ext == "hevc"
             let container = ["mkv", "mp4"].contains(ext)
             var facts = CheckFacts()
@@ -33,7 +33,7 @@ extension CheckReport {
                         rpuStamp = existing
                         try facts.readCachedRPUMetadata(URL(fileURLWithPath: existing.path), service: service, options: options, runner: runner)
                     } else {
-                        let codec = facts.asset?.tracks.first(where: { $0.kind == .video })?.codec
+                        let codec = facts.asset?.tracks.video?.codec
                         noRPU = service.hasNoRPU(source) || (codec != nil && codec != "hevc")
                         if !noRPU { facts.pendingRPU = Set(rpuRules) }
                     }

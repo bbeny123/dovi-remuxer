@@ -41,6 +41,12 @@ func checkAnalysis() throws {
     try expect(fallback.shift == 0 && fallback.usedFallback, "Explicit Info fallback marks an uncertain zero instead of a detected shift")
     let aligned = try base.alignment(donor: donor, allowZeroFallback: true)
     try expect(aligned.shift == 24 && !aligned.usedFallback, "Fallback option preserves a confidently detected shift")
+    let film = (1...100).reduce(into: [0]) { $0.append($0.last! + 20 + $1 * $1 * $1 % 181) }, donorFilm = film.map { $0 < film[70] ? $0 : $0 + 1001 }
+    try expect(try SceneCuts(film).alignment(donor: SceneCuts(donorFilm)).warning != nil,
+               "A Donor with an extra scene matches only partly and is reported")
+    let intro = [3, 11, 29, 47] + film.prefix(20).map { $0 + 240 }
+    try expect(try SceneCuts(film).alignment(donor: SceneCuts(intro)).warning == nil && SceneCuts(film).alignment(donor: SceneCuts(film)).warning == nil,
+               "A short Donor sample with its own intro is not reported as a different version")
     let ambiguous = try SceneCuts([0, 13, 27, 44, 60])
     try expect(try SceneCuts([0, 10, 20, 30, 40]).alignment(donor: ambiguous, allowZeroFallback: true).usedFallback,
                "Ambiguous valid cuts may use explicit fallback")

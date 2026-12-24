@@ -68,6 +68,25 @@ func checkGenerate(_ root: URL) throws {
     do { _ = try MOVMasteringMinimum.repairInPlace(malformed) } catch { rejectedMalformed = true }
     try expect(try rejectedMalformed && Data(contentsOf: malformed) == malformedBytes, "a malformed MOV is rejected before any metadata is changed")
     try FileManager.default.removeItem(at: malformed)
+    // QuickTime allows a 32-bit zero after the last extension of a sample description.
+    var terminatedBytes = originalBytes
+    func grow(_ atom: Int) -> Int {
+        let size = terminatedBytes[atom..<atom + 4].reduce(0) { $0 << 8 | Int($1) }
+        terminatedBytes.replaceSubrange(atom..<atom + 4, with: withUnsafeBytes(of: UInt32(size + 4).bigEndian, Array.init))
+        return atom + size
+    }
+    var atom = 0, descriptionEnd = 0
+    for name in ["moov", "trak", "mdia", "minf", "stbl", "stsd", "apch"] {
+        atom = terminatedBytes.range(of: Data(name.utf8), in: atom..<terminatedBytes.count)!.lowerBound - 4
+        descriptionEnd = grow(atom)
+        atom += 8
+    }
+    terminatedBytes.insert(contentsOf: [0, 0, 0, 0], at: descriptionEnd)
+    let terminated = root.appendingPathComponent("Terminated description.mov")
+    try terminatedBytes.write(to: terminated)
+    try expect(try MOVMasteringMinimum.repairInPlace(terminated) == 1 && MOVMasteringMinimum.zeroOffsets(terminated).isEmpty,
+               "A MOV sample description can end with a QuickTime terminator")
+    try FileManager.default.removeItem(at: terminated)
     let unrelated = root.appendingPathComponent("Unrelated MDCV.mov")
     let unrelatedBytes = Data([0, 0, 0, 32]) + Data("mdcv".utf8) + originalBytes[tag.upperBound..<tag.upperBound + 24]
         + Data([0, 0, 0, 40]) + Data("mdat".utf8) + Data(repeating: 0, count: 32)

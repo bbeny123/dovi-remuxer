@@ -189,7 +189,7 @@ enum CheckOutcome: Sendable {
     }
     private func identityInputs(_ source: URL, context: RemuxModel) -> CheckIdentity {
         let asset = try? context.analysis.reads[source]?.result?.get().asset
-        let codec = asset?.tracks.first(where: { $0.kind == .video })?.codec
+        let codec = asset?.tracks.video?.codec
         return CheckIdentity(url: source, options: context.configuration.check, tools: context.tools,
                              directories: [context.directories.info.workingPath, context.directories.info.outputPath],
                              metadataStatus: context.analysis.reads[source]?.status, hasNonHEVCVideo: codec != nil && codec != "hevc")

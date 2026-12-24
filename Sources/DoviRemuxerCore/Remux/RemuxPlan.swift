@@ -67,7 +67,7 @@ public struct RemuxRequest: Hashable, Sendable {
     public var resolvedFormat: OutputFormat {
         if chosen.contains(where: { $0.dualTrackDV7 != nil }) { return .mkv }
         if options.format != .auto { return options.format }
-        let profile = chosen.first { $0.kind == .video }?.dvProfile
+        let profile = chosen.video?.dvProfile
         return (profile == 5 || profile == 8) && mp4Problems.isEmpty ? .mp4 : .mkv
     }
     public var warnings: [String] {
@@ -224,18 +224,18 @@ public struct RemuxPlan: Sendable {
         return video
     }
     private var videoWithoutDVRecord: Track? {
-        guard let video = request.chosen.first(where: { $0.kind == .video }),
+        guard let video = request.chosen.video,
               video.codec == "hevc", video.dvProfile != nil, !video.hasDVConfiguration else { return nil }
         return video
     }
     var rawVideoForMP4: Track? {
-        guard format == .mp4, let video = request.chosen.first(where: { $0.kind == .video }),
+        guard format == .mp4, let video = request.chosen.video,
               video.source.pathExtension.lowercased() == "hevc" else { return nil }
         return video
     }
 
     public var rpuOutput: URL? {
-        guard fixesRPU, request.options.rpu.saveRPU, let video = request.chosen.first(where: { $0.kind == .video }) else { return nil }
+        guard fixesRPU, request.options.rpu.saveRPU, let video = request.chosen.video else { return nil }
         return output.deletingLastPathComponent().appendingPathComponent(video.source.lastPathComponent + (request.options.sampleSeconds == nil ? ".Fixed.bin" : ".Fixed.sample.bin"))
     }
     public var outputFiles: [URL] { [output] + subtitles.map(\.destination) + [rpuOutput].compactMap { $0 } }
@@ -321,7 +321,7 @@ public struct RemuxPlan: Sendable {
             }
             return RemuxMux.matroska(tools, args)
         }
-        let videoSource = tracks.first(where: { $0.kind == .video })?.source
+        let videoSource = tracks.video?.source
         let preparedSource = preparedMKV == nil ? nil : videoSource
         var args = ["-hide_banner", "-nostdin", "-n", "-stats", "-loglevel", "error", "-xerror"]
         for source in sources {
@@ -397,7 +397,7 @@ public struct RemuxPlan: Sendable {
 
     func rawFrameRate(_ track: Track) throws -> String {
         // A raw stream has no timestamps; retain the main source's playback rate.
-        let sourceRate = request.asset.tracks.first { $0.kind == .video }?.frameRate
+        let sourceRate = request.asset.tracks.video?.frameRate
         let rate = request.options.videoTimestamps == nil ? sourceRate ?? track.frameRate : track.frameRate ?? sourceRate
         guard let rate, rate != "0/0", rate != "0", !rate.isEmpty else {
             throw DoviRemuxerError(localized("Cannot determine frame rate for replacement HEVC."))

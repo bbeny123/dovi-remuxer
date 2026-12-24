@@ -40,7 +40,8 @@ func checkPublishedHybridIdentity(_ root: URL, source: URL, rpu: URL, tools: Too
         options.output = output; options.fix.l5Mode = .manual; options.fix.area = ActiveArea(top: 2, bottom: 2, left: 0, right: 0)
         options.fix.fixL6 = false; options.remux.outputDirectory = folder.appendingPathComponent("output"); options.remux.createSubfolder = false
         let plan = try HybridPlan(base: base, asset: asset, options: options)
-        let store = try plan.workingStore(), recipe = try plan.workingRecipe()
+        let store = try plan.workingStore(), planRecipe = try plan.workingRecipe()
+        let recipe = kind == .baseHEVC ? try plan.baseHEVCRecipe(planRecipe, losesEL: false) : planRecipe
         let file = try stage == "Hybrid RPU" ? plan.prepare(service: service, runner: runner).fixed.rpu : store.path(kind, recipe: recipe)
         let replacement = PublishedFileReplacement(file, stage: stage)
         var rejected = false, failure: String?
@@ -158,7 +159,7 @@ func checkPublishedFELIdentity(_ root: URL, source: URL, tools: Tools, configura
         try expect(replacement.succeeded, "FEL \(component) reaches \(stage) replacement: \(failure ?? "no error")")
         if component == "BL" {
             try expect(rejected && !manager.fileExists(atPath: try plan.outputURL().path), "Generate cannot inject analysis from the old render into a replacement BL")
-            try expect(try store.candidates(.baseHEVC, recipe: plan.workingRecipe()).allSatisfy { !$0.verified }, "A BL changed after rendering cannot be registered under the old recipe")
+            try expect(try store.candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(losesEL: true)).allSatisfy { !$0.verified }, "A BL changed after rendering cannot be registered under the old recipe")
         } else {
             try expect(!rejected && manager.fileExists(atPath: try plan.outputURL().path), "A completed FEL render does not need its discarded EL for later injection: \(failure ?? "no error")")
             try expect(manager.fileExists(atPath: layer.path), "Cleanup preserves a replaced EL it no longer owns")

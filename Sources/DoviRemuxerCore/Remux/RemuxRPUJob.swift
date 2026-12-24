@@ -33,7 +33,7 @@ struct RemuxRPUJob {
             for stamp in Set((request.asset.tracks + request.chosen).compactMap(\.sourceStamp)) {
                 guard try FileStamp(URL(fileURLWithPath: stamp.path)) == stamp else { throw DoviRemuxerError(localized("Input files changed since the job was added. Reload them and add a new job.")) }
             }
-            var video = request.chosen.first { $0.kind == .video }!
+            var video = request.chosen.video!
             if let pair = video.dualTrackDV7 {
                 try VideoTimestamps.validateDualTrackMP4(video.source, baseIndex: pair.base, tools: tools, runner: runner, log: log)
             }
@@ -150,7 +150,7 @@ struct RemuxRPUJob {
                         workspace: TaskWorkspace) throws -> (original: URL, fixed: RPUFixed) {
         // RPU extraction currently addresses the primary video stream.
         let media = video.source == request.asset.url ? request.asset : try Inspector(tools: tools, temp: request.options.tempDirectory).inspect(video.source, runner: runner, log: log)
-        guard media.tracks.first(where: { $0.kind == .video })?.index == video.index else {
+        guard media.tracks.video?.index == video.index else {
             throw DoviRemuxerError(localized("Fix RPU requires the primary video track. Other tracks can be remuxed with Fix RPU off."))
         }
         let output = plan.output.deletingLastPathComponent()

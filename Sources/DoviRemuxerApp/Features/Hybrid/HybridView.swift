@@ -227,7 +227,7 @@ struct HybridView: View {
                 .frame(width: forTracks ? nil : 75, alignment: .leading)
             AnalysisTextField(placeholder, text: Binding(get: { hybrid.shiftText }, set: { hybrid.setShiftText($0, session: context.session) }))
                 .frame(width: 80).accessibilityLabel(localized("Donor shift in frames"))
-            InfoTip(text: purpose + "\n\n" + localized("Base frame N matches Donor frame N + shift. Leave blank for Auto or enter 0 when aligned.\n\nDetect needs full Base RPU. It uses existing full Donor RPU or a short sample. Full detect and Generate with Donor cuts extract full Donor RPU if needed.")).frame(width: forTracks ? 20 : 12, height: 24)
+            InfoTip(text: purpose + "\n\n" + localized("Base frame N matches Donor frame N + shift. Leave blank for Auto or enter 0 when aligned.\n\nDetect needs full Base RPU. It uses existing full Donor RPU or a short sample. Full detect and Generate with Donor cuts extract full Donor RPU if needed."), warning: hybrid.shiftWarning).frame(width: forTracks ? 20 : 12, height: 24)
                 .padding(.leading, forTracks ? 0 : -2)
             if !forTracks { Spacer(minLength: 0) }
             Menu {
@@ -240,10 +240,10 @@ struct HybridView: View {
         }
     }
     private var output: some View {
-        let showFPS = hybrid.base != nil && (hybrid.asset?.tracks.first(where: { $0.kind == .video })?.frameRate.flatMap({ try? MediaTime.fps($0) }) == nil || !hybrid.options.fps.isEmpty)
-        let baseProfile = hybrid.prepared?.baseProfile ?? hybrid.generationPrepared?.summary?.profile ?? hybrid.asset?.tracks.first(where: { $0.kind == .video })?.dvProfile
+        let showFPS = hybrid.base != nil && (hybrid.asset?.tracks.video?.frameRate.flatMap({ try? MediaTime.fps($0) }) == nil || !hybrid.options.fps.isEmpty)
+        let baseProfile = hybrid.prepared?.baseProfile ?? hybrid.generationPrepared?.summary?.profile ?? hybrid.asset?.tracks.video?.dvProfile
         let replacesFEL = hybrid.operation.method == .replace && hybrid.rpuSource != nil && hybrid.rpuSource != .base && baseProfile == 7
-        let donorProfile = hybrid.donorAsset?.tracks.first(where: { $0.kind == .video })?.dvProfile
+        let donorProfile = hybrid.donorAsset?.tracks.video?.dvProfile
         let removesEL = hybrid.resolvedOutput != .rpu && (hybrid.prepared?.losesEL == true
             || hybrid.prepared == nil && replacesFEL && (hybrid.rpuSource == .generate || donorProfile != nil && donorProfile != 7))
         let reviewEL = hybrid.resolvedOutput != .rpu && replacesFEL && !removesEL

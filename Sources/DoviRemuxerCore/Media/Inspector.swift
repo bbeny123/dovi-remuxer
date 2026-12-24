@@ -229,7 +229,7 @@ public final class Inspector: Sendable {
         // Full extraction is an explicit operation. MP4 confirmation stays bounded to 2 s.
         let service = service ?? RPUService(tools: tools, temp: temp)
         // Stream indices include audio and subtitles; the first video need not be stream zero.
-        let primaryVideo = try track.index == 0 || inspect(track.source, runner: runner, log: log).tracks.first(where: { $0.kind == .video })?.index == track.index
+        let primaryVideo = try track.index == 0 || inspect(track.source, runner: runner, log: log).tracks.video?.index == track.index
         if primaryVideo, let existing = try service.existingOriginal(track.source, outputDirectory: outputDirectory, runner: runner, log: log) {
             result.dvProfile = try service.summary(existing, runner: runner, log: log).profile
         } else if primaryVideo, service.hasNoRPU(track.source) {

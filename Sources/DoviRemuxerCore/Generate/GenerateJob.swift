@@ -24,8 +24,8 @@ public struct GenerateJob: Sendable {
         let store = try plan.workingStore()
         let readyVideo = try plan.source.pathExtension.lowercased() != "mov"
             ? plan.resumeArtifacts(recipe: recipe).first(where: { try service.reusableWorkingFile($0, runner: runner, log: log) }) : nil
-        let readyRPU = try readyVideo == nil ? store.candidates(.finalRPU, recipe: recipe).first(where: { try service.reusableWorkingFile($0, runner: runner, log: log) }) : nil
-        var generated = try readyVideo == nil && readyRPU == nil ? store.candidates(.generatedRPU, recipe: recipe).first(where: { try service.reusableWorkingFile($0, runner: runner, log: log) }) : nil
+        let readyRPU = try readyVideo == nil ? service.reusableWorkingFile(.finalRPU, recipe: recipe, in: store, runner: runner, log: log) : nil
+        var generated = try readyVideo == nil && readyRPU == nil ? service.reusableWorkingFile(.generatedRPU, recipe: recipe, in: store, runner: runner, log: log) : nil
         if let candidate = generated, !candidate.verified || plan.options.fix.l5Mode != .keep && candidate.metadata.l5 == nil {
             let metadata = try workspace.withInputs(candidate.files) {
                 let summary = try service.summary(candidate.url, runner: runner, log: log)
@@ -44,7 +44,7 @@ public struct GenerateJob: Sendable {
         }
         if readyVideo != nil || readyRPU != nil || generated != nil {
             return try workspace.delegatedStage("Generate output", inputs: inputs, settings: settings, outputs: outputs,
-                removing: { try temporaryLayers(workspace: workspace, recipe: recipe) }) { files in
+                removing: { try temporaryLayers(workspace: workspace) }) { files in
                 if plan.source.pathExtension.lowercased() != "mov", let ready = readyVideo ?? readyRPU {
                     let cachedShift = ready.metadata.automaticShift
                     let shift = try donorShiftForMux(cached: cachedShift)
@@ -80,21 +80,37 @@ public struct GenerateJob: Sendable {
         }
         return nil
     }
+    /// cm_analyze rejects a zero minimum.
+    private func repairMinimum(_ movie: URL) throws -> Bool {
+        guard try MOVMasteringMinimum.repairInPlace(movie) > 0 else { return false }
+        log(LogEvent(job: plan.source.lastPathComponent, stage: "MDL", source: plan.source, level: .warning,
+                     message: localized("ProRes: minimum MDL repaired in place (0.0000 → 0.0001 nits). No MOV copy; video and maximum luminance are unchanged.")))
+        return true
+    }
+    private func needsMinimumRepair(_ movie: URL) -> Bool {
+        (try? MOVMasteringMinimum.zeroOffsets(movie))?.isEmpty == false
+    }
     public func run() throws -> [URL] {
+        if let repaired = try plan.acceptingRepairedProRes() {
+            return try GenerateJob(plan: repaired, tools: tools, service: service, configuration: configuration, runner: runner, log: log).run()
+        }
         try plan.validateProResSelection()
         var snapshot = try GenerateSnapshot(plan, configuration: service.configuration)
         if try resume(snapshot) != nil { return try plan.outputFiles() }
         try GenerateDependencies.requireAnalysis(tools: tools)
         try plan.validateSources()
+        // Repair only a ProRes that belongs to this Base, then bind the job to its new stamp.
+        if plan.options.newProResID == nil, let selected = plan.options.prores {
+            let movie = URL(fileURLWithPath: selected.path)
+            if needsMinimumRepair(movie), try plan.availableProRes(service: service, runner: runner, log: log).contains(where: { $0.stamp == selected }),
+               try repairMinimum(movie) { return try run() }
+        }
         try VideoTimestamps.validateMP4Preroll(plan.source, tools: tools, runner: runner, log: log)
         try runner.checkCancellation()
         if plan.source.pathExtension.lowercased() == "mov" {
             try plan.validateVideo(service.videoDetails(plan.source, runner: runner, log: log))
             try snapshot.check(plan)
-            if try MOVMasteringMinimum.repairInPlace(plan.source) > 0 {
-                log(LogEvent(job: plan.source.lastPathComponent, stage: "MDL", source: plan.source, level: .warning,
-                             message: localized("ProRes: minimum MDL repaired in place (0.0000 → 0.0001 nits). No MOV copy; video and maximum luminance are unchanged.")))
-            }
+            _ = try repairMinimum(plan.source)
             try snapshot.acceptRepair(plan)
         }
         try snapshot.check(plan)
@@ -105,8 +121,11 @@ public struct GenerateJob: Sendable {
         let inputs = snapshot.inputs.map { URL(fileURLWithPath: $0.path) }, outputs = try plan.outputFiles()
         let settings = try finalSettings()
         try workspace.delegatedStage("Generate output", inputs: inputs, settings: settings, outputs: outputs,
-            removing: { try temporaryLayers(workspace: workspace, recipe: snapshot.recipe) }) { files in
+            removing: { try temporaryLayers(workspace: workspace) }) { files in
             var prepared = try plan.prepare(service: service, runner: runner, log: log)
+            if plan.options.prores == nil, let movie = prepared.prores?.url, needsMinimumRepair(movie), try repairMinimum(movie) {
+                prepared = try plan.prepare(service: service, runner: runner, log: log)
+            }
             if prepared.mastering == nil { throw DoviRemuxerError(localized("Mastering display metadata is incomplete. Choose an MDL preset before analysis.")) }
             try GenerateDependencies.requireFEL(prepared: prepared, reconstruct: plan.options.reconstructFEL, configuration: configuration)
             let rate = try frameRate(prepared)
@@ -115,7 +134,7 @@ public struct GenerateJob: Sendable {
                 let hybrid = try plan.hybridPlan(generatedRPU: nil, fix: plan.options.fix, donorShift: shift)
                 try hybrid.checkSubtitleCopies(shift: shift ?? 0, fps: rate, tools: tools, runner: runner, log: log)
             }
-            let movie = try prores(prepared, rate: rate, workspace: workspace, recipe: snapshot.recipe)
+            let movie = try prores(prepared, rate: rate, workspace: workspace)
             try workspace.requireInputs(snapshot.inputs)
             let donorL5NeedsFrames = prepared.frames == 0 && prepared.usesDonorL5 && prepared.outputL5.isVariable
             let rpuNeedsResizing = !plan.options.validateRPUFrames && prepared.summary.map({ $0.frames != movie.frames }) == true
@@ -125,11 +144,12 @@ public struct GenerateJob: Sendable {
             prepared = try prepared.forAnalysis(frames: movie.frames, validateRPUFrames: plan.options.validateRPUFrames)
             try plan.options.fix.validate(frames: movie.frames)
             if let warning = prepared.frameCountWarning { workspace.emit(localized("Frame count"), .warning, warning) }
+            let metadata = WorkingFileMetadata(profile: 8, frames: prepared.frames, automaticShift: plan.options.donorSync == .auto ? prepared.donorShift : nil,
+                                               baseProfile: prepared.summary?.profile, l5: prepared.outputL5, fps: rate)
             let raw = try workspace.withInputs([movie.stamp]) {
-                try analyze(prepared, movie: movie.url, rate: rate, workspace: workspace, recipe: snapshot.recipe)
+                try analyze(prepared, movie: movie.url, rate: rate, metadata: metadata, workspace: workspace, recipe: snapshot.recipe)
             }
-            return try finishGenerated(raw, metadata: WorkingFileMetadata(profile: 8, frames: prepared.frames, automaticShift: plan.options.donorSync == .auto ? prepared.donorShift : nil,
-                                baseProfile: prepared.summary?.profile, l5: prepared.outputL5, fps: rate), outputs: files, workspace: workspace, recipe: snapshot.recipe, baseHEVC: movie.baseHEVC)
+            return try finishGenerated(raw, metadata: metadata, outputs: files, workspace: workspace, recipe: snapshot.recipe, baseHEVC: movie.baseHEVC)
         }
         return outputs
     }
@@ -151,7 +171,7 @@ public struct GenerateJob: Sendable {
     }
     private func frameRate(_ prepared: GeneratePrepared) throws -> String {
         if !plan.options.fps.isEmpty { return try MediaTime.fpsArgument(plan.options.fps) }
-        if let rate = plan.asset?.tracks.first(where: { $0.kind == .video })?.frameRate, let fps = try? MediaTime.fps(rate), abs(fps - prepared.fps) < 0.0000001 { return rate }
+        if let rate = plan.asset?.tracks.video?.frameRate, let fps = try? MediaTime.fps(rate), abs(fps - prepared.fps) < 0.0000001 { return rate }
         return abs(prepared.fps - MediaTime.defaultFPS) < 0.0000001 ? "24000/1001" : String(prepared.fps)
     }
 }

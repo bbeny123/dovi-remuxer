@@ -108,7 +108,7 @@ public enum DiskSpace {
         return DiskBytes(estimated: bytes * 1.01)
     }
     public static func proresSize(_ source: URL, asset: MediaAsset?, fps: String, profile: Int) -> DiskBytes {
-        if let video = asset?.tracks.first(where: { $0.kind == .video }), let width = video.width, let height = video.height,
+        if let video = asset?.tracks.video, let width = video.width, let height = video.height,
            let duration = asset?.duration, duration > 0 {
             let rate = (try? MediaTime.fps(fps.isEmpty ? video.frameRate ?? "" : fps)) ?? MediaTime.defaultFPS
             let mbps = [45.0, 102, 147, 220, 330, 500][min(5, max(0, profile))]

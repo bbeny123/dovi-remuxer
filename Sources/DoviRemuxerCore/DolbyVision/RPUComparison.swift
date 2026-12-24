@@ -8,11 +8,17 @@ public enum RPUInjectPreset: String, Codable, CaseIterable, Sendable {
         let parts = custom.split(whereSeparator: { $0 == "," || $0.isWhitespace })
         let levels = parts.compactMap { Int($0) }
         guard levels.count == parts.count else { throw DoviRemuxerError(localized("Levels must be comma-separated numbers.")) }
+        _ = try Self.transferred(levels)
+        return levels
+    }
+
+    /// L5 and L6 are normalized, never transferred.
+    static func transferred(_ levels: [Int]) throws -> [Int] {
         let transferred = Set(levels).subtracting([5, 6])
-        guard !transferred.isEmpty, transferred.isSubset(of: [1, 2, 3, 4, 8, 9, 10, 11, 254, 255]) else {
+        guard !transferred.isEmpty, transferred.isSubset(of: HybridOptions.transferableLevels) else {
             throw DoviRemuxerError(localized("Choose valid injection levels. L5/L6 are normalized and excluded from transfer."))
         }
-        return levels
+        return transferred.sorted()
     }
 
     public var title: String {
@@ -50,6 +56,7 @@ public struct RPUComparisonItem: Sendable, Identifiable {
     public let checksum: String
     public let injected: Bool
     public let shiftFallback: Bool
+    package let shiftWarning: String?
 }
 
 extension RPUService {
@@ -66,7 +73,7 @@ extension RPUService {
             let checksum = try checksum(file, runner: runner)
             guard try FileStamp(file) == stamp, try FileStamp(source) == sourceStamp else { throw DoviRemuxerError(localized("RPU changed during comparison.")) }
             return RPUComparisonItem(source: source, original: file, normalized: file, sourceStamp: sourceStamp, originalStamp: stamp, normalizedStamp: stamp, baseDependencies: [],
-                                     shift: 0, frames: frames, checksum: checksum, injected: false, shiftFallback: false)
+                                     shift: 0, frames: frames, checksum: checksum, injected: false, shiftFallback: false, shiftWarning: nil)
         }
         guard result.allSatisfy(\.isCurrent) else { throw DoviRemuxerError(localized("RPU changed during comparison.")) }
         return result
@@ -79,12 +86,7 @@ extension RPUService {
         defer { withExtendedLifetime(leases) {} }
         guard !inputs.isEmpty else { throw DoviRemuxerError(localized("Choose an RPU source.")) }
         guard trimStart >= 0, trimEnd >= 0 else { throw DoviRemuxerError(localized("Trim frame counts must not be negative.")) }
-        let transferLevels = Set(levels).subtracting([5, 6]).sorted()
-        if inputs.dropFirst().contains(where: \.inject) {
-            guard !transferLevels.isEmpty, Set(transferLevels).isSubset(of: [1, 2, 3, 4, 8, 9, 10, 11, 254, 255]) else {
-                throw DoviRemuxerError(localized("Choose valid injection levels. L5/L6 are normalized and excluded from transfer."))
-            }
-        }
+        let transferLevels = try inputs.dropFirst().contains(where: \.inject) ? RPUInjectPreset.transferred(levels) : []
         var result: [RPUComparisonItem] = [], baseCuts: SceneCuts?
         let sources = try inputs.map { try FileStamp($0.url) }
         let files = try inputs.map { input in
@@ -97,7 +99,7 @@ extension RPUService {
             let sourceStamp = sources[index], (rpu, originalStamp) = files[index]
             let info = try summary(rpu, runner: runner, log: log)
             let shift: Int
-            var shiftFallback = false
+            var shiftFallback = false, shiftWarning: String?
             let frames: Int
             var normalizedRPU: URL
             if let base = result.first {
@@ -107,7 +109,7 @@ extension RPUService {
                 else {
                     if baseCuts == nil { baseCuts = try cuts(base.original, runner: runner, log: log) }
                     let result = try baseCuts!.alignment(donor: cuts(rpu, runner: runner, log: log), allowZeroFallback: allowZeroShiftFallback)
-                    shift = result.shift; shiftFallback = result.usedFallback
+                    shift = result.shift; shiftFallback = result.usedFallback; shiftWarning = result.warning
                     if shiftFallback {
                         log(LogEvent(job: input.url.lastPathComponent, stage: "Auto shift", source: input.url, level: .warning,
                                      message: localized("Could not determine shift — using 0 (fallback).")))
@@ -140,7 +142,7 @@ extension RPUService {
             guard try FileStamp(normalizedRPU) == stamp, try FileStamp(input.url) == sourceStamp, try FileStamp(rpu) == originalStamp else { throw DoviRemuxerError(localized("RPU changed during comparison.")) }
             let dependencies = result.first.map { [$0.sourceStamp, $0.originalStamp] + (injected ? [$0.normalizedStamp] : []) } ?? []
             result.append(RPUComparisonItem(source: input.url, original: rpu, normalized: normalizedRPU, sourceStamp: sourceStamp, originalStamp: originalStamp, normalizedStamp: stamp, baseDependencies: dependencies,
-                shift: shift, frames: frames - trimStart - trimEnd, checksum: checksum, injected: injected, shiftFallback: shiftFallback))
+                shift: shift, frames: frames - trimStart - trimEnd, checksum: checksum, injected: injected, shiftFallback: shiftFallback, shiftWarning: shiftWarning))
             log(LogEvent(job: input.url.lastPathComponent, stage: "Checksum", source: input.url, level: .success,
                          message: "shift \(shift >= 0 ? "+" : "")\(shift) · SHA256 \(checksum)"))
         }

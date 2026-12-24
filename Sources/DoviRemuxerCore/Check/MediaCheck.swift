@@ -146,7 +146,7 @@ public struct CheckFacts: Sendable {
     public var failures: [CheckRule: String] = [:]
     public var pendingRPU: Set<CheckRule> = []
     public init() {}
-    public var dvProfile: Int? { asset?.tracks.first(where: { $0.kind == .video })?.dvProfile ?? videoDetails?.dvProfile }
+    public var dvProfile: Int? { asset?.tracks.video?.dvProfile ?? videoDetails?.dvProfile }
     public var cm: String {
         let line = summary?.text.components(separatedBy: .newlines).first { $0.hasPrefix("DM version:") } ?? ""
         if line.contains("2.9") && line.contains("4.0") { return localized("Mixed CM: 2.9 + 4.0") }

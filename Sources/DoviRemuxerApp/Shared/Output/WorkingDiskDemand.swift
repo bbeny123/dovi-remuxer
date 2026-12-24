@@ -44,7 +44,7 @@ extension RemuxWorkspace {
     func workingLocations(_ plans: [URL: RemuxPlan]) -> [(source: URL, output: URL)] {
         return items.filter(\.selected).compactMap { item in
             guard let plan = plans[item.url],
-                  let video = plan.request.chosen.first(where: { $0.kind == .video }) else { return nil }
+                  let video = plan.request.chosen.video else { return nil }
             return (video.source, plan.output.deletingLastPathComponent())
         }
     }

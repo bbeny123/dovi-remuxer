@@ -63,6 +63,7 @@ public struct GeneratePrepared: Sendable {
     public let rpu: URL?
     public var donorRPU: URL? = nil
     public var donorShift: Int? = nil
+    package var shiftWarning: String? = nil
     public var usesDonorL5 = false
     public let summary: RPUSummary?
     /// Zero until a finished ProRes supplies the length of a source without RPU.
@@ -126,7 +127,7 @@ public struct GeneratePlan: Sendable {
         if options.cuts == .file(nil) { throw DoviRemuxerError(localized("Choose a cuts file (TXT or EDL).")) }
         if let asset, asset.url.resolvingSymlinksInPath() != source.resolvingSymlinksInPath() { throw DoviRemuxerError(localized("Metadata does not belong to the Generate input.")) }
         if [.mkv, .mp4].contains(resolvedOutput), asset == nil { throw DoviRemuxerError(localized("Container output requires base metadata.")) }
-        if options.transferLevels, resolvedOutput == .mp4, asset?.tracks.first(where: { $0.kind == .video })?.dvProfile == 7, options.fix.editorFile == nil { throw DoviRemuxerError(localized("DV Profile 7 requires MKV. Choose MKV or change the profile with editor JSON.")) }
+        if options.transferLevels, resolvedOutput == .mp4, asset?.tracks.video?.dvProfile == 7, options.fix.editorFile == nil { throw DoviRemuxerError(localized("DV Profile 7 requires MKV. Choose MKV or change the profile with editor JSON.")) }
         if options.remux.workingFiles.prores.location == .custom, options.remux.workingFiles.prores.customDirectory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw DoviRemuxerError(localized("Choose a custom ProRes directory."))
         }
@@ -139,7 +140,7 @@ public struct GeneratePlan: Sendable {
         if options.output != .auto { return options.output }
         if source.pathExtension.lowercased() == "mov" { return .rpu }
         if source.pathExtension.lowercased() == "hevc" { return .hevc }
-        let p7 = options.transferLevels && asset?.tracks.first { $0.kind == .video }?.dvProfile == 7
+        let p7 = options.transferLevels && asset?.tracks.video?.dvProfile == 7
         return !p7 && !tracks.contains(where: { $0.selected && ($0.lossless || $0.bitmap) }) && !([asset, donorAsset].compactMap { $0 }.contains { $0.attachments.contains(where: \.selected) }) ? .mp4 : .mkv
     }
     public func donorTimingRequired(usesDonorL5: Bool = false) -> Bool {
@@ -210,8 +211,14 @@ public struct GeneratePlan: Sendable {
         }
     }
     private func acceptsRepair(_ before: FileStamp, _ after: FileStamp) -> Bool {
-        source.pathExtension.lowercased() == "mov" && before.path == source.resolvingSymlinksInPath().path
+        [source.resolvingSymlinksInPath().path, options.prores?.path].contains(before.path)
             && MOVMasteringMinimum.wasRepaired(before, after)
+    }
+    /// Follows our own MDL repair of the selected ProRes, including when a queued job runs again.
+    func acceptingRepairedProRes() throws -> GeneratePlan? {
+        guard options.newProResID == nil, let repaired = options.prores.flatMap(MOVMasteringMinimum.repaired) else { return nil }
+        var options = options; options.prores = repaired
+        return try GeneratePlan(source: source, asset: asset, tracks: tracks, options: options, donor: donor, donorAsset: donorAsset)
     }
     func validateProResSelection() throws {
         if options.newProResID == nil, let movie = options.prores {
@@ -267,7 +274,7 @@ public struct GeneratePlan: Sendable {
                 confirmedDV = true
             } catch is NoRPUMetadata {
                 // Generate gets its frame count from ProRes, so un-signalled Base needs only a prefix.
-                if asset?.tracks.first(where: { $0.kind == .video })?.dvSignalled != true {
+                if asset?.tracks.video?.dvSignalled != true {
                     throw NoRPUMetadata()
                 }
             }
@@ -365,10 +372,14 @@ public struct GeneratePlan: Sendable {
         let analysisResolution = try options.separateAnalysisL5 ? service.resolveL5(base: nil, donor: nil, video: source,
             options: options.analysisL5, analysis: true, runner: runner, log: log) : nil
         let needsShift = donorTimingRequired(usesDonorL5: outputResolution.usesDonor && outputL5.isVariable)
+        var shiftWarning: String?
         if needsShift, shift == nil {
             guard options.donorSync == .auto else { throw DonorShiftRequired(usesDonorMetadata: outputResolution.usesDonor && outputL5.isVariable) }
-            guard let rpu, let donorRPU else { throw DonorShiftRequired(usesDonorMetadata: outputResolution.usesDonor && outputL5.isVariable) }
-            do { shift = try baseCuts(rpu).alignment(donor: service.cuts(donorRPU, runner: runner, log: log)).shift }
+            guard let rpu, let donor, let donorRPU else { throw DonorShiftRequired(usesDonorMetadata: outputResolution.usesDonor && outputL5.isVariable) }
+            do {
+                let result = try service.alignment(baseCuts(rpu), donor: donorRPU, of: donor, runner: runner, log: log)
+                shift = result.shift; shiftWarning = result.warning
+            }
             catch is CancellationError { throw CancellationError() }
             catch { throw DonorShiftRequired(reason: error.localizedDescription, usesDonorMetadata: outputResolution.usesDonor && outputL5.isVariable) }
         }
@@ -399,7 +410,7 @@ public struct GeneratePlan: Sendable {
                                         outputL5Warning: outputResolution.warning, analysisL5Warning: analysisResolution?.warning)
         prepared.outputL5Source = outputResolution.source
         prepared.analysisL5Source = analysisResolution?.source ?? outputResolution.source
-        prepared.donorRPU = donorRPU; prepared.donorShift = needsShift ? shift : nil; prepared.usesDonorL5 = outputResolution.usesDonor
+        prepared.donorRPU = donorRPU; prepared.donorShift = needsShift ? shift : nil; prepared.shiftWarning = shiftWarning; prepared.usesDonorL5 = outputResolution.usesDonor
         return try frames > 0 ? prepared.forAnalysis(frames: frames, validateRPUFrames: options.validateRPUFrames) : prepared
     }
 }

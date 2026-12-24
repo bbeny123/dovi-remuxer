@@ -51,7 +51,7 @@ func checkGeneratedVariableTiming(_ root: URL, source: URL, cuts: URL, tools: To
             } catch is CancellationError {}
             let store = try WorkingFileStore(source: base, output: options.remux.outputDirectory,
                 temp: options.remux.tempDirectory, options: options.remux.workingFiles)
-            let checkpoint = try store.candidates(.baseHEVC, recipe: plan.workingRecipe()).first
+            let checkpoint = try store.candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(losesEL: false)).first
             try expect(checkpoint?.verified == true && checkpoint?.owned == true,
                        "The Base HEVC captured with ProRes is ready to resume")
             savedBase = checkpoint?.url
@@ -75,13 +75,18 @@ func checkGeneratedVariableTiming(_ root: URL, source: URL, cuts: URL, tools: To
             try expect(try plan.resumeArtifacts().first?.kind == .muxMKV, "Generate saves a reusable MP4 mux input before cancellation")
         }
         let beforeResume = commands.withLock { $0.count }
-        let output = try GenerateJob(plan: plan, tools: tools, service: service, configuration: configuration, runner: runner, log: record).run()[0]
+        var resumed = plan
+        if savedBase != nil {
+            var changed = options; changed.tuning = options.tuning == 0 ? 1 : 0
+            resumed = try GeneratePlan(source: base, asset: asset, tracks: asset.tracks, options: changed)
+        }
+        let output = try GenerateJob(plan: resumed, tools: tools, service: service, configuration: configuration, runner: runner, log: record).run()[0]
         if format == .mkv, fps.isEmpty {
             let extractions = commands.withLock { $0.filter { $0.contains("extract-rpu") } }
             try expect(extractions.count == 1 && extractions[0].contains("-t 2"),
                        "Generate finishes muxing HDR10 with only a short Base RPU probe")
             try expect(commands.withLock { $0.dropFirst(beforeResume).allSatisfy { !$0.contains("-map 0:V:0") } },
-                       "Resuming uses the saved ProRes, copied Base and timestamps")
+                       "Resuming with another tuning uses the saved ProRes, copied Base and timestamps")
             try expect(savedBase.map { !FileManager.default.fileExists(atPath: $0.path) } == true,
                        "Successfully publishing Generate removes its temporary Base HEVC")
         }

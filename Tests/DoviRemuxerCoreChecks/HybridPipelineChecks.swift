@@ -285,7 +285,7 @@ private func checkHybridP8SidecarConflict(_ root: URL, base: URL, donor: URL, as
             _ = try HybridJob(plan: plan, tools: tools, service: cold, runner: runner).run()
             throw NSError(domain: "Shifted Donor subtitle overwrite accepted", code: 1)
         } catch is RemuxConflict {}
-        let baseFiles = try plan.workingStore().candidates(.baseHEVC, recipe: plan.workingRecipe())
+        let baseFiles = try plan.workingStore().candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(plan.workingRecipe(), losesEL: false))
         try expect(try baseFiles.isEmpty && Data(contentsOf: sidecar) == text,
                    "With a known shift, a sidecar conflict stops P8 replacement before preparing Base HEVC")
     }
@@ -330,17 +330,21 @@ func checkHybridHDR10Copy(_ root: URL, raw: URL, donor: URL, tools: Tools, runne
     let passes = commands.withLock { $0 }
     try expect(passes.count == 1 && passes[0].contains("-f framecrc") && passes[0].contains("dovi_tool extract-rpu"),
                "One full HDR10 Base read checks RPU and captures HEVC and PTS")
-    let checkpoint = try plan.workingStore().candidates(.baseHEVC, recipe: plan.workingRecipe()).first
+    let checkpoint = try plan.workingStore().candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(plan.workingRecipe(), losesEL: false)).first
     try expect(checkpoint?.verified == true && !FileManager.default.fileExists(atPath: plan.outputURL().path),
                "Cancellation preserves the complete Base checkpoint for resumption")
 
     commands.withLock { $0.removeAll() }
     let fresh = RPUService(tools: tools, temp: configuration.tempURL)
-    let result = try HybridJob(plan: plan, tools: tools, service: fresh, runner: runner) { event in
+    let recipe = try plan.workingRecipe()
+    options.fix.l5Mode = .manual; options.fix.area = ActiveArea(top: 2)
+    let changed = try HybridPlan(base: base, donor: donor, asset: asset, options: options)
+    try expect(try changed.workingRecipe() != recipe, "Changed L5 needs a new RPU")
+    let result = try HybridJob(plan: changed, tools: tools, service: fresh, runner: runner) { event in
         if event.level == .command, event.tool?.hasPrefix("ffmpeg") == true, event.source == base,
            event.message.contains("-map 0:V:0") { commands.withLock { $0.append(event.message) } }
     }.run()[0]
-    try expect(commands.withLock { $0.isEmpty }, "Resuming uses the saved Base scan and PTS")
+    try expect(commands.withLock { $0.isEmpty }, "Resuming with a changed L5 uses the saved Base scan and PTS")
     func points(_ file: URL) throws -> [Substring] {
         let data = try run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
                                        "-of", "csv=p=0", file.path])
@@ -349,7 +353,9 @@ func checkHybridHDR10Copy(_ root: URL, raw: URL, donor: URL, tools: Tools, runne
     try expect(try points(result) == points(base) && fresh.summary(fresh.extract(result, runner: runner), runner: runner).frames == 6,
                "Resumed HDR10 Hybrid preserves every presentation timestamp and injects one RPU per picture")
 
-    options.output = .hevc
+    try expect(!FileManager.default.fileExists(atPath: checkpoint!.url.path), "The reused Base HEVC is removed after injection")
+
+    options.output = .hevc; options.fix.l5Mode = .keep
     let rawPlan = try HybridPlan(base: base, donor: donor, asset: asset, options: options)
     let output = try HybridJob(plan: rawPlan, tools: tools, service: fresh, runner: runner).run()[0]
     let color = try run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries",

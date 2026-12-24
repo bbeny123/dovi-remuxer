@@ -86,8 +86,8 @@ func checkHybridResumption(_ root: URL, tools: Tools, runner: ToolRunner, raw: U
     rawOptions.output = .hevc; rawOptions.remux.outputDirectory = root.appendingPathComponent("raw-reused")
     rawOptions.fix.l5Mode = .manual; rawOptions.fix.area = ActiveArea(top: 2)
     let rawPlan = try HybridPlan(base: container, asset: containerAsset, options: rawOptions)
-    let rawStore = try rawPlan.workingStore(), rawRecipe = try rawPlan.workingRecipe()
-    let broken = try rawStore.path(.baseHEVC, recipe: rawRecipe)
+    let rawStore = try rawPlan.workingStore()
+    let broken = try rawStore.path(.baseHEVC, recipe: rawPlan.baseHEVCRecipe(rawPlan.workingRecipe(), losesEL: false))
     try FileManager.default.createDirectory(at: broken.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data("unreadable Base HEVC".utf8).write(to: broken)
     let borrowed = container.deletingLastPathComponent().appendingPathComponent(try MediaName.derivedName(container, suffix: "Base.hevc"))
@@ -828,14 +828,14 @@ private func checkResumedGenerateCleanup(_ root: URL, source: URL, rpu: URL, too
     try fm.copyItem(at: rpu, to: generated)
     let retained = try [borrowed, generated].map(FileStamp.init)
     try store.remember(.hybridHEVC, recipe: recipe, files: [video], owned: false, metadata: metadata)
-    try store.remember(.baseHEVC, recipe: recipe, files: [borrowed], owned: false)
+    try store.remember(.baseHEVC, recipe: plan.baseHEVCRecipe(losesEL: false), files: [borrowed], owned: false)
     do {
         let workspace = try TaskWorkspace(input: source, kind: "generate", root: configuration.tempURL, runner: runner, log: { _ in })
         try workspace.stage("FEL BL and EL", inputs: [source], settings: layersRecipe, outputs: [bl, el]) { files in
             for file in files { try fm.copyItem(at: source, to: file) }
         }
         try store.remember(.felLayers, recipe: layersRecipe, files: [bl, el], owned: true)
-        for key in [recipe, layersRecipe] { try store.remember(.baseHEVC, recipe: key, files: [bl], owned: true) }
+        try store.remember(.baseHEVC, recipe: plan.baseHEVCRecipe(losesEL: true), files: [bl], owned: true)
         try workspace.removeTemporary(el)
     }
     configuration.tools["cm_analyze"] = "/missing/cm_analyze"

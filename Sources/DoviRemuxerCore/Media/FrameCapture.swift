@@ -155,7 +155,7 @@ public struct CapturedFrame: Sendable {
                                 log: @escaping LogSink = { _ in }) throws -> Self {
         _ = try MediaTime.timestamp(seconds)
         let rawHEVC = source.pathExtension.lowercased() == "hevc"
-        guard !["bin", "rpu"].contains(source.pathExtension.lowercased()) else { throw DoviRemuxerError(localized("Standalone RPU contains no video. Choose a video for the L5 preview.")) }
+        guard !source.isRPU else { throw DoviRemuxerError(localized("Standalone RPU contains no video. Choose a video for the L5 preview.")) }
         guard !rawHEVC || seconds == 0 else { throw DoviRemuxerError(localized("Raw HEVC has no index for fast seeking. Choose a video in a container or frame 0.")) }
         try runner.checkCancellation()
         let sourceStamp = try FileStamp(source)

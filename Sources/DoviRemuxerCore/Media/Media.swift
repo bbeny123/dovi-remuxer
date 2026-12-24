@@ -166,6 +166,16 @@ public enum Language {
     }
 }
 
+extension [Track] {
+    /// The primary video track.
+    public var video: Track? { first { $0.kind == .video } }
+}
+
+extension URL {
+    /// A standalone RPU without video.
+    public var isRPU: Bool { ["bin", "rpu"].contains(pathExtension.lowercased()) }
+}
+
 /// Track types whose commentary is left out of automatic selection.
 public struct CommentaryRules: Codable, Hashable, Sendable {
     public var audio = true
@@ -205,7 +215,7 @@ public enum TrackSelection {
         let wantedAudio = Set(audioLanguages.map(Language.canonical))
         let wantedSubs = Set(srtLanguages.map(Language.canonical))
         let wantedPGS = Set(pgsLanguages.map(Language.canonical))
-        let firstVideo = tracks.first { $0.kind == .video }?.id
+        let firstVideo = tracks.video?.id
         return tracks.map { original in
             var track = original
             switch track.kind {

@@ -23,6 +23,7 @@ public enum RPUSync: String, CaseIterable, Sendable, Codable {
 }
 public struct HybridOptions: Sendable, Codable, Equatable {
     public static let standardLevels = [3, 8, 9, 10, 11, 254]
+    static let transferableLevels: Set<Int> = [1, 2, 3, 4, 8, 9, 10, 11, 254, 255]
     public static let generatedLevels = [1, 2, 3, 8, 9, 10, 11, 254]
     public var output = HybridOutput.auto
     public var wholeRPU = false
@@ -63,15 +64,15 @@ public struct HybridPlan: Sendable {
         guard Self.shiftRange.contains(options.shift),
               options.automaticShift.map(Self.shiftRange.contains) ?? true else { throw DoviRemuxerError(localized("Shift is too large.")) }
         if donor != nil, options.useDonorRPU, !options.wholeRPU {
-            guard !options.levels.isEmpty, Set(options.levels).isSubset(of: [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 254, 255]) else { throw DoviRemuxerError(localized("Invalid set of transfer levels.")) }
+            guard !options.levels.isEmpty, Set(options.levels).isSubset(of: HybridOptions.transferableLevels.union([5, 6])) else { throw DoviRemuxerError(localized("Invalid set of transfer levels.")) }
         }
         if let seconds = options.remux.sampleSeconds { _ = try MediaTime.timestamp(seconds); guard seconds > 0 else { throw DoviRemuxerError(localized("Sample duration must be positive.")) } }
         if !options.fps.isEmpty { _ = try MediaTime.fps(options.fps) }
-        if resolvedOutput != .rpu, ["bin", "rpu"].contains(base.pathExtension.lowercased()) { throw DoviRemuxerError(localized("Standalone RPU can only produce RPU output.")) }
+        if resolvedOutput != .rpu, base.isRPU { throw DoviRemuxerError(localized("Standalone RPU can only produce RPU output.")) }
         if [.mkv, .mp4].contains(resolvedOutput), asset == nil { throw DoviRemuxerError(localized("MKV/MP4 output requires base video metadata.")) }
-        if resolvedOutput != .rpu, let video = asset?.tracks.first(where: { $0.kind == .video }), video.codec != "hevc" { throw DoviRemuxerError(localized("Hybrid video output requires an HEVC base.")) }
+        if resolvedOutput != .rpu, let video = asset?.tracks.video, video.codec != "hevc" { throw DoviRemuxerError(localized("Hybrid video output requires an HEVC base.")) }
         if let asset, asset.url.resolvingSymlinksInPath() != base.resolvingSymlinksInPath() { throw DoviRemuxerError(localized("Metadata does not belong to the selected Hybrid base.")) }
-        try validateBaseForRPUReplacement(profile: asset?.tracks.first(where: { $0.kind == .video })?.dvProfile)
+        try validateBaseForRPUReplacement(profile: asset?.tracks.video?.dvProfile)
         _ = try outputURL()
     }
     public static let baseTypes: Set<String> = ["mkv", "mp4", "ts", "m2ts", "hevc", "bin", "rpu"]
@@ -81,13 +82,13 @@ public struct HybridPlan: Sendable {
     }
     var outputHEVCColorFilter: String? {
         guard resolvedOutput == .hevc else { return nil }
-        return asset?.tracks.first(where: { $0.kind == .video })?.exportHEVCColorFilter
+        return asset?.tracks.video?.exportHEVCColorFilter
     }
     public static func resolvedOutput(base: URL, asset: MediaAsset?, tracks: [Track], options: HybridOptions, donorAsset: MediaAsset?) -> HybridOutput {
         if options.output != .auto { return options.output }
-        if ["bin", "rpu"].contains(base.pathExtension.lowercased()) { return .rpu }
+        if base.isRPU { return .rpu }
         if base.pathExtension.lowercased() == "hevc" { return .hevc }
-        let profile = asset?.tracks.first { $0.kind == .video }?.dvProfile
+        let profile = asset?.tracks.video?.dvProfile
         let attachments = [asset, donorAsset].compactMap { $0 }.contains { $0.attachments.contains(where: \.selected) }
         return !options.wholeRPU && [5, 8].contains(profile ?? 0) && !tracks.contains(where: { $0.selected && ($0.lossless || $0.bitmap) }) && !attachments ? .mp4 : .mkv
     }
@@ -153,6 +154,7 @@ public struct HybridPreview: Sendable {
     public let frames: Int
     public let baseProfile: Int?
     public let automaticShift: Int?
+    package let shiftWarning: String?
     public let usesVariableDonorMetadata: Bool
     public let l5: L5Resolution
     package let l6: L6Resolution?
@@ -213,7 +215,7 @@ extension HybridPlan {
         return (.firstFrames(count), donorSample, fullBase)
     }
 
-    private var l5Video: URL? { ["bin", "rpu"].contains(base.pathExtension.lowercased()) ? nil : base }
+    private var l5Video: URL? { base.isRPU ? nil : base }
 
     func detectSelectedL5(service: RPUService, runner: ToolRunner, log: @escaping LogSink) throws -> L5Resolution? {
         guard options.fix.l5Mode == .detection else { return nil }
@@ -224,12 +226,14 @@ extension HybridPlan {
         var shift: Int
         var automaticShift: Int?
         var matches: Int?
+        var warning: String?
         var padded = 0, trimmed = 0
 
         mutating func apply(_ alignment: SceneCuts.Alignment) {
             shift = alignment.shift
             automaticShift = alignment.shift
             matches = alignment.matches
+            warning = alignment.warning
         }
     }
 
@@ -256,7 +260,7 @@ extension HybridPlan {
             guard try FileStamp(URL(fileURLWithPath: stamp.path)) == stamp else { throw DoviRemuxerError(localized("Input changed since metadata was read. Reload it.")) }
         }
         var l5 = try detectedL5 ?? detectSelectedL5(service: service, runner: runner, log: log)
-        let frameRate = asset?.tracks.first { $0.kind == .video }?.frameRate
+        let frameRate = asset?.tracks.video?.frameRate
         let sampling = try Self.rpuSampling(frameRate: frameRate, hasDonor: donor != nil && generatedRPU == nil,
                                            donorTimingForMux: donorTimingForMux, minimumPrefixFrames: videoSampleFrames, options: options)
         // Auto sync needs full cuts. Known shifts only need enough presentation frames to cover the sample.
@@ -322,7 +326,7 @@ extension HybridPlan {
             if generatedRPU != nil { sync.shift = 0 }
             else if needsAlignment {
                 guard let baseRPU else { throw DoviRemuxerError(localized("Auto sync requires base cuts. Enter the shift manually.")) }
-                let result = try service.cuts(baseRPU, runner: runner, log: log).alignment(donor: service.cuts(source, runner: runner, log: log))
+                let result = try service.alignment(service.cuts(baseRPU, runner: runner, log: log), donor: source, of: donor, runner: runner, log: log)
                 sync.apply(result)
             }
             let common = try SceneCuts.commonRange(baseFrames: frameCount, donorFrames: donorCount, shift: sync.shift, trim: 0)
@@ -360,7 +364,7 @@ extension HybridPlan {
                     guard let actual else { throw DonorShiftRequired(usesDonorMetadata: usesVariableDonorMetadata) }
                     let fullBase = try service.extract(base, outputDirectory: outputDirectory, allowExtraction: allowExtraction, runner: runner, log: log)
                     do {
-                        let result = try service.cuts(fullBase, runner: runner, log: log).alignment(donor: service.cuts(actual, runner: runner, log: log))
+                        let result = try service.alignment(service.cuts(fullBase, runner: runner, log: log), donor: actual, of: donor, runner: runner, log: log)
                         sync.apply(result)
                     }
                     catch is CancellationError { throw CancellationError() }
@@ -423,7 +427,7 @@ extension HybridPlan {
             && service.fixEdits(source, frames: frames, options: fix, includeConsecutiveEndCuts: true,
                                 l5Segments: l5.configuration?.segments(frames: frames), l6: l6?.value, runner: runner, log: log).isEmpty
         return HybridPreview(summary: summary, frames: frames, baseProfile: input.baseSummary?.profile,
-                             automaticShift: input.sync.automaticShift, usesVariableDonorMetadata: input.usesVariableDonorMetadata, l5: l5, l6: l6, usesOriginalTiming: usesOriginalTiming)
+                             automaticShift: input.sync.automaticShift, shiftWarning: input.sync.warning, usesVariableDonorMetadata: input.usesVariableDonorMetadata, l5: l5, l6: l6, usesOriginalTiming: usesOriginalTiming)
     }
 
     public func prepare(service: RPUService, decodedBaseFrames: Int? = nil, validateRPUFrames: Bool = true,

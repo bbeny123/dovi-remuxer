@@ -179,7 +179,7 @@ public final class RPUService: @unchecked Sendable {
     public func validationRPU(_ source: URL, outputDirectory: URL? = nil, allowExtraction: Bool = true,
                               runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> URL {
         try runner.checkCancellation()
-        if ["bin", "rpu"].contains(source.pathExtension.lowercased()) { return source }
+        if source.isRPU { return source }
         if let full = try existingOriginal(source, outputDirectory: outputDirectory, runner: runner, log: log) { return full }
         return try extract(source, sampleSeconds: 2, outputDirectory: outputDirectory, allowExtraction: allowExtraction, runner: runner, log: log)
     }
@@ -237,7 +237,7 @@ public final class RPUService: @unchecked Sendable {
         case .firstFrames(let count): return "first-\(count)-frames"
         case .duration(let seconds, let fps, let videoRate):
             let ext = source.pathExtension.lowercased()
-            if ["bin", "rpu"].contains(ext) { return "sample-\(seconds)-\(fps)" }
+            if source.isRPU { return "sample-\(seconds)-\(fps)" }
             if ext == "hevc", let videoRate { return "sample-\(seconds)|rate=\(videoRate)" }
             return "sample-\(seconds)"
         }
@@ -292,7 +292,7 @@ public final class RPUService: @unchecked Sendable {
                                       expectedProfile: Int? = nil,
                                       sidecars: ((URL, String) -> [URL])? = nil) -> FileStamp? {
         guard let stamp = try? FileStamp(source) else { return nil }
-        if ["bin", "rpu"].contains(source.pathExtension.lowercased()), sample == nil { return stamp }
+        if source.isRPU, sample == nil { return stamp }
         if sample == nil {
             return originalCandidates(source, outputDirectory: outputDirectory, sidecars: sidecars).first { candidate in
                 let file = URL(fileURLWithPath: candidate.path)
@@ -369,7 +369,7 @@ public final class RPUService: @unchecked Sendable {
                               runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> FileStamp? {
         try runner.checkCancellation()
         let input = try FileStamp(source)
-        if ["bin", "rpu"].contains(source.pathExtension.lowercased()) {
+        if source.isRPU {
             _ = try summary(source, runner: runner, log: log)
             guard try FileStamp(source) == input else { throw DoviRemuxerError(localized("Working file changed before reuse.")) }
             return input
@@ -449,7 +449,7 @@ public final class RPUService: @unchecked Sendable {
             throw DoviRemuxerError(localized("Invalid sample length."))
         }
         let ext = source.pathExtension.lowercased()
-        let rawRPU = ["bin", "rpu"].contains(ext)
+        let rawRPU = source.isRPU
         let sourceStamp = try FileStamp(source)
         let scope = Self.extractionScope(source, sample: sample)
         if sample == nil, !rawRPU {
@@ -476,7 +476,7 @@ public final class RPUService: @unchecked Sendable {
                 let tracks = tools.metadata.asset(sourceStamp)?.asset.tracks
                 if filterEnhancementLayer {
                     // Export EL contains the original RPU in the same picture order.
-                    let colorFilter = tracks?.first(where: { $0.kind == .video })?.exportHEVCColorFilter
+                    let colorFilter = tracks?.video?.exportHEVCColorFilter
                     extractionInput = ExportPlan.publishedFullHEVC(.enhancement, from: source, temp: temp, colorFilter: colorFilter)
                 } else if video.dvProfile == 8, URL(fileURLWithPath: sourceStamp.path).pathExtension == "mkv",
                           tracks?.filter({ $0.kind == .video }).count == 1, tools.supportsMatroskaRPUExtraction {
@@ -581,10 +581,14 @@ public final class RPUService: @unchecked Sendable {
         }
         return produced
     }
+    /// Publishing a staged file only renames it; avoid parsing the same RPU again after that rename.
+    private static func summaryKey(_ stamp: FileStamp) -> String {
+        stamp.identity.map { "\($0)|\(stamp.size)|\(stamp.modified.timeIntervalSince1970)" } ?? stamp.key
+    }
     /// Reads only an existing, stamp-matched summary. Navigation must never start dovi_tool.
     public func cachedSummary(_ rpu: URL) -> RPUSummary? {
         guard let stamp = try? FileStamp(rpu) else { return nil }
-        let key = stamp.identity.map { "\($0)|\(stamp.size)|\(stamp.modified.timeIntervalSince1970)" } ?? stamp.key
+        let key = Self.summaryKey(stamp)
         if let memory = lock.withLock({ summaries[key] }) { return memory.value }
         guard let folder = try? AppDataStorage.directory(source: rpu, kind: "rpu-info", create: false),
               let data = try? Data(contentsOf: folder.appendingPathComponent("\(FileStamp.hash(key)).json")),
@@ -604,8 +608,7 @@ public final class RPUService: @unchecked Sendable {
         _ = try summary(rpu, stamp: stamp, validated: value, runner: runner, log: { _ in })
     }
     private func summary(_ rpu: URL, stamp: FileStamp, validated: RPUSummary? = nil, runner: ToolRunner, log: @escaping LogSink) throws -> RPUSummary {
-        // Publishing a staged file only renames it; avoid parsing the same RPU again after that rename.
-        let key = stamp.identity.map { "\($0)|\(stamp.size)|\(stamp.modified.timeIntervalSince1970)" } ?? stamp.key
+        let key = Self.summaryKey(stamp)
         let memory = lock.withLock { summaries[key] }
         let staging = rpu.lastPathComponent.hasPrefix(".dovi_remuxer-")
         if let memory, memory.persisted || staging { return memory.value }

@@ -71,18 +71,18 @@ extension HybridModel {
     }
     var donorFPSWarning: String? {
         guard donorMuxTimingNeeded else { return nil }
-        let detected = asset?.tracks.first(where: { $0.kind == .video })?.frameRate
+        let detected = asset?.tracks.video?.frameRate
         let baseFPS = options.fps.isEmpty || prepared?.usesOriginalTiming == true ? detected : options.fps
-        return HybridPlan.donorFPSWarning(base: baseFPS, donor: donorAsset?.tracks.first(where: { $0.kind == .video })?.frameRate)
+        return HybridPlan.donorFPSWarning(base: baseFPS, donor: donorAsset?.tracks.video?.frameRate)
     }
     func updateCapabilities(_ context: RemuxModel) {
         guard let tools = context.tools else { return }
         let service = (try? directories.workingDirectory).map { context.rpuServiceFor(tools, temp: $0) }
         func state(_ source: URL?, asset: MediaAsset?, useGenerateProbe: Bool = false) -> SourceRPUState {
             guard let source else { return .absent }
-            if ["bin", "rpu"].contains(source.pathExtension.lowercased()) || service?.cachedExtraction(source, outputDirectory: rpuOutputDirectory) != nil { return .present }
+            if source.isRPU || service?.cachedExtraction(source, outputDirectory: rpuOutputDirectory) != nil { return .present }
             if service?.hasNoRPU(source) == true { return .absent }
-            guard let video = asset?.tracks.first(where: { $0.kind == .video }) else { return .unknown }
+            guard let video = asset?.tracks.video else { return .unknown }
             if video.dvProfile != nil || video.dvSignalled { return .present }
             if useGenerateProbe, service?.hasNoRPU(source, sampleSeconds: GeneratePlan.baseRPUProbeSeconds) == true { return .absent }
             return video.dvUncertain ? .unknown : .absent
@@ -248,6 +248,7 @@ extension HybridModel {
         do {
             var options = plan.options
             if let selected = options.prores, !FileManager.default.fileExists(atPath: selected.path) { options.prores = nil }
+            if let repaired = options.prores.flatMap(MOVMasteringMinimum.repaired) { options.prores = repaired }
             discovery = try GeneratePlan(source: plan.source, asset: plan.asset, tracks: plan.tracks, options: options, donor: plan.donor, donorAsset: plan.donorAsset)
             inputs = try discovery.inputFiles(); stamps = try inputs.map(FileStamp.init)
         } catch { self.error = error.localizedDescription; return }
@@ -288,7 +289,7 @@ extension HybridModel {
                 case .success(let value):
                     generationPrepared = value; generationShiftRequired = false
                     if plan.options.donorSync == .auto, !value.trimsBase, let shift = value.donorShift {
-                        rememberDetectedShift(shift, sources: shiftInputs, session: context.session)
+                        rememberDetectedShift(shift, warning: value.shiftWarning, sources: shiftInputs, session: context.session)
                     }
                     status = value.mastering == nil ? localized("Choose an MDL preset before Generate.") : localized("Ready for Generate")
                 case .failure(let failure):
@@ -335,8 +336,8 @@ extension HybridModel {
             guard service.cachedExtraction(base, outputDirectory: output) != nil else { throw DoviRemuxerError(localized("Extract Base RPU before calculating the Donor shift.")) }
             let full = full || operation.generates && generationOptions.cuts == .donor
             let seconds = full ? nil : Optional(Double(context.configuration.hybrid.quickShiftSeconds))
-            let fps = try MediaTime.fps(options.fps.isEmpty ? asset?.tracks.first(where: { $0.kind == .video })?.frameRate ?? "" : options.fps)
-            let result = Mutex<Int?>(nil)
+            let fps = try MediaTime.fps(options.fps.isEmpty ? asset?.tracks.video?.frameRate ?? "" : options.fps)
+            let result = Mutex<SceneCuts.Alignment?>(nil)
             let sampled = Mutex(false)
             let stamps = try [base, donor].map(FileStamp.init)
             let sync = options.sync, manualShift = options.shift
@@ -349,9 +350,8 @@ extension HybridModel {
                 sampled.withLock { $0 = existing == nil && seconds != nil }
                 let donorRPU = try existing ?? service.extract(donor, sampleSeconds: seconds, fps: fps, outputDirectory: output, runner: runner, log: log)
                 let first = try service.cuts(baseRPU, runner: runner, log: log)
-                let second = try service.cuts(donorRPU, runner: runner, log: log)
-                let shift = try first.alignment(donor: second).shift
-                result.withLock { $0 = shift }; return []
+                let alignment = try service.alignment(first, donor: donorRPU, of: donor, runner: runner, log: log)
+                result.withLock { $0 = alignment }; return []
             }
             _ = try queue.enqueue([task], tools: tools) { [weak self, weak context] job in
                 guard let self, let context else { return }
@@ -363,11 +363,11 @@ extension HybridModel {
                       stamps.allSatisfy({ (try? FileStamp(URL(fileURLWithPath: $0.path))) == $0 }) else { return }
                 guard self.options.sync == sync, self.options.shift == manualShift,
                       context.session.manualShift(base, donor) == sharedShift else { return }
-                if job.status == .done, let shift = result.withLock({ $0 }) {
+                if job.status == .done, let alignment = result.withLock({ $0 }) {
                     self.setSync(.auto, session: context.session)
-                    self.rememberDetectedShift(shift, sources: stamps, session: context.session)
+                    self.rememberDetectedShift(alignment.shift, warning: alignment.warning, sources: stamps, session: context.session)
                     self.quickShiftSources = sampled.withLock { $0 } ? stamps : nil
-                    self.lastAutomaticKey = nil; self.status = localized("Donor shift: \(shift) frames")
+                    self.lastAutomaticKey = nil; self.status = localized("Donor shift: \(alignment.shift) frames")
                 } else if let error = job.error { self.error = error }
             }
         } catch { self.error = error.localizedDescription }

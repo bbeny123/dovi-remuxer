@@ -68,7 +68,7 @@ extension RPUService {
                                 variable: result.variable, review: !result.value.complete, approximate: result.approximate)
         }
         func hdr(_ url: URL?, title: String) throws -> L6Resolution? {
-            guard let url, !["bin", "rpu"].contains(url.pathExtension.lowercased()) else { return nil }
+            guard let url, !url.isRPU else { return nil }
             let report: MediaReport
             do { report = try mediaReport(url, runner: runner, log: log) }
             catch is CancellationError { throw CancellationError() }

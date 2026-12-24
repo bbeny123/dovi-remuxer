@@ -103,7 +103,7 @@ extension RemuxModel {
                     updated.tracks = asset.tracks + subtitles
                     if configuration.clearVideoTitle { updated.tracks.clearVideoTitles() }
                     for track in additions where !updated.tracks.contains(where: { $0.id == track.id }) { updated.tracks.append(track) }
-                    if let video = additions.first(where: { $0.kind == .video && $0.selected }) ?? asset.tracks.first(where: { $0.kind == .video }) {
+                    if let video = additions.first(where: { $0.kind == .video && $0.selected }) ?? asset.tracks.video {
                         updated.selectVideo(video.id)
                     }
                     updated.customRules.subtract([.audio, .subtitles, .attachments])

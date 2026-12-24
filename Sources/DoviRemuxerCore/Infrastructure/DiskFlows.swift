@@ -8,7 +8,7 @@ extension HybridPlan {
         func directory(_ kind: WorkingFileKind) throws -> URL { try options.remux.workingFiles.directory(kind, source: base, output: output, temp: options.remux.tempDirectory) }
         var files: [DiskAllocation] = []
         let videoReady = reused.contains(.hybridHEVC) || reused.contains(.muxMKV)
-        let profile = asset?.tracks.first(where: { $0.kind == .video })?.dvProfile
+        let profile = asset?.tracks.video?.dvProfile
         let stripsEL = losesEL ?? (profile == nil || profile == 7)
         if !videoReady, !reused.contains(.baseHEVC), base.pathExtension.lowercased() != "hevc" || options.remux.sampleSeconds != nil || stripsEL {
             files.append(try DiskAllocation("Base HEVC", directory: directory(.baseHEVC), bytes: size, start: 3, end: 5))
@@ -43,7 +43,7 @@ extension GeneratePlan {
         if !ready, renderProRes {
             let directory = try options.remux.workingFiles.directory(.prores, source: source, output: output, temp: options.remux.tempDirectory)
             files.append(DiskAllocation("ProRes", directory: directory, bytes: DiskSpace.proresSize(source, asset: asset, fps: options.fps, profile: options.profile ?? options.encoder.defaultProfile), start: 1))
-            if options.reconstructFEL, renderingFEL || asset?.tracks.first(where: { $0.kind == .video })?.dvProfile == 7, !reused.contains(.felLayers) {
+            if options.reconstructFEL, renderingFEL || asset?.tracks.video?.dvProfile == 7, !reused.contains(.felLayers) {
                 let layers = try options.remux.workingFiles.directory(.felLayers, source: source, output: output, temp: options.remux.tempDirectory)
                 files.append(DiskAllocation("BL + EL", directory: layers, bytes: DiskSpace.videoSize(source, asset: asset, sample: nil), start: 0, end: options.transferLevels || resolvedOutput == .rpu ? 2 : 5))
             }
@@ -59,7 +59,7 @@ extension GeneratePlan {
 
 extension RemuxPlan {
     public func diskAllocations() throws -> [DiskAllocation] {
-        let video = request.chosen.first { $0.kind == .video }!
+        let video = request.chosen.video!
         let source = video.source
         let asset = request.assets.first { $0.url == source }
         let output = self.output.deletingLastPathComponent(), options = request.options

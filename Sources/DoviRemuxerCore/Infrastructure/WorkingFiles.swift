@@ -239,6 +239,10 @@ extension WorkingFileDestination {
 
 
 extension RPUService {
+    func reusableWorkingFile(_ kind: WorkingFileKind, recipe: String, in store: WorkingFileStore, runner: ToolRunner,
+                             log: @escaping LogSink) throws -> WorkingFileCandidate? {
+        try store.candidates(kind, recipe: recipe).first { try reusableWorkingFile($0, runner: runner, log: log) }
+    }
     func reusableWorkingFile(_ candidate: WorkingFileCandidate, runner: ToolRunner, log: @escaping LogSink) throws -> Bool {
         if candidate.verified { return true }
         do {

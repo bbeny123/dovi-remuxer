@@ -99,9 +99,16 @@ public struct SceneCuts: Sendable, Equatable {
         public let shift: Int
         public let matches: Int
         public let total: Int
+        /// Cuts of the shorter list within the range both sources share at this shift.
+        let shared: Int
         public let usedFallback: Bool
-        public init(shift: Int, matches: Int = 0, total: Int = 0, usedFallback: Bool = false) {
-            self.shift = shift; self.matches = matches; self.total = total; self.usedFallback = usedFallback
+        public init(shift: Int, matches: Int = 0, total: Int = 0, shared: Int = 0, usedFallback: Bool = false) {
+            self.shift = shift; self.matches = matches; self.total = total; self.shared = shared; self.usedFallback = usedFallback
+        }
+        /// Small differences in cut detection are expected.
+        public var warning: String? {
+            guard matches * 10 < shared * 9 else { return nil }
+            return localized("Only \(matches) of \(shared) cuts match. Base and Donor may be different versions.")
         }
         public var description: String {
             let base = max(1000, -shift)
@@ -136,7 +143,10 @@ public struct SceneCuts: Sendable, Equatable {
               scored.dropFirst().first?.matches != best.matches else {
             throw CutAlignmentError.ambiguous
         }
-        return Alignment(shift: best.shift, matches: best.matches, total: total)
+        // Skip an intro or ending present in only one source, including a short Donor sample.
+        let first = max(frames[0], donor.frames[0] - best.shift), last = min(frames.last!, donor.frames.last! - best.shift)
+        let shared = min(frames.count { (first...last).contains($0) }, donor.frames.count { (first...last).contains($0 - best.shift) })
+        return Alignment(shift: best.shift, matches: best.matches, total: total, shared: shared)
     }
     public static func commonRange(baseFrames: Int, donorFrames: Int, shift: Int, trim: Int) throws -> ClosedRange<Int> {
         try commonRange(baseFrames: baseFrames, donorFrames: donorFrames, shift: shift, trimStart: trim, trimEnd: trim)
@@ -148,5 +158,16 @@ public struct SceneCuts: Sendable, Equatable {
         let start = max(0, -shift) + trimStart, end = min(baseFrames - 1, donorFrames - 1 - shift) - trimEnd
         guard start <= end else { throw DoviRemuxerError(localized("No overlapping frames after trimming \(trimStart) from the start and \(trimEnd) from the end. Reduce trimming.")) }
         return start...end
+    }
+}
+
+extension RPUService {
+    /// Finds the Donor shift and reports a partial match.
+    package func alignment(_ base: SceneCuts, donor rpu: URL, of donor: URL, runner: ToolRunner, log: @escaping LogSink) throws -> SceneCuts.Alignment {
+        let result = try base.alignment(donor: cuts(rpu, runner: runner, log: log))
+        if let warning = result.warning {
+            log(LogEvent(job: donor.lastPathComponent, stage: "Auto shift", source: donor, level: .warning, message: warning))
+        }
+        return result
     }
 }

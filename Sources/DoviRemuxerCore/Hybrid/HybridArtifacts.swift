@@ -19,6 +19,14 @@ extension HybridPlan {
         return try workingRecipe(originalRPUs: originalRPUInputs(configuration: configuration))
     }
 
+    /// A full copy depends only on Base and its layers, so it survives changes to other settings.
+    static func baseHEVCRecipe(_ base: URL, losesEL: Bool) throws -> String {
+        try FileStamp.hash("base-hevc|\(losesEL ? "bl" : "full")|" + FileStamp(base).key)
+    }
+    public func baseHEVCRecipe(_ recipe: String, losesEL: Bool) throws -> String {
+        try options.remux.sampleSeconds == nil ? Self.baseHEVCRecipe(base, losesEL: losesEL) : recipe
+    }
+
     func workingRecipe(originalRPUs: [FileStamp]) throws -> String {
         var value = options
         let mayUseDonorL6 = donor != nil && value.fix.fixL6 && [.auto, .donor].contains(value.fix.l6Mode)

@@ -30,7 +30,7 @@ import DoviRemuxerCore
     private(set) var donor: URL?
     var infoInputs: [URL] { inputs + (donor.map { inputs.contains($0) ? [] : [$0] } ?? []) }
     private(set) var history: [Source] = []
-    @ObservationIgnored private var shifts = LRUCache<String, (value: Int, manual: Bool)>(capacity: 10_000)
+    @ObservationIgnored private var shifts = LRUCache<String, (value: Int, manual: Bool, warning: String?)>(capacity: 10_000)
 
     func availableHistory(excluding inputs: [URL], types: Set<String>) -> [Source] {
         guard !history.isEmpty else { return [] }
@@ -45,22 +45,25 @@ import DoviRemuxerCore
     }
     private func pairKey(_ a: FileStamp, _ b: FileStamp) -> String { a.key + "|" + b.key }
     func shift(_ a: URL, _ b: URL) -> Int? { pairKey(a, b).flatMap { shifts[$0]?.value } }
+    func shiftWarning(_ a: URL, _ b: URL) -> String? { pairKey(a, b).flatMap { shifts[$0]?.warning } }
     func manualShift(_ a: URL, _ b: URL) -> Int? {
         guard let key = pairKey(a, b), let shift = shifts[key], shift.manual else { return nil }
         return shift.value
     }
-    func rememberShift(_ shift: Int, a: URL, b: URL) {
+    func rememberShift(_ shift: Int, warning: String? = nil, a: URL, b: URL) {
         guard let first = try? FileStamp(a), let second = try? FileStamp(b) else { return }
-        rememberShift(shift, a: first, b: second)
+        rememberShift(shift, warning: warning, a: first, b: second)
     }
-    func rememberShift(_ shift: Int, a: FileStamp, b: FileStamp) {
+    func rememberShift(_ shift: Int, warning: String? = nil, a: FileStamp, b: FileStamp) {
         let key = pairKey(a, b)
-        guard shifts[key]?.manual != true else { return }
-        shifts[key] = (value: shift, manual: false)
+        let previous = shifts[key]
+        guard previous?.manual != true else { return }
+        // A reused shift arrives without the alignment that produced it.
+        shifts[key] = (value: shift, manual: false, warning: warning ?? (previous?.value == shift ? previous?.warning : nil))
     }
     func rememberManualShift(_ shift: Int?, a: URL, b: URL) {
         guard let key = pairKey(a, b) else { return }
-        shifts[key] = shift.map { (value: $0, manual: true) }
+        shifts[key] = shift.map { (value: $0, manual: true, warning: nil) }
     }
 
     func add(_ urls: [URL]) {

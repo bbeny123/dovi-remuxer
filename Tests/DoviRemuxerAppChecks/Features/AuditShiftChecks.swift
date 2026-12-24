@@ -70,8 +70,36 @@ extension DoviRemuxerAppChecks {
                    "Base-only preparation does not wait for or extract an unused Donor RPU")
         try expect(context.session.shift(base, unused) == nil && hybrid.prepared?.automaticShift == nil,
                    "An unused Donor's default zero is not shared as an automatic alignment")
+        try await checkPartialShiftWarning(context: context, root: root, cuts: cuts, cleared: cleared)
         try await checkShiftSessionChanges(context: context, root: root, cuts: cuts, shifted: shifted)
         try await checkShiftOriginalFallback(context: context, root: root, cuts: cuts, shifted: shifted)
+    }
+
+    @MainActor private static func checkPartialShiftWarning(context: RemuxModel, root: URL, cuts: URL, cleared: URL) async throws {
+        guard let tools = context.tools else { throw DoviRemuxerError("Shift check requires tools") }
+        let service = context.rpuServiceFor(tools, temp: context.configuration.tempURL)
+        let partial = try service.edit(cleared, json: Data(#"{"scene_cuts":{"2-2":true,"7-7":true,"16-16":true,"22-22":true}}"#.utf8), runner: ToolRunner(timeout: 30))
+        let base = root.appendingPathComponent("Partial shift Base.bin"), donor = root.appendingPathComponent("Partial shift Donor.bin")
+        try FileManager.default.copyItem(at: cuts, to: base)
+        try FileManager.default.copyItem(at: partial, to: donor)
+        let hybrid = HybridModel(configuration: context.configuration), queue = JobQueue()
+        hybrid.load(base: base, donor: donor, context: context)
+        try await waitUntil { !hybrid.busy }
+        hybrid.setOperation(.transfer); hybrid.options.output = .rpu
+        hybrid.options.fix.l5Mode = .manual; hybrid.options.fix.fixL6 = false
+        hybrid.prepare(context: context, queue: queue)
+        try await waitUntil { !hybrid.analyzing }
+        let warning = "Only 3 of 4 cuts match. Base and Donor may be different versions."
+        try expect(hybrid.detectedShift == 2 && hybrid.shiftWarning == warning, "Hybrid reports an automatic shift with a partial match")
+        hybrid.prepare(context: context, queue: queue)
+        try await waitUntil { !hybrid.analyzing }
+        try expect(hybrid.shiftWarning == warning, "Reusing the shift keeps its warning")
+        let reopened = HybridModel(configuration: context.configuration)
+        reopened.load(base: base, donor: donor, context: context)
+        try await waitUntil { !reopened.busy }
+        try expect(reopened.detectedShift == 2 && reopened.shiftWarning == warning, "Returning to the same pair restores the warning")
+        hybrid.setShift(2, session: context.session)
+        try expect(hybrid.shiftWarning == nil, "A manual shift needs no automatic match warning")
     }
 
     @MainActor private static func checkShiftOriginalFallback(context: RemuxModel, root: URL, cuts: URL, shifted: URL) async throws {

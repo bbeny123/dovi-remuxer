@@ -143,7 +143,7 @@ struct InfoRead: Sendable {
                 let source = inputs[side]
                 let ext = source.pathExtension.lowercased()
                 let fps: Double
-                if ["bin", "rpu"].contains(ext) { fps = MediaTime.defaultFPS }
+                if source.isRPU { fps = MediaTime.defaultFPS }
                 else if ext == "hevc", let overrideFPS { fps = overrideFPS }
                 else { fps = try service.videoDetails(source, runner: runner, log: log).fps }
                 return try InfoCuts(source: source, cuts: service.cuts(file, runner: runner, log: log),
@@ -191,7 +191,7 @@ struct InfoRead: Sendable {
                 tools: service.tools, temp: service.temp, runner: runner, log: log))
         case .capture:
             guard let source = inputs.first, captureIndex >= 0 else { throw DoviRemuxerError(localized("Choose a video source and a non-negative frame number.")) }
-            guard !["bin", "rpu"].contains(source.pathExtension.lowercased()) else { throw DoviRemuxerError(localized("Standalone RPU contains no video. Choose a video for the L5 preview.")) }
+            guard !source.isRPU else { throw DoviRemuxerError(localized("Standalone RPU contains no video. Choose a video for the L5 preview.")) }
             let video = try service.videoDetails(source, frameMetadata: l5Settings.toneMap != .none, runner: runner, log: log)
             let rate = source.pathExtension.lowercased() == "hevc" ? overrideFPS ?? video.fps : video.fps
             let frame = try CapturedFrame.keyframe(source, seconds: Double(captureIndex) / rate, toneMap: l5Settings.toneMap, videoDetails: video, tools: service.tools, temp: service.temp, runner: runner, log: log)
@@ -275,7 +275,7 @@ struct InfoRead: Sendable {
                 sections.append(localized("Dolby Vision RPU\n\nNo Dolby Vision RPU metadata found."))
             }
             if !rpuOnly {
-                if ["bin", "rpu"].contains(source.pathExtension.lowercased()) {
+                if source.isRPU {
                     sections.append(localized("MediaInfo\n\nNot applicable — standalone RPU contains no container metadata."))
                 } else {
                     sections.append("MediaInfo\n\n" + (try inspector.fullText(source, runner: runner, log: log)))

@@ -421,7 +421,7 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
             options.remux.workingFiles.baseHEVC.location = .custom
             options.remux.workingFiles.baseHEVC.customDirectory = root.appendingPathComponent("New Base working directory").path
             let resumed = try HybridPlan(base: shifted, asset: request.asset, tracks: request.tracks, options: options)
-            let key = try resumed.workingRecipe(), files = try resumed.workingStore().candidates(.baseHEVC, recipe: key)
+            let key = try resumed.baseHEVCRecipe(resumed.workingRecipe(), losesEL: false), files = try resumed.workingStore().candidates(.baseHEVC, recipe: key)
             try expect(files.first?.verified == true && files.first?.owned == true,
                        "Hybrid can locate owned Base HEVC after a cancelled extraction and working directory change")
         }

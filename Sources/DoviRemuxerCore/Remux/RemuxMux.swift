@@ -32,7 +32,7 @@ enum RemuxMux {
         guard plan.format == .mp4, let seconds = plan.request.options.sampleSeconds else { return plan }
         var request = plan.request
         let tracks = request.chosen
-        let videoSource = tracks.first(where: { $0.kind == .video })?.source
+        let videoSource = tracks.video?.source
         let audioSources = Set(tracks.filter { $0.kind == .audio }.map(\.source))
         for source in plan.sources where audioSources.contains(source) {
             let data = try tools.metadata.read(source, query: .probe, tools: tools, runner: runner, log: log)
