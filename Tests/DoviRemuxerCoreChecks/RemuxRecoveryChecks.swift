@@ -32,7 +32,7 @@ func checkDeletedRemuxOutput(_ root: URL, asset: MediaAsset, tools: Tools, runne
 
 func checkPreparedRemuxRecovery(_ root: URL, asset: MediaAsset, tools: Tools, runner: ToolRunner) throws {
     let manager = FileManager.default
-    for phase in ["before", "after", "missing", "replaced-output", "replaced-stage", "symlink-output"] {
+    for phase in ["discarded", "before", "after", "missing", "replaced-output", "replaced-stage", "symlink-output"] {
         let folder = root.appendingPathComponent("prepared-recovery-" + phase)
         var configuration = Configuration(); configuration.tempDirectory = folder.appendingPathComponent("working").path
         var request = BatchRules(configuration: configuration).request(for: asset, subtitles: [])
@@ -51,6 +51,14 @@ func checkPreparedRemuxRecovery(_ root: URL, asset: MediaAsset, tools: Tools, ru
         var changed = request; changed.options.filename += "-changed"
         try expect(try changed.cachedWorkingFiles(tools: tools).isEmpty,
                    "Working-file previews reject different job settings")
+        if phase == "discarded" {
+            try plan.discardVideoWorkingFiles(tools: tools)
+            try expect(!manager.fileExists(atPath: preparation.output.path) && manager.fileExists(atPath: asset.url.path),
+                       "Removing a stopped MP4 job deletes its prepared MKV and keeps the source")
+            _ = try RemuxJob(tools: tools, runner: runner).run(request)
+            try expect(manager.fileExists(atPath: plan.output.path), "A job added again after removal prepares its video from scratch")
+            continue
+        }
         if phase == "before" {
             var otherTools = configuration; otherTools.tools["ffmpeg"] = tools["ffprobe"].path
             try expect(try request.cachedWorkingFiles(tools: Tools(configuration: otherTools)).isEmpty,

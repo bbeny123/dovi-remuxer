@@ -2,6 +2,29 @@ import Foundation
 import DoviRemuxerCore
 import Synchronization
 
+/// dovi_tool stops reading early here, which breaks FFmpeg's pipe. That still means there is no RPU.
+func checkHDR10Sample(_ root: URL) throws {
+    let tools = try Tools(configuration: Configuration()), source = root.appendingPathComponent("HDR10 slices.mkv")
+    _ = try ToolRunner(timeout: 60).run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=24:duration=3",
+        "-vf", "noise=alls=30:allf=t", "-c:v", "libx265", "-preset", "ultrafast", "-b:v", "20M", "-pix_fmt", "yuv420p10le",
+        "-x265-params", "colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:keyint=24:slices=4:aud=1:log-level=error", source.path]),
+        job: "fixture", stage: "fixture")
+    let sample = root.appendingPathComponent("HDR10.bin")
+    do {
+        _ = try ToolRunner(timeout: 20).pipeline([
+            ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-t", "2", "-c:v", "copy", "-f", "hevc", "pipe:1"]),
+            ToolCommand(tools["dovi_tool"], ["extract-rpu", "-o", sample.path, "-"], allowedExitCodes: [0, 1])
+        ], job: "fixture", stage: "fixture")
+        print("SKIP: dovi_tool read the whole HDR10 sample, so its early stop was not checked")
+    } catch is ToolFailure {}
+    let asset = try Inspector(tools: tools, temp: root).inspect(source, sampleDV: true, runner: ToolRunner(timeout: 20))
+    try expect(asset.tracks[0].dvProfile == nil, "HDR10 without DV passes the profile sample")
+    var options = WatcherOptions(); options.sample = 2
+    let result = try Watcher.probe(source, options: options, temp: root, tools: tools, runner: ToolRunner(timeout: 20))
+    try expect(result.complete && result.summary == nil && result.videoFrames > 0, "Watcher reports No RPU for HDR10 without DV")
+    print("✓ HDR10 without an RPU passes the DV sample and Watcher.")
+}
+
 func checkWatcher(_ root: URL, source: URL, rpu: URL, service: RPUService, runner: ToolRunner) throws {
     func mixedSummary(_ modern: Int) throws -> RPUSummary {
         try RPUSummary(text: "Frames: 8\nProfile: 8\nDM version: 1 + 2 (CM 2.9 and 4.0)\nv2.9 count: 8\nv4.0 count: \(modern)")

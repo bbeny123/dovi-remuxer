@@ -147,6 +147,10 @@ public enum TemporaryStorage {
             guard fd >= 0 else { throw DoviRemuxerError(localized("Cannot lock directory for cleanup.")) }
             defer { flock(fd, LOCK_UN); close(fd) }
             guard acquireSourceLock(fd, LOCK_EX) else { skipped += 1; continue }
+            // Remove the marker last. An interrupted cleanup must leave a directory that the next one recognizes.
+            for file in try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) where file.lastPathComponent != "source.json" {
+                try manager.removeItem(at: file)
+            }
             try manager.removeItem(at: folder); removed += 1
         }
         if removeLocks {

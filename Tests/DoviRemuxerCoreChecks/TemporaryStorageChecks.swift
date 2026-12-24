@@ -66,6 +66,14 @@ func checkTemporaryStorage(_ root: URL) throws {
     }
     let releasedLock = TemporaryStorage.namespace(active).appendingPathComponent(".locks/\(owner.lastPathComponent).lock")
     try expect(manager.fileExists(atPath: releasedLock.path), "Active owner lock survives cleanup")
+    let blocked = owner.appendingPathComponent("blocked")
+    try manager.createDirectory(at: blocked, withIntermediateDirectories: true)
+    try Data().write(to: blocked.appendingPathComponent("file"))
+    try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: blocked.path)
+    let interrupted = Result { try TemporaryStorage.clean(active) }
+    try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocked.path)
+    if case .success = interrupted { throw DoviRemuxerError("Cleanup ignored a file it could not remove") }
+    try expect(manager.fileExists(atPath: owner.appendingPathComponent("source.json").path), "An interrupted cleanup leaves a directory that can be cleaned again")
     try expect(try TemporaryStorage.clean(active).removed == 1 && !manager.fileExists(atPath: owner.path), "unleased source storage can be cleaned")
     try expect(!manager.fileExists(atPath: releasedLock.path), "Manual cleanup removes an unused working lock")
     try expect(manager.fileExists(atPath: foreign.path) && manager.fileExists(atPath: outside.path), "cleanup preserves foreign files and external expensive checkpoints")

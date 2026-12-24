@@ -140,18 +140,20 @@ public enum Watcher {
             if event.level == .tool, event.tool == tools["dovi_tool"].lastPathComponent, event.message.contains("No RPU was found") { absent.markAbsent() }
             else { log(event) }
         }
+        var stoppedEarly = false
         do {
             _ = try runner.pipeline([
                 ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin"] + FFmpegProgress.arguments + ["-i", source.path, "-map", layers.map { "0:\($0.enhancement)" } ?? "0:V:0", "-t", String(options.sample), "-c:v", "copy", "-f", "hevc", "pipe:1"]),
                 ToolCommand(tools["dovi_tool"], ["extract-rpu", "-o", rpu.path, "-"])
             ], job: source.lastPathComponent, stage: localized("Watcher sample"), source: source, log: sink)
-        } catch let failure as ToolFailure where failure.command.executable == tools["dovi_tool"] && failure.exitCode == 1 && absent.absent {
-            // pipeline checks ffmpeg first; a failed producer cannot establish absence.
+        } catch let failure as ToolFailure where absent.explains(failure, tools: tools) {
+            // dovi_tool can rule out an RPU and close the pipe before FFmpeg finishes the sample.
+            stoppedEarly = failure.command.executable == tools["ffmpeg"]
         }
-        let videoFrames = counter.frames ?? 0
+        let videoFrames = max(counter.frames ?? 0, stoppedEarly ? 1 : 0)
         // Timestamped VFR video can cover the whole interval at a lower rate than the stream reports.
         // Raw HEVC has no timestamps, so use its nominal frame count for the interval.
-        let sampleLengthReached = videoFrames > 0 && (counter.outputSeconds.map { $0 + 1 / fps >= options.sample }
+        let sampleLengthReached = stoppedEarly || videoFrames > 0 && (counter.outputSeconds.map { $0 + 1 / fps >= options.sample }
             ?? (videoFrames >= Int(ceil(options.sample * fps))))
         let summary: RPUSummary?, cm: CMStatistics?
         if absent.absent {

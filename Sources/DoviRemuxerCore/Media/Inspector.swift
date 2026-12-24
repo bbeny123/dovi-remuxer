@@ -255,10 +255,14 @@ public final class Inspector: Sendable {
         log(LogEvent(job: input.lastPathComponent, stage: "DV sample", source: input, level: .stage, message: localized("Detecting profile from a 2 s sample.")))
         var extract = ["-v", "error", "-i", input.path, "-map", "0:\(index)", "-t", String(Self.dvProfileSampleSeconds)]
         extract += ["-c:v", "copy", "-f", "hevc", "pipe:1"]
-        _ = try runner.pipeline([
-            ToolCommand(tools["ffmpeg"], extract),
-            ToolCommand(tools["dovi_tool"], ["extract-rpu", "-o", rpu.path, "-"], allowedExitCodes: [0, 1])
-        ], job: input.lastPathComponent, stage: "DV sample", source: input, log: forward)
+        do {
+            _ = try runner.pipeline([
+                ToolCommand(tools["ffmpeg"], extract),
+                ToolCommand(tools["dovi_tool"], ["extract-rpu", "-o", rpu.path, "-"], allowedExitCodes: [0, 1])
+            ], job: input.lastPathComponent, stage: "DV sample", source: input, log: forward)
+        } catch let failure as ToolFailure where diagnostic.explains(failure, tools: tools) {
+            // dovi_tool can rule out an RPU and close the pipe before FFmpeg finishes the sample.
+        }
         var profile: Int?
         if !diagnostic.absent {
             let summary = try runner.run(ToolCommand(tools["dovi_tool"], ["info", "-s", rpu.path]), job: input.lastPathComponent, stage: "DV sample", source: input, capture: true, log: log)

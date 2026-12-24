@@ -1,7 +1,57 @@
 import Foundation
 import DoviRemuxerCore
 
+/// The tool must not outlive a crashed app, and its guard must not outlive the tool.
+private func checkToolLifetime() throws {
+    let helper = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("dovi_remuxer_process")
+    func start(_ seconds: String) throws -> (app: Process, tool: pid_t) {
+        let app = Process(), output = Pipe()
+        app.executableURL = URL(fileURLWithPath: "/bin/sh")
+        app.arguments = ["-c", #""$1" /bin/sleep "$2" & echo $!; wait"#, "sh", helper.path, seconds]
+        app.standardOutput = output
+        try app.run()
+        guard let line = String(data: output.fileHandleForReading.availableData, encoding: .utf8),
+              let tool = pid_t(line.trimmingCharacters(in: .whitespacesAndNewlines)) else { throw DoviRemuxerError("Missing tool process") }
+        return (app, tool)
+    }
+    func groupEnds(_ tool: pid_t) -> Bool {
+        for _ in 0..<100 { if kill(-tool, 0) != 0 { return true }; usleep(20_000) }
+        return false
+    }
+    let crashed = try start("30")
+    usleep(300_000)
+    try expect(kill(-crashed.tool, 0) == 0, "The tool runs while its app is alive")
+    kill(crashed.app.processIdentifier, SIGKILL)
+    let ended = groupEnds(crashed.tool)
+    if !ended { kill(-crashed.tool, SIGKILL) }
+    try expect(ended, "A killed app takes its running tool with it")
+    let finished = try start("0.2")
+    finished.app.waitUntilExit()
+    try expect(finished.app.terminationStatus == 0 && groupEnds(finished.tool), "Nothing stays behind after a tool ends normally")
+}
+
+private func checkSlowFFmpeg() throws {
+    let tool = FileManager.default.temporaryDirectory.appendingPathComponent("slow-ffmpeg-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: tool) }
+    try "#!/bin/sh\nexec /bin/sleep 20\n".write(to: tool, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
+    var config = Configuration(); config.tools["ffmpeg"] = tool.path
+    do { try Tools(configuration: config).validateFFmpegTools(); throw DoviRemuxerError("A stalled FFmpeg was accepted") }
+    catch let error as DoviRemuxerError {
+        try expect(error.message == "FFmpeg did not respond in time.", "A stalled FFmpeg is not reported as a wrong version: \(error.message)")
+    }
+}
+
 func checkToolDeadlines() throws {
+    try checkToolLifetime()
+    try checkSlowFFmpeg()
+    do {
+        _ = try ToolRunner(timeout: 5).pipeline([ToolCommand(URL(fileURLWithPath: "/usr/bin/yes"), []), ToolCommand(URL(fileURLWithPath: "/usr/bin/false"), [])],
+                                                job: "Failure check", stage: "Pipe")
+        throw DoviRemuxerError("A failed pipeline was accepted")
+    } catch let error as ToolFailure {
+        try expect(error.localizedDescription.contains("yes (13), false (1)"), "A pipeline error names every failed tool")
+    }
     let release = FileManager.default.temporaryDirectory.appendingPathComponent("live-output-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: release) }
     _ = try ToolRunner(timeout: 5).run(ToolCommand(URL(fileURLWithPath: "/bin/sh"), ["-c",

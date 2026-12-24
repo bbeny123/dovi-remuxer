@@ -7,6 +7,7 @@
 "#%lld" = "#%lld";
 "#%lld · %@" = "#%lld · %@";
 "%@ 9.1 or later is required. Found %@." = "%@ 9.1 or later is required. Found %@.";
+"%@ did not respond in time." = "%@ did not respond in time.";
 "%@ exited with code %d. See the log for stage %@." = "%@ exited with code %d. See the log for stage %@.";
 "%@ languages" = "%@ languages";
 "%@ nits" = "%@ nits";
@@ -1224,6 +1225,7 @@
 "Process RPUs" = "Process RPUs";
 "Processed RPU after injection into Base" = "Processed RPU after injection into Base";
 "Processed RPU after synchronization, trimming and L5/L6 normalization" = "Processed RPU after synchronization, trimming and L5/L6 normalization";
+"Processing queue jobs" = "Processing queue jobs";
 "Profile" = "Profile";
 "Profile 5 RPU injection is blocked. Use level transfer or RPU output." = "Profile 5 RPU injection is blocked. Use level transfer or RPU output.";
 "Profile 7 RPU requires a Profile 7 Base with an enhancement layer." = "Profile 7 RPU requires a Profile 7 Base with an enhancement layer.";
@@ -1634,6 +1636,7 @@
 "Tool response exceeds the 16 MB metadata limit." = "Tool response exceeds the 16 MB metadata limit.";
 "Tool settings changed. Add the files again." = "Tool settings changed. Add the files again.";
 "Tools" = "Tools";
+"Tools failed: %@. See the log for stage %@." = "Tools failed: %@. See the log for stage %@.";
 "Tools unavailable" = "Tools unavailable";
 "Top" = "Top";
 "Top %@ · Bottom %@ · Left %@ · Right %@" = "Top %@ · Bottom %@ · Left %@ · Right %@";

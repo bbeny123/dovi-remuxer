@@ -119,8 +119,13 @@ extension RemuxPlan {
         try request.cachedWorkingFiles(includingMuxWith: tools, using: self)
     }
 
-    public func discardVideoWorkingFiles() throws {
-        guard preparesVideo else { return }
+    public func discardVideoWorkingFiles(tools: Tools) throws {
+        guard preparesVideo else {
+            // Raw HEVC for MP4 is kept in a verified MKV outside the RPU workspace.
+            guard rawVideoForMP4 != nil, let file = try cachedWorkingFiles(tools: tools)[.muxMKV] else { return }
+            try FileManager.default.removeItem(atPath: file.path)
+            return
+        }
         let (kind, _) = try RemuxRPUJob.operation(self)
         let root = request.options.tempDirectory, input = request.asset.url
         let folder = try TemporaryStorage.operationDirectory(input, kind: kind, root: root)

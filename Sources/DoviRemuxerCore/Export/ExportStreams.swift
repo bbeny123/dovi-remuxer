@@ -144,7 +144,7 @@ extension ExportJob {
             if canDemuxFromFull, let existingFull, let layered {
                 if layered {
                     _ = try runner.run(plan.demuxCommand(source: existingFull.path, outputs: layers, tools: tools), job: input.lastPathComponent, stage: localized("HEVC layers"), source: input, log: log)
-                } else if let bl = hevc[.base] { try FileManager.default.copyItem(at: existingFull, to: bl) }
+                } else if let bl = hevc[.base] { try runner.copyFile(existingFull, to: bl) }
                 return true
             }
             let streamedLayers = inspectLayers && plan.enhancementLayer == true && !layers.isEmpty
@@ -217,7 +217,7 @@ extension ExportJob {
                         if manager.fileExists(atPath: output.path) { try manager.removeItem(at: output) }
                     }
                     if streamedLayers, !includesFull, let bl = hevc[.base] {
-                        if let existingFull { try manager.copyItem(at: existingFull, to: bl) }
+                        if let existingFull { try runner.copyFile(existingFull, to: bl) }
                         else { try run(hevc: [.base: bl], tracks: [], outputs: []) }
                     }
                 } else if !streamedLayers, !layers.isEmpty {

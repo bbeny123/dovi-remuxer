@@ -19,7 +19,12 @@ final class WritingApplicationCache: @unchecked Sendable {
     func validate(_ name: String, at tool: URL, runner: ToolRunner) throws {
         let displayName = name == "ffmpeg" ? "FFmpeg" : name
         let prefix = name + " version "
-        guard let banner = (try? version(tool, runner: runner))?.banner,
+        let version = try? version(tool, runner: runner)
+        if version == nil {
+            do { try runner.checkCancellation() }
+            catch is DoviRemuxerError { throw DoviRemuxerError(localized("\(displayName) did not respond in time.")) }
+        }
+        guard let banner = version?.banner,
               banner.hasPrefix(prefix),
               let release = banner.dropFirst(prefix.count).split(whereSeparator: \.isWhitespace).first,
               let match = release.prefixMatch(of: #/n?(\d+)\.(\d+)/#),

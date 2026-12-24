@@ -195,16 +195,16 @@ fileprivate struct JobLeases: Sendable {
         if job.status == .waiting { job.finish(.stopped); job.completion?(job) }
     }
     private func discardVideoWorkingFiles(_ job: QueuedJob) {
-        guard job.status != .done, let plan = job.value, plan.fixesRPU || plan.restoresMKVDV else { return }
+        guard job.status != .done, let plan = job.value else { return }
         // Two entries for the same destination can represent the same resumable workspace.
         guard !jobs.contains(where: {
             $0.status != .done && $0.input == job.input && $0.task.temp.standardizedFileURL == job.task.temp.standardizedFileURL
                 && $0.value?.output == plan.output
         }) else { return }
-        let previous = pendingRemuxCleanup
+        let previous = pendingRemuxCleanup, tools = job.tools
         pendingRemuxCleanup = Task.detached(priority: .utility) {
             await previous?.value
-            try? plan.discardVideoWorkingFiles()
+            try? plan.discardVideoWorkingFiles(tools: tools)
         }
     }
     func resume(_ job: QueuedJob) throws {
@@ -249,6 +249,9 @@ fileprivate struct JobLeases: Sendable {
         Task {
             // A re-added job can use the same lock as the removed job's cleanup.
             await cleanup?.value
+            // Keeps the Mac awake for the job. The display can still sleep.
+            let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: localized("Processing queue jobs"))
+            defer { ProcessInfo.processInfo.endActivity(activity) }
             let pending = Mutex<[LogEvent]>([])
             let flush: @MainActor @Sendable () -> Void = {
                 job.append(pending.withLock { batch in

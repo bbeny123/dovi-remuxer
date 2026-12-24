@@ -28,7 +28,7 @@ func checkSharedRemuxHEVC(_ root: URL, request original: RemuxRequest, tools: To
     let sharedFile = try interruptAtMux(second)
     try expect(originalFile.path != sharedFile.path && originalFile.identity == sharedFile.identity,
                "Independent Remux jobs own separate links to the same corrected HEVC")
-    try second.plan().discardVideoWorkingFiles()
+    try second.plan().discardVideoWorkingFiles(tools: tools)
     try expect(!FileManager.default.fileExists(atPath: sharedFile.path)
                && (try FileStamp(URL(fileURLWithPath: originalFile.path))) == originalFile,
                "Discarding one job removes its link while leaving the other job resumable")

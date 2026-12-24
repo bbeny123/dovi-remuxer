@@ -5,7 +5,10 @@ public struct ToolFailure: LocalizedError {
     public let command: ToolCommand
     public let exitCode: Int32
     public let stage: String
+    /// Every tool that failed in the pipeline. A failing consumer also breaks its producer.
+    var failures: [String] = []
     public var errorDescription: String? {
+        failures.count > 1 ? localized("Tools failed: \(failures.joined(separator: ", ")). See the log for stage \(stage).") :
         localized("\(command.executable.lastPathComponent) exited with code \(exitCode). See the log for stage \(stage).")
     }
 }
@@ -274,7 +277,9 @@ public final class ToolRunner: @unchecked Sendable {
         try checkCancellation()
         for (i, p) in children.enumerated() {
             guard commands[i].allowedExitCodes.contains(p.terminationStatus) else {
-                throw ToolFailure(command: commands[i], exitCode: p.terminationStatus, stage: stage)
+                let failures = zip(commands, children).filter { !$0.allowedExitCodes.contains($1.terminationStatus) }
+                    .map { "\($0.executable.lastPathComponent) (\($1.terminationStatus))" }
+                throw ToolFailure(command: commands[i], exitCode: p.terminationStatus, stage: stage, failures: failures)
             }
             if p.terminationStatus == 1 && commands[i].executable.lastPathComponent == "mkvmerge" {
                 log(LogEvent(job: job, stage: stage, source: source, level: .warning, message: localized("Tool completed the stage with warnings.")))
@@ -286,6 +291,26 @@ public final class ToolRunner: @unchecked Sendable {
             log(LogEvent(job: job, stage: stage, source: source, level: .stage, message: localized("Completed in \(elapsed) s")))
         }
         return data
+    }
+}
+
+extension ToolRunner {
+    /// Clones on the same APFS volume. Elsewhere copying a movie takes minutes, so Stop interrupts it.
+    func copyFile(_ source: URL, to destination: URL) throws {
+        try checkCancellation()
+        let state = copyfile_state_alloc()
+        defer { copyfile_state_free(state) }
+        let status: copyfile_callback_t = { _, _, _, _, _, context in
+            let runner = Unmanaged<ToolRunner>.fromOpaque(context!).takeUnretainedValue()
+            return (try? runner.checkCancellation()) == nil ? COPYFILE_QUIT : COPYFILE_CONTINUE
+        }
+        copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CB), unsafeBitCast(status, to: UnsafeRawPointer.self))
+        copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CTX), Unmanaged.passUnretained(self).toOpaque())
+        guard copyfile(source.resolvingSymlinksInPath().path, destination.path, state, copyfile_flags_t(COPYFILE_CLONE)) == 0 else {
+            let code = errno
+            try checkCancellation()
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+        }
     }
 }
 

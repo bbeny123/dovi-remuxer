@@ -318,7 +318,7 @@ extension HybridJob {
                     try workspace.stage("HEVC output", inputs: [video], settings: filter ?? "", outputs: outputs) { staging in
                         if isMKV || filter != nil {
                             try copyHEVC(video, to: staging[0], filter: filter, stage: "HEVC output")
-                        } else { try FileManager.default.copyItem(at: video, to: staging[0]) }
+                        } else { try runner.copyFile(video, to: staging[0]) }
                     }
                 }
                 return ([video], files)

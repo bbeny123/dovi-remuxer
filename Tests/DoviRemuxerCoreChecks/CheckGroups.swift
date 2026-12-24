@@ -24,6 +24,7 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkL5Detection(folder)
         try checkWorkspace(folder)
         try checkPGS(folder)
+        try checkHDR10Sample(folder)
         try checkWorkingFiles(fixtureDirectory(in: folder.path, prefix: "working-files-"))
         try checkSubtitleMedia(fixtureDirectory(in: folder.path, prefix: "subtitle-media-"))
     })
