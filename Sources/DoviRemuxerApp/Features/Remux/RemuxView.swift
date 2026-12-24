@@ -37,12 +37,12 @@ struct RemuxSourcesView: View {
     let display: RemuxWorkspace.DisplayPlanning
     @State private var reviewSource: URL?
     var body: some View {
+        // SwiftUI compares what actions capture. Capturing self would compare every plan for every card.
+        let model = model, remux = remux
         let rules = display.rules
         VStack(alignment: .leading, spacing: 12) {
-            SourceListHeader(selection: remux.items.map { item in
-                Binding(get: { remux.items.first { $0.id == item.id }?.selected ?? false }, set: { value in
-                    if let i = remux.items.firstIndex(where: { $0.id == item.id }) { remux.items[i].selected = value }
-                })
+            SourceListHeader(selected: remux.items.count(where: \.selected), count: remux.items.count, selectAll: { value in
+                for i in remux.items.indices { remux.items[i].selected = value }
             }, clearDisabled: remux.items.isEmpty && remux.roots.isEmpty,
                 history: model.session.availableHistory(excluding: remux.items.map(\.url), types: Batch.inputExtensions),
                 clear: {
@@ -97,6 +97,7 @@ struct RemuxSourcesView: View {
         }
     }
     private func binding(_ source: RemuxSource, index: Int) -> Binding<RemuxSource> {
+        let remux = remux
         func position() -> Int? {
             if remux.items.indices.contains(index), remux.items[index].inclusion === source.inclusion { return index }
             return remux.items.firstIndex { $0.inclusion === source.inclusion }

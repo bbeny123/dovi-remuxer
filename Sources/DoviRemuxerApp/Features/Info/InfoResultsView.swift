@@ -284,8 +284,7 @@ struct InfoShiftControl: View {
             if let source = info.analysisInputs.last {
                 let error = info.analysisShiftError(source)
                 if let issue = error ?? info.analysisShiftWarning(source) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(error == nil ? Color.orange : .red)
-                        .fastHelp(issue).accessibilityLabel(issue)
+                    WarningIcon(text: issue, color: error == nil ? Color.orange : .red)
                 }
             }
         }

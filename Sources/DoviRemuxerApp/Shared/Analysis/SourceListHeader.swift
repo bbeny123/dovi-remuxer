@@ -16,7 +16,9 @@ struct AnalysisSourcesHeader<Actions: View>: View {
 }
 
 struct SourceListHeader: View {
-    let selection: [Binding<Bool>]
+    let selected: Int
+    let count: Int
+    let selectAll: (Bool) -> Void
     let clearDisabled: Bool
     let history: [SourceSession.Source]
     let clear: () -> Void
@@ -25,9 +27,11 @@ struct SourceListHeader: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            Toggle(sources: selection, isOn: \.self) {
-                Text(localized("Sources · \(selection.filter { $0.wrappedValue }.count)/\(selection.count)")).font(.headline)
-            }.toggleStyle(.checkbox).disabled(selection.isEmpty)
+            // Two values give the native mixed state without a binding per source.
+            Toggle(sources: [Binding(get: { selected > 0 }, set: selectAll),
+                             Binding(get: { count > 0 && selected == count }, set: { _ in })], isOn: \.self) {
+                Text(localized("Sources · \(selected)/\(count)")).font(.headline)
+            }.toggleStyle(.checkbox).disabled(count == 0)
             Spacer(minLength: 4)
             SourceClearButton(disabled: clearDisabled, clear: clear)
             SourceAddButton(sources: history, browse: add, choose: useHistory)

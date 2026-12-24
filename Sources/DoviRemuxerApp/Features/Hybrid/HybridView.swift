@@ -54,8 +54,7 @@ struct HybridView: View {
                                     .buttonStyle(.plain).textHover()
                                 HybridOutputResetButton(hybrid: hybrid, section: .tracks)
                                 if let warning = hybrid.donorFPSWarning {
-                                    Image(systemName: "exclamationmark.triangle.fill")
-                                        .foregroundStyle(.orange).fastHelp(warning).accessibilityLabel(warning)
+                                    WarningIcon(text: warning)
                                 }
                                 Spacer(minLength: 0)
                                 if hybrid.donorTimingNeeded && !hybrid.donorRPUTimingNeeded {

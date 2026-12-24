@@ -556,7 +556,7 @@ struct AppView: View {
         HStack(spacing: 8) {
             DiskSpaceIndicator(allocations: allocations)
             if let warning {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 14)).foregroundStyle(.orange).fastHelp(warning)
+                WarningIcon(text: warning).font(.system(size: 14))
             }
             Button(queue.hasWork ? localized("Add to queue") : localized("Run / resume"), systemImage: queue.hasWork ? "plus" : "play.fill", action: action)
                 .buttonStyle(.hoverProminent).disabled(!enabled).keyboardShortcut(.return, modifiers: .command)

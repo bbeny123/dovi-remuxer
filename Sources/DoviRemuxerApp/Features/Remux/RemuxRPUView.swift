@@ -133,10 +133,11 @@ struct RemuxSourceRPUView: View {
             json = nil
             guard effective.l5 == .file, let file = effective.l5File else { return }
             let identity = jsonIdentity
-            let result = Result {
-                let video = source.tracks.first { $0.kind == .video && $0.selected }
-                return try L5Configuration.read(file, width: video?.width, height: video?.height)
-            }
+            let video = source.tracks.first { $0.kind == .video && $0.selected }
+            let result = await Task.detached(priority: .utility) {
+                Result { try L5Configuration.read(file, width: video?.width, height: video?.height) }
+            }.value
+            guard !Task.isCancelled else { return }
             json = (identity, result)
         }
     }

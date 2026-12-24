@@ -48,7 +48,8 @@ struct ExportView: View {
     }
     private func inputs(previews: [URL: Result<ExportPlan, Error>], statuses: [URL: JobStatus]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            SourceListHeader(selection: export.items.map { source in sourceBinding(source).selected },
+            SourceListHeader(selected: export.items.count(where: \.selected), count: export.items.count,
+                selectAll: { value in for i in export.items.indices { export.items[i].selected = value } },
                 clearDisabled: export.items.isEmpty && export.roots.isEmpty,
                 history: context.session.availableHistory(excluding: export.items.map(\.url), types: ExportPlan.inputExtensions),
                 clear: { export.clear() }, add: { export.choose(context) },

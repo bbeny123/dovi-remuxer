@@ -12,8 +12,7 @@ struct FrameTrimControl<Input: View>: View {
             input().frame(width: 55)
             Group {
                 if let issue {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                        .fastHelp(issue).accessibilityLabel(issue)
+                    WarningIcon(text: issue, color: .red)
                 } else { InfoTip(text: help) }
             }.frame(width: 14, height: 14)
         }.fixedSize()

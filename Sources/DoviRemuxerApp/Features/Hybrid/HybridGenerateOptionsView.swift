@@ -64,9 +64,8 @@ struct HybridGenerateOptionsView: View {
                                         }, values: movie == nil ? [true, false] : [hybrid.generationOptions.reconstructFEL])
                                 .disabled(hybrid.selectedProRes != nil)
                             if let warning = issues.fel ?? (!hybrid.generationOptions.reconstructFEL ? localized("The enhancement layer is excluded from analysis.") : nil) {
-                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                                WarningIcon(text: warning)
                                     .frame(width: 24, height: 24)
-                                    .fastHelp(warning).accessibilityLabel(warning)
                             }
                         }
                     }
@@ -76,15 +75,13 @@ struct HybridGenerateOptionsView: View {
             HStack(spacing: 6) {
                 Text(localized("Dovi analysis")).font(.headline)
                 if let issue = issues.analysis {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        .fastHelp(issue).accessibilityLabel(issue)
+                    WarningIcon(text: issue)
                 }
                 Spacer(minLength: 8)
                 Toggle(localized("Check frame count"), isOn: $hybrid.generationOptions.validateRPUFrames).fixedSize()
                     .help(localized("Checks that the source RPU and ProRes have the same frame count. Turn off to trim the working RPU or repeat its last frame to match ProRes. The source RPU stays unchanged."))
                 if let warning = hybrid.generationPrepared?.frameCountWarning {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        .fastHelp(warning).accessibilityLabel(warning)
+                    WarningIcon(text: warning)
                 }
             }.frame(minHeight: 24)
             setting(localized("MDL"), tip: localized("Auto uses RPU metadata or the source mastering display to choose the analysis mastering level.")
@@ -93,9 +90,8 @@ struct HybridGenerateOptionsView: View {
                     PopUpPicker(title: localized("MDL"), selection: $hybrid.generationOptions.mastering,
                                 labels: { $0?.name ?? localized("Auto") }, values: [nil] + MasteringDisplay.allCases.map(Optional.some))
                     if let prepared = hybrid.generationPrepared, prepared.mastering == nil {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        WarningIcon(text: prepared.masteringSource)
                             .frame(width: 24, height: 24)
-                            .fastHelp(prepared.masteringSource).accessibilityLabel(prepared.masteringSource)
                     }
                 }
             }

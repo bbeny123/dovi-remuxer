@@ -78,8 +78,7 @@ struct InfoSourcesView: View {
                             .help(localized("Leave blank for Auto. 0 means no shift. +24 means reference frame 1000 matches source frame 1024."))
                         let error = info.analysisShiftError(source)
                         if let issue = error ?? info.analysisShiftWarning(source) {
-                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(error == nil ? Color.orange : .red)
-                                .fastHelp(issue).accessibilityLabel(issue)
+                            WarningIcon(text: issue, color: error == nil ? Color.orange : .red)
                         }
                     }.font(.caption).contentShape(Rectangle()).onTapGesture { }
                     Spacer(minLength: 0)

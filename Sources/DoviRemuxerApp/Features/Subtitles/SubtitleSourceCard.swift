@@ -50,8 +50,7 @@ struct SubtitleSourceCard: View {
                 HStack(spacing: 3) {
                     if source.loading { ActivityIndicator(active: true) }
                     if let failure = source.failure {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                            .fastHelp(failure).accessibilityLabel(failure)
+                        WarningIcon(text: failure)
                     }
                     if !source.loading, source.group != nil, source.document != nil {
                         similaritySlot.padding(.horizontal, 2)
