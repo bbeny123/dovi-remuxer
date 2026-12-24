@@ -26,19 +26,19 @@ public struct ExportDefaults: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        kinds = try c.decodeIfPresent(Set<ExportKind>.self, forKey: .kinds) ?? kinds
-        layers = try c.decodeIfPresent(Set<HEVCLayer>.self, forKey: .layers) ?? layers
-        audioLanguages = try c.decodeIfPresent([String].self, forKey: .audioLanguages) ?? audioLanguages
-        srtLanguages = try c.decodeIfPresent([String].self, forKey: .srtLanguages) ?? srtLanguages
-        pgsLanguages = try c.decodeIfPresent([String].self, forKey: .pgsLanguages) ?? pgsLanguages
-        audioAllLanguages = try c.decodeIfPresent(Bool.self, forKey: .audioAllLanguages) ?? audioAllLanguages
-        srtAllLanguages = try c.decodeIfPresent(Bool.self, forKey: .srtAllLanguages) ?? srtAllLanguages
-        pgsAllLanguages = try c.decodeIfPresent(Bool.self, forKey: .pgsAllLanguages) ?? pgsAllLanguages
-        maximumY = try c.decodeIfPresent(Int.self, forKey: .maximumY) ?? maximumY
-        automaticPictures = try c.decodeIfPresent(Bool.self, forKey: .automaticPictures) ?? automaticPictures
-        pictureTimes = try c.decodeIfPresent(String.self, forKey: .pictureTimes) ?? pictureTimes
-        toneMap = try c.decodeIfPresent(HDRToneMap.self, forKey: .toneMap) ?? toneMap
-        fps = try c.decodeIfPresent(String.self, forKey: .fps) ?? fps
+        try c.read(&kinds, .kinds)
+        try c.read(&layers, .layers)
+        try c.read(&audioLanguages, .audioLanguages)
+        try c.read(&srtLanguages, .srtLanguages)
+        try c.read(&pgsLanguages, .pgsLanguages)
+        try c.read(&audioAllLanguages, .audioAllLanguages)
+        try c.read(&srtAllLanguages, .srtAllLanguages)
+        try c.read(&pgsAllLanguages, .pgsAllLanguages)
+        try c.read(&maximumY, .maximumY)
+        try c.read(&automaticPictures, .automaticPictures)
+        try c.read(&pictureTimes, .pictureTimes)
+        try c.read(&toneMap, .toneMap)
+        try c.read(&fps, .fps)
     }
     public func validate() throws {
         guard maximumY >= 0 else { throw DoviRemuxerError(localized("Topsubs Y threshold must not be negative.")) }

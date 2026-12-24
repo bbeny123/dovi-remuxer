@@ -210,7 +210,7 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { context.remux.currentPlanning != nil }
         try expect(context.canRun, "Remux can prepare an unread selected movie at Run")
         let prepared = try await context.prepareSubmissions()
-        try expect(prepared.count == 1 && (try? prepared[0].plan.get()) != nil
+        try expect(prepared.count == 1
                    && context.remux.items.first { $0.url == remuxUnread }?.status == .ready,
                    "Remux Run prepares a valid plan after reading missing metadata")
         print("PASS: Export per-source analysis, PNG percentages, source conflicts, no-op HEVC and global Export/Remux validation")

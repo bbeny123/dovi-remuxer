@@ -47,6 +47,10 @@ struct WindowTitlebar: NSViewRepresentable {
             attachedWindow = window
             guard let window else { return }
             window.titleVisibility = .hidden
+            // Closing the only window quits the app. Ask first, while the window can still stay open.
+            if let close = window.standardWindowButton(.closeButton) {
+                close.target = NSApp; close.action = #selector(NSApplication.terminate(_:))
+            }
             for accessory in accessories { window.addTitlebarAccessoryViewController(accessory) }
         }
 

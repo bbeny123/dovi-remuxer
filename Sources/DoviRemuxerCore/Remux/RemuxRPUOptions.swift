@@ -34,16 +34,16 @@ public struct RemuxRPUOptions: Hashable, Codable, Sendable {
     public init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? enabled
+        try c.read(&enabled, .enabled)
         offset = try c.decodeIfPresent(Int.self, forKey: .offset)
-        l5 = try c.decodeIfPresent(RemuxL5Mode.self, forKey: .l5) ?? l5
+        try c.read(&l5, .l5)
         area = try c.decodeIfPresent(ActiveArea.Defaults.self, forKey: .area)?.value ?? area
         l5File = try c.decodeIfPresent(URL.self, forKey: .l5File)
-        fixL6 = try c.decodeIfPresent(Bool.self, forKey: .fixL6) ?? fixL6
-        firstCut = try c.decodeIfPresent(Bool.self, forKey: .firstCut) ?? firstCut
-        edgeCuts = try c.decodeIfPresent(Bool.self, forKey: .edgeCuts) ?? edgeCuts
-        lastCut = try c.decodeIfPresent(Bool.self, forKey: .lastCut) ?? lastCut
-        saveRPU = try c.decodeIfPresent(Bool.self, forKey: .saveRPU) ?? saveRPU
+        try c.read(&fixL6, .fixL6)
+        try c.read(&firstCut, .firstCut)
+        try c.read(&edgeCuts, .edgeCuts)
+        try c.read(&lastCut, .lastCut)
+        try c.read(&saveRPU, .saveRPU)
     }
     public var active: Bool { enabled && ((offset ?? 0) != 0 || l5 != .keep || fixL6 || firstCut || edgeCuts || lastCut) }
     public func applies(to track: Track) -> Bool {

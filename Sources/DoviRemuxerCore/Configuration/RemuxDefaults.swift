@@ -24,19 +24,19 @@ public struct RemuxDefaults: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        format = try c.decodeIfPresent(OutputFormat.self, forKey: .format) ?? format
-        audioLanguages = try c.decodeIfPresent([String].self, forKey: .audioLanguages) ?? audioLanguages
-        srtLanguages = try c.decodeIfPresent([String].self, forKey: .srtLanguages) ?? srtLanguages
-        pgsLanguages = try c.decodeIfPresent([String].self, forKey: .pgsLanguages) ?? pgsLanguages
-        audioAllLanguages = try c.decodeIfPresent(Bool.self, forKey: .audioAllLanguages) ?? audioAllLanguages
-        srtAllLanguages = try c.decodeIfPresent(Bool.self, forKey: .srtAllLanguages) ?? srtAllLanguages
-        pgsAllLanguages = try c.decodeIfPresent(Bool.self, forKey: .pgsAllLanguages) ?? pgsAllLanguages
-        autoSubtitles = try c.decodeIfPresent(Bool.self, forKey: .autoSubtitles) ?? autoSubtitles
-        keepChapters = try c.decodeIfPresent(Bool.self, forKey: .keepChapters) ?? keepChapters
-        keepAttachments = try c.decodeIfPresent(Bool.self, forKey: .keepAttachments) ?? keepAttachments
-        rpu = try c.decodeIfPresent(RemuxRPUOptions.self, forKey: .rpu) ?? rpu
+        try c.read(&format, .format)
+        try c.read(&audioLanguages, .audioLanguages)
+        try c.read(&srtLanguages, .srtLanguages)
+        try c.read(&pgsLanguages, .pgsLanguages)
+        try c.read(&audioAllLanguages, .audioAllLanguages)
+        try c.read(&srtAllLanguages, .srtAllLanguages)
+        try c.read(&pgsAllLanguages, .pgsAllLanguages)
+        try c.read(&autoSubtitles, .autoSubtitles)
+        try c.read(&keepChapters, .keepChapters)
+        try c.read(&keepAttachments, .keepAttachments)
+        try c.read(&rpu, .rpu)
         rpu.offset = nil
-        useDetectedL5 = try c.decodeIfPresent(Bool.self, forKey: .useDetectedL5) ?? useDetectedL5
+        try c.read(&useDetectedL5, .useDetectedL5)
     }
     public func validate() throws {
         guard rpu.l5 != .file, rpu.l5File == nil else {

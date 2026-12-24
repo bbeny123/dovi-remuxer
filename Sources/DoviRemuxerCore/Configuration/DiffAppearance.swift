@@ -17,13 +17,13 @@ public struct DiffAppearance: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        fontSize = try c.decodeIfPresent(Int.self, forKey: .fontSize) ?? fontSize
-        colorText = try c.decodeIfPresent(Bool.self, forKey: .colorText) ?? colorText
-        background = try c.decodeIfPresent(Bool.self, forKey: .background) ?? background
-        bold = try c.decodeIfPresent(Bool.self, forKey: .bold) ?? bold
-        underline = try c.decodeIfPresent(Bool.self, forKey: .underline) ?? underline
-        italic = try c.decodeIfPresent(Bool.self, forKey: .italic) ?? italic
-        jumpByLine = try c.decodeIfPresent(Bool.self, forKey: .jumpByLine) ?? jumpByLine
+        try c.read(&fontSize, .fontSize)
+        try c.read(&colorText, .colorText)
+        try c.read(&background, .background)
+        try c.read(&bold, .bold)
+        try c.read(&underline, .underline)
+        try c.read(&italic, .italic)
+        try c.read(&jumpByLine, .jumpByLine)
         try validate()
     }
     func validate() throws {

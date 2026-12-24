@@ -23,7 +23,7 @@ extension RemuxModel {
         return sources.map { ($0.url, result.previews[$0.url]!) }
     }
 
-    func prepareSubmissions(enqueuingTo queue: JobQueue? = nil) async throws -> [(input: URL, plan: Result<RemuxPlan, Error>)] {
+    func prepareSubmissions(enqueuingTo queue: JobQueue? = nil) async throws -> [(input: URL, plan: RemuxPlan)] {
         guard let tools else { throw DoviRemuxerError(localized("Check the tool paths in Settings → Tools.")) }
         guard canPrepareRemux else { throw DoviRemuxerError(localized("Check remux inputs and settings.")) }
         let snapshot = submissionSnapshot, rules = remux.rules
@@ -64,31 +64,27 @@ extension RemuxModel {
         }
         if configuration.rememberOutputDirectory { remux.directories.rememberOutput() }
         let sources = remux.selectedPlanningSources
-        var prepared: [(input: URL, plan: Result<RemuxPlan, Error>)] = []
+        var prepared: [(input: URL, plan: RemuxPlan)] = []
         for item in submissions {
-            do {
-                let plan = try item.plan.get()
-                let identified = try await Task.detached { [weak self] in
-                    try plan.request.identifyForMKV(tools: tools, runner: runner) { event in Task { @MainActor in self?.append(event) } }.plan()
-                }.value
-                try runner.checkCancellation()
-                prepared.append((item.input, .success(identified)))
-            } catch is CancellationError { throw CancellationError() }
-            catch { prepared.append((item.input, .failure(error))) }
+            let plan = try item.plan.get()
+            let identified = try await Task.detached { [weak self] in
+                try plan.request.identifyForMKV(tools: tools, runner: runner) { event in Task { @MainActor in self?.append(event) } }.plan()
+            }.value
+            try runner.checkCancellation()
             try validate()
+            prepared.append((item.input, identified))
         }
-        let identified = try prepared.map { try $0.plan.get() }
         let drafts = try Dictionary(uniqueKeysWithValues: submissions.map { ($0.input, try $0.plan.get().request) })
         let service = queue.map { _ in rpuServiceFor(tools, temp: rules.tempDirectory) }
         let jobs = try await runner.waitFor(Task.detached(priority: .userInitiated) { [prepared] () -> [JobQueue.PreparedJob] in
-            for plan in identified {
+            for entry in prepared {
                 try Task.checkCancellation()
-                try plan.checkExistingOutput()
+                try entry.plan.checkExistingOutput()
             }
             guard let service else { return [] }
             return try prepared.map { entry in
                 try Task.checkCancellation()
-                return try JobQueue.PreparedJob(JobTask(input: entry.input, plan: entry.plan, tools: tools,
+                return try JobQueue.PreparedJob(JobTask(input: entry.input, plan: .success(entry.plan), tools: tools,
                     temp: rules.tempDirectory, service: service, draft: drafts[entry.input]))
             }
         })

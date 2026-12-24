@@ -19,8 +19,8 @@ public struct SubtitleNormalization: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         self.init()
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        ellipsis = try values.decodeIfPresent(EllipsisStyle.self, forKey: .ellipsis) ?? ellipsis
-        italics = try values.decodeIfPresent(SubtitleItalicsStyle.self, forKey: .italics) ?? italics
+        try values.read(&ellipsis, .ellipsis)
+        try values.read(&italics, .italics)
     }
     enum CodingKeys: String, CodingKey { case ellipsis, italics }
     public func apply(_ value: String) -> String {
@@ -109,10 +109,10 @@ public struct SubtitleCompareOptions: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         self.init()
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        ignoreItalics = try values.decodeIfPresent(Bool.self, forKey: .ignoreItalics) ?? ignoreItalics
-        ignorePosition = try values.decodeIfPresent(Bool.self, forKey: .ignorePosition) ?? ignorePosition
-        ignoreDashes = try values.decodeIfPresent(Bool.self, forKey: .ignoreDashes) ?? ignoreDashes
-        ignoreEllipsis = try values.decodeIfPresent(Bool.self, forKey: .ignoreEllipsis) ?? ignoreEllipsis
+        try values.read(&ignoreItalics, .ignoreItalics)
+        try values.read(&ignorePosition, .ignorePosition)
+        try values.read(&ignoreDashes, .ignoreDashes)
+        try values.read(&ignoreEllipsis, .ignoreEllipsis)
     }
     enum CodingKeys: String, CodingKey {
         case ignoreItalics = "ignore_italics", ignorePosition = "ignore_position"

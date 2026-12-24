@@ -121,69 +121,69 @@ public struct Configuration: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        copyExternalSRT = try c.decodeIfPresent(Bool.self, forKey: .copyExternalSRT) ?? copyExternalSRT
-        clearVideoTitle = try c.decodeIfPresent(Bool.self, forKey: .clearVideoTitle) ?? clearVideoTitle
-        skipCommentary = try c.decodeIfPresent(CommentaryRules.self, forKey: .skipCommentary) ?? skipCommentary
-        confirmCleanup = try c.decodeIfPresent(Bool.self, forKey: .confirmCleanup) ?? confirmCleanup
-        sampleLength = try c.decodeIfPresent(Double.self, forKey: .sampleLength) ?? sampleLength
-        subfolders = try c.decodeIfPresent(Bool.self, forKey: .subfolders) ?? subfolders
-        searchSubfoldersIfEmpty = try c.decodeIfPresent(Bool.self, forKey: .searchSubfoldersIfEmpty) ?? searchSubfoldersIfEmpty
-        folderSearchLevels = try c.decodeIfPresent(Int.self, forKey: .folderSearchLevels) ?? folderSearchLevels
-        remux = try c.decodeIfPresent(RemuxDefaults.self, forKey: .remux) ?? remux
-        export = try c.decodeIfPresent(ExportDefaults.self, forKey: .export) ?? export
-        hybrid = try c.decodeIfPresent(HybridDefaults.self, forKey: .hybrid) ?? hybrid
-        tempDirectories = try c.decodeIfPresent([String].self, forKey: .tempDirectories) ?? tempDirectories
-        cleanTempOnExit = try c.decodeIfPresent(Bool.self, forKey: .cleanTempOnExit) ?? cleanTempOnExit
-        rpuLocation = try c.decodeIfPresent(ArtifactLocation.self, forKey: .rpuLocation) ?? rpuLocation
-        findRPUInOutput = try c.decodeIfPresent(Bool.self, forKey: .findRPUInOutput) ?? findRPUInOutput
-        findRPUAtSource = try c.decodeIfPresent(Bool.self, forKey: .findRPUAtSource) ?? findRPUAtSource
-        generateXMLInOutput = try c.decodeIfPresent(Bool.self, forKey: .generateXMLInOutput) ?? generateXMLInOutput
-        workingFiles = try c.decodeIfPresent(WorkingFiles.self, forKey: .workingFiles) ?? workingFiles
-        storage = try c.decodeIfPresent(StoragePreferences.self, forKey: .storage) ?? storage
-        createSubfolder = try c.decodeIfPresent(Bool.self, forKey: .createSubfolder) ?? createSubfolder
-        rememberOutputDirectory = try c.decodeIfPresent(Bool.self, forKey: .rememberOutputDirectory) ?? rememberOutputDirectory
-        comparisonAutoShiftFallback = try c.decodeIfPresent(Bool.self, forKey: .comparisonAutoShiftFallback) ?? comparisonAutoShiftFallback
-        comparisonTrim = try c.decodeIfPresent(Int.self, forKey: .comparisonTrim) ?? comparisonTrim
-        plotTrim = try c.decodeIfPresent(Int.self, forKey: .plotTrim) ?? plotTrim
-        l5SampleCount = try c.decodeIfPresent(Int.self, forKey: .l5SampleCount) ?? l5SampleCount
-        l5BlackThreshold = try c.decodeIfPresent(Int.self, forKey: .l5BlackThreshold) ?? l5BlackThreshold
-        l5PixelTolerance = try c.decodeIfPresent(Double.self, forKey: .l5PixelTolerance) ?? l5PixelTolerance
-        l5HDRLuminance = try c.decodeIfPresent(Bool.self, forKey: .l5HDRLuminance) ?? l5HDRLuminance
-        l5HDRThreshold = try c.decodeIfPresent(Double.self, forKey: .l5HDRThreshold) ?? l5HDRThreshold
-        l5EdgeRefinement = try c.decodeIfPresent(Int.self, forKey: .l5EdgeRefinement) ?? l5EdgeRefinement
-        l5EdgeThreshold = try c.decodeIfPresent(Int.self, forKey: .l5EdgeThreshold) ?? l5EdgeThreshold
-        l5SubBlackRefinement = try c.decodeIfPresent(Bool.self, forKey: .l5SubBlackRefinement) ?? l5SubBlackRefinement
-        l5StableRefinement = try c.decodeIfPresent(Bool.self, forKey: .l5StableRefinement) ?? l5StableRefinement
-        l5ProtectBrightDetails = try c.decodeIfPresent(Bool.self, forKey: .l5ProtectBrightDetails) ?? l5ProtectBrightDetails
-        l5BrightRun = try c.decodeIfPresent(Int.self, forKey: .l5BrightRun) ?? l5BrightRun
-        l5BrightThreshold = try c.decodeIfPresent(Int.self, forKey: .l5BrightThreshold) ?? l5BrightThreshold
-        l5ToneMap = try c.decodeIfPresent(HDRToneMap.self, forKey: .l5ToneMap) ?? l5ToneMap
-        l5Preview = try c.decodeIfPresent(L5PreviewDefaults.self, forKey: .l5Preview) ?? l5Preview
-        comparisonInjectPreset = try c.decodeIfPresent(RPUInjectPreset.self, forKey: .comparisonInjectPreset) ?? comparisonInjectPreset
-        comparisonInjectL4 = try c.decodeIfPresent(Bool.self, forKey: .comparisonInjectL4) ?? comparisonInjectL4
-        comparisonInjectDefault = try c.decodeIfPresent(Bool.self, forKey: .comparisonInjectDefault) ?? comparisonInjectDefault
-        comparisonCustomInjectLevels = try c.decodeIfPresent(String.self, forKey: .comparisonCustomInjectLevels) ?? comparisonCustomInjectLevels
-        wrapText = try c.decodeIfPresent(Bool.self, forKey: .wrapText) ?? wrapText
-        onlyDifferences = try c.decodeIfPresent(Bool.self, forKey: .onlyDifferences) ?? onlyDifferences
-        diff = try c.decodeIfPresent(DiffAppearance.self, forKey: .diff) ?? diff
-        subtitleNormalization = try c.decodeIfPresent(SubtitleNormalization.self, forKey: .subtitleNormalization) ?? subtitleNormalization
-        subtitleComparison = try c.decodeIfPresent(SubtitleCompareOptions.self, forKey: .subtitleComparison) ?? subtitleComparison
-        subtitleOffsetsFollowShift = try c.decodeIfPresent(Bool.self, forKey: .subtitleOffsetsFollowShift) ?? subtitleOffsetsFollowShift
+        try c.read(&copyExternalSRT, .copyExternalSRT)
+        try c.read(&clearVideoTitle, .clearVideoTitle)
+        try c.read(&skipCommentary, .skipCommentary)
+        try c.read(&confirmCleanup, .confirmCleanup)
+        try c.read(&sampleLength, .sampleLength)
+        try c.read(&subfolders, .subfolders)
+        try c.read(&searchSubfoldersIfEmpty, .searchSubfoldersIfEmpty)
+        try c.read(&folderSearchLevels, .folderSearchLevels)
+        try c.read(&remux, .remux)
+        try c.read(&export, .export)
+        try c.read(&hybrid, .hybrid)
+        try c.read(&tempDirectories, .tempDirectories)
+        try c.read(&cleanTempOnExit, .cleanTempOnExit)
+        try c.read(&rpuLocation, .rpuLocation)
+        try c.read(&findRPUInOutput, .findRPUInOutput)
+        try c.read(&findRPUAtSource, .findRPUAtSource)
+        try c.read(&generateXMLInOutput, .generateXMLInOutput)
+        try c.read(&workingFiles, .workingFiles)
+        try c.read(&storage, .storage)
+        try c.read(&createSubfolder, .createSubfolder)
+        try c.read(&rememberOutputDirectory, .rememberOutputDirectory)
+        try c.read(&comparisonAutoShiftFallback, .comparisonAutoShiftFallback)
+        try c.read(&comparisonTrim, .comparisonTrim)
+        try c.read(&plotTrim, .plotTrim)
+        try c.read(&l5SampleCount, .l5SampleCount)
+        try c.read(&l5BlackThreshold, .l5BlackThreshold)
+        try c.read(&l5PixelTolerance, .l5PixelTolerance)
+        try c.read(&l5HDRLuminance, .l5HDRLuminance)
+        try c.read(&l5HDRThreshold, .l5HDRThreshold)
+        try c.read(&l5EdgeRefinement, .l5EdgeRefinement)
+        try c.read(&l5EdgeThreshold, .l5EdgeThreshold)
+        try c.read(&l5SubBlackRefinement, .l5SubBlackRefinement)
+        try c.read(&l5StableRefinement, .l5StableRefinement)
+        try c.read(&l5ProtectBrightDetails, .l5ProtectBrightDetails)
+        try c.read(&l5BrightRun, .l5BrightRun)
+        try c.read(&l5BrightThreshold, .l5BrightThreshold)
+        try c.read(&l5ToneMap, .l5ToneMap)
+        try c.read(&l5Preview, .l5Preview)
+        try c.read(&comparisonInjectPreset, .comparisonInjectPreset)
+        try c.read(&comparisonInjectL4, .comparisonInjectL4)
+        try c.read(&comparisonInjectDefault, .comparisonInjectDefault)
+        try c.read(&comparisonCustomInjectLevels, .comparisonCustomInjectLevels)
+        try c.read(&wrapText, .wrapText)
+        try c.read(&onlyDifferences, .onlyDifferences)
+        try c.read(&diff, .diff)
+        try c.read(&subtitleNormalization, .subtitleNormalization)
+        try c.read(&subtitleComparison, .subtitleComparison)
+        try c.read(&subtitleOffsetsFollowShift, .subtitleOffsetsFollowShift)
         if let fps = try c.decodeIfPresent(String.self, forKey: .subtitleInputFPS)?.trimmingCharacters(in: .whitespacesAndNewlines), !fps.isEmpty {
             subtitleInputFPS = fps
         }
         if let fps = try c.decodeIfPresent(String.self, forKey: .subtitleTargetFPS)?.trimmingCharacters(in: .whitespacesAndNewlines), !fps.isEmpty {
             subtitleTargetFPS = fps
         }
-        logCollapsed = try c.decodeIfPresent(Bool.self, forKey: .logCollapsed) ?? logCollapsed
-        logHeight = try c.decodeIfPresent(Double.self, forKey: .logHeight) ?? logHeight
-        pauseLogFollowOnScroll = try c.decodeIfPresent(Bool.self, forKey: .pauseLogFollowOnScroll) ?? pauseLogFollowOnScroll
-        resumeLogFollowAtBottom = try c.decodeIfPresent(Bool.self, forKey: .resumeLogFollowAtBottom) ?? resumeLogFollowAtBottom
-        ffmpegLogOutput = try c.decodeIfPresent(FFmpegLogOutput.self, forKey: .ffmpegLogOutput) ?? ffmpegLogOutput
-        tools = try c.decodeIfPresent([String: String].self, forKey: .tools) ?? tools
-        watcher = try c.decodeIfPresent(WatcherOptions.self, forKey: .watcher) ?? watcher
-        watcherFolder = try c.decodeIfPresent(String.self, forKey: .watcherFolder) ?? watcherFolder
-        check = try c.decodeIfPresent(CheckOptions.self, forKey: .check) ?? check
+        try c.read(&logCollapsed, .logCollapsed)
+        try c.read(&logHeight, .logHeight)
+        try c.read(&pauseLogFollowOnScroll, .pauseLogFollowOnScroll)
+        try c.read(&resumeLogFollowAtBottom, .resumeLogFollowAtBottom)
+        try c.read(&ffmpegLogOutput, .ffmpegLogOutput)
+        try c.read(&tools, .tools)
+        try c.read(&watcher, .watcher)
+        try c.read(&watcherFolder, .watcherFolder)
+        try c.read(&check, .check)
         try validate()
     }
     private func validate() throws {

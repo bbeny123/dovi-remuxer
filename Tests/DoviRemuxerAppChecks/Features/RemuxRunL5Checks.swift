@@ -50,7 +50,7 @@ extension DoviRemuxerAppChecks {
         draft.items[0].l5Detection = L5Detection(video: detection.video, samples: samples)
         let majority = try await model.prepareSubmissions()
         try expect(majority.count == 2 && !model.busy && model.error == nil
-                   && (try majority[0].plan.get()).request.options.rpu.l5 == .constant
+                   && majority[0].plan.request.options.rpu.l5 == .constant
                    && captures() == initialCaptures, "A majority continues on the first Run without repeating analysis")
         draft.items[1].selected = false
         let changedBatch = try await model.prepareSubmissions()

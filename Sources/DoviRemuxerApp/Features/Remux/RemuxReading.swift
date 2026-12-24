@@ -54,7 +54,6 @@ extension RemuxModel {
         Task {
             defer { finish(runner) }
             do {
-                readingMetadata = true
                 try await readRemuxMetadata(tools: tools, runner: runner, sources: sources, missingOnly: true)
                 if self.runner === runner { statusMessage = nil }
             } catch is CancellationError { status = localized("Metadata reading cancelled") }

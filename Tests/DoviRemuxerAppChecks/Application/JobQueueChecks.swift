@@ -143,6 +143,51 @@ extension DoviRemuxerAppChecks {
         }
         switchSection(.remux)
         try await checkResumeWithUnavailableTemp(root: root, source: a, tools: tools)
+        try await checkFailedLogWrite(root: root, source: a, tools: tools)
+        try await checkQuitConfirmation(root: root, source: a, tools: tools)
+    }
+    @MainActor private static func checkQuitConfirmation(root: URL, source: URL, tools: Tools) async throws {
+        let queue = JobQueue(), delegate = AppDelegate()
+        delegate.queue = queue
+        try expect(delegate.applicationShouldTerminate(NSApp) == .terminateNow, "An idle app quits without asking")
+        let task = try JobTask(kind: "Export", input: source, sources: [source], outputs: [], temp: root) { runner, sink in
+            _ = try runner.run(ToolCommand(URL(fileURLWithPath: "/bin/sleep"), ["30"]), job: "input", stage: "Export", log: sink)
+            return []
+        }
+        let job = try queue.enqueue([task], tools: tools)[0]
+        defer { queue.stopAll() }
+        var asked = false
+        let answer = Timer(timeInterval: 0.3, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                asked = NSApp.modalWindow != nil
+                NSApp.stopModal(withCode: .alertSecondButtonReturn)
+            }
+        }
+        RunLoop.main.add(answer, forMode: .modalPanel)
+        try expect(delegate.applicationShouldTerminate(NSApp) == .terminateCancel && asked && job.status == .running,
+                   "Cancelling the quit confirmation keeps the queue running")
+        queue.stopAll()
+        try await waitUntil { !queue.hasWork }
+    }
+    @MainActor private static func checkFailedLogWrite(root: URL, source: URL, tools: Tools) async throws {
+        let queue = JobQueue()
+        let task = try JobTask(kind: "Export", input: source, sources: [source], outputs: [], temp: root) { _, sink in
+            // A file size limit makes only the archive write fail, like a full disk.
+            let handler = signal(SIGXFSZ, SIG_IGN)
+            var limit = rlimit()
+            getrlimit(RLIMIT_FSIZE, &limit)
+            var full = limit; full.rlim_cur = 1
+            setrlimit(RLIMIT_FSIZE, &full)
+            sink(LogEvent(job: "input", stage: "Export", level: .stage, message: "Not archived"))
+            setrlimit(RLIMIT_FSIZE, &limit); signal(SIGXFSZ, handler)
+            return []
+        }
+        let job = try queue.enqueue([task], tools: tools)[0]
+        try await waitUntil { !queue.hasWork }
+        let archive = try JobLogArchive.tail(job.logURL)
+        try expect(job.status == .done && job.events.contains { $0.message == "Not archived" }
+                   && !archive.contains { $0.message == "Not archived" } && archive.last?.level == .warning,
+                   "A failed log write leaves a warning and a readable archive without failing the finished job")
     }
     @MainActor static func checkResumeWithUnavailableTemp(root: URL, source: URL, tools: Tools) async throws {
         let fm = FileManager.default, queue = JobQueue()

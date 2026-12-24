@@ -52,23 +52,23 @@ public struct HybridDefaults: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        audioLanguages = try c.decodeIfPresent([String].self, forKey: .audioLanguages) ?? audioLanguages
-        srtLanguages = try c.decodeIfPresent([String].self, forKey: .srtLanguages) ?? srtLanguages
-        pgsLanguages = try c.decodeIfPresent([String].self, forKey: .pgsLanguages) ?? pgsLanguages
-        audioAllLanguages = try c.decodeIfPresent(Bool.self, forKey: .audioAllLanguages) ?? audioAllLanguages
-        srtAllLanguages = try c.decodeIfPresent(Bool.self, forKey: .srtAllLanguages) ?? srtAllLanguages
-        pgsAllLanguages = try c.decodeIfPresent(Bool.self, forKey: .pgsAllLanguages) ?? pgsAllLanguages
-        nearbySRT = try c.decodeIfPresent(Bool.self, forKey: .nearbySRT) ?? nearbySRT
-        nearbySRTLanguages = try c.decodeIfPresent([String].self, forKey: .nearbySRTLanguages) ?? nearbySRTLanguages
-        nearbySRTAllLanguages = try c.decodeIfPresent(Bool.self, forKey: .nearbySRTAllLanguages) ?? nearbySRTAllLanguages
-        showDonor = try c.decodeIfPresent(Bool.self, forKey: .showDonor) ?? showDonor
-        chapters = try c.decodeIfPresent(HybridChapters.self, forKey: .chapters) ?? chapters
-        attachments = try c.decodeIfPresent(HybridAttachments.self, forKey: .attachments) ?? attachments
-        output = try c.decodeIfPresent(HybridOutput.self, forKey: .output) ?? output
+        try c.read(&audioLanguages, .audioLanguages)
+        try c.read(&srtLanguages, .srtLanguages)
+        try c.read(&pgsLanguages, .pgsLanguages)
+        try c.read(&audioAllLanguages, .audioAllLanguages)
+        try c.read(&srtAllLanguages, .srtAllLanguages)
+        try c.read(&pgsAllLanguages, .pgsAllLanguages)
+        try c.read(&nearbySRT, .nearbySRT)
+        try c.read(&nearbySRTLanguages, .nearbySRTLanguages)
+        try c.read(&nearbySRTAllLanguages, .nearbySRTAllLanguages)
+        try c.read(&showDonor, .showDonor)
+        try c.read(&chapters, .chapters)
+        try c.read(&attachments, .attachments)
+        try c.read(&output, .output)
         fix = try c.decodeIfPresent(FixDefaults.self, forKey: .fix)?.value ?? fix
-        analysisDetection = try c.decodeIfPresent(Bool.self, forKey: .analysisDetection) ?? analysisDetection
-        quickShiftSeconds = try c.decodeIfPresent(Int.self, forKey: .quickShiftSeconds) ?? quickShiftSeconds
-        proresEncoder = try c.decodeIfPresent(ProResEncoder.self, forKey: .proresEncoder) ?? proresEncoder
+        try c.read(&analysisDetection, .analysisDetection)
+        try c.read(&quickShiftSeconds, .quickShiftSeconds)
+        try c.read(&proresEncoder, .proresEncoder)
         proresProfile = try c.decodeIfPresent(Int.self, forKey: .proresProfile)
     }
     public func validate() throws {

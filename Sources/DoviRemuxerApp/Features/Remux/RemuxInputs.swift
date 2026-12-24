@@ -48,16 +48,12 @@ extension RemuxModel {
         }
         if deferredOnly { remux.deferredInheritance.removeAll() }
         guard !pending.isEmpty else { return }
-        let inherited = Dictionary(uniqueKeysWithValues: (deferredOnly ? pending : remux.items).map { ($0.url, $0.inclusion) })
         busy = true; readingMetadata = true
         let runner = ToolRunner(); self.runner = runner
         Task {
             defer { finish(runner) }
             do {
-                let sources = pending.filter { inherited[$0.url] === $0.inclusion }
-                readingMetadata = true
-                try await readRemuxMetadata(tools: tools, runner: runner,
-                                            sources: sources)
+                try await readRemuxMetadata(tools: tools, runner: runner, sources: pending)
                 if self.runner === runner { statusMessage = nil }
             } catch is CancellationError { }
             catch { self.error = error.localizedDescription }

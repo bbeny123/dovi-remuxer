@@ -248,16 +248,21 @@ import DoviRemuxerCore
             && service.configuration.findRPUInOutput == configuration.findRPUInOutput
             && service.configuration.findRPUAtSource == configuration.findRPUAtSource
     }
+    private func protectedInputs(_ queue: JobQueue) -> [URL] {
+        lightInputs.values.flatMap { $0 }
+            + queue.jobs.filter { $0.status.active || $0.status == .waiting }.flatMap { [$0.input] + $0.task.sources }
+    }
     func cleanAppData(queue: JobQueue, startup: Bool = false) {
         if startup {
             guard !startupDataCleanupStarted else { return }
             startupDataCleanupStarted = true
-            guard configuration.storage.cleanAppDataOnStartup else { return }
+            // A config that failed to load may have disabled this cleanup.
+            guard savedConfiguration != nil, configuration.storage.cleanAppDataOnStartup else { return }
         }
         guard !cleaningAppData else { return }
         appDataCleanupFailed = true
         if let storageSetupError { appDataCleanupStatus = storageSetupError.localizedDescription; return }
-        let protected = lightInputs.values.flatMap { $0 } + queue.jobs.filter { $0.status.active || $0.status == .waiting }.flatMap { [$0.input] + $0.task.sources }
+        let protected = protectedInputs(queue)
         let include = configuration.storage.includeRecoveryRecords
         let cutoff = startup ? Date(timeIntervalSinceNow: -7 * 86400) : nil
         cleaningAppData = true; appDataCleanupStatus = nil
@@ -283,7 +288,7 @@ import DoviRemuxerCore
         guard root.path == expectedRoot.path else {
             tempCleanupStatus = localized("Working directory changed. Check the active path and try again."); return
         }
-        let protected = lightInputs.values.flatMap { $0 } + queue.jobs.filter { $0.status.active || $0.status == .waiting }.flatMap { [$0.input] + $0.task.sources }
+        let protected = protectedInputs(queue)
         if busy { tempCleanupStatus = localized("Wait for metadata reading to finish."); return }
         cleaningTemp = true; tempCleanupStatus = nil
         Task {

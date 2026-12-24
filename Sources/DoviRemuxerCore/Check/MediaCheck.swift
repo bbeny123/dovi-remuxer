@@ -84,10 +84,10 @@ public struct CheckOptions: Codable, Equatable, Sendable {
     }
     public init(from decoder: Decoder) throws {
         self.init(); let c = try decoder.container(keyedBy: CodingKeys.self)
-        disabled = try c.decodeIfPresent([CheckRule].self, forKey: .disabled) ?? disabled
-        subtitleLanguages = try c.decodeIfPresent([String].self, forKey: .subtitleLanguages) ?? subtitleLanguages
-        requireMovieTitle = try c.decodeIfPresent(Bool.self, forKey: .requireMovieTitle) ?? requireMovieTitle
-        requireEpisodeTitle = try c.decodeIfPresent(Bool.self, forKey: .requireEpisodeTitle) ?? requireEpisodeTitle
+        try c.read(&disabled, .disabled)
+        try c.read(&subtitleLanguages, .subtitleLanguages)
+        try c.read(&requireMovieTitle, .requireMovieTitle)
+        try c.read(&requireEpisodeTitle, .requireEpisodeTitle)
     }
 }
 

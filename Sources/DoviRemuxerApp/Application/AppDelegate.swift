@@ -33,12 +33,23 @@ import DoviRemuxerCore
         model?.cleaningTemp == true || model?.cleaningAppData == true || model?.busy == true ||
             model?.lightRunners.isEmpty == false || queue?.hasWork == true
     }
+    private func confirmsStoppingJobs() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = localized("Stop jobs and quit?")
+        alert.informativeText = model?.configuration.cleanTempOnExit == true
+            ? localized("The queue will be cleared. Working files, including completed stages, will be removed.")
+            : localized("The queue will be cleared. Completed stages stay in working files.")
+        alert.addButton(withTitle: localized("Stop and quit")).hasDestructiveAction = true
+        alert.addButton(withTitle: localized("Cancel"))
+        return alert.runModal() == .alertFirstButtonReturn
+    }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !terminating else { return .terminateLater }
+        guard queue?.hasWork != true || confirmsStoppingJobs() else { return .terminateCancel }
         watcher?.stop()
         let cleanup = model?.configuration.cleanTempOnExit == true
         let removalCleanup = queue?.pendingRemuxCleanup
         guard cleanup || hasActiveWork || removalCleanup != nil else { return .terminateNow }
-        guard !terminating else { return .terminateLater }
         terminating = true
         model?.beginShutdown(); queue?.stopAll()
         Task {

@@ -278,7 +278,11 @@ fileprivate struct JobLeases: Sendable {
                     do {
                         try runner.checkCancellation()
                         let outputs = try task.run(runner, sink)
-                        try archive.checkWriting()
+                        do { try archive.checkWriting() }
+                        catch {
+                            sink(LogEvent(job: input.lastPathComponent, stage: localized("Queue"), source: input, level: .warning,
+                                          message: localized("Log archive is incomplete: \(error.localizedDescription)")))
+                        }
                         return outputs
                     } catch {
                         sink(LogEvent(job: input.lastPathComponent, stage: localized("Queue"), source: input, level: error is CancellationError ? .warning : .error,

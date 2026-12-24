@@ -39,19 +39,19 @@ public struct L5DetectionSettings: Codable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        samples = try c.decodeIfPresent(Int.self, forKey: .samples) ?? samples
-        threshold = try c.decodeIfPresent(Int.self, forKey: .threshold) ?? threshold
-        pixelTolerance = try c.decodeIfPresent(Double.self, forKey: .pixelTolerance) ?? pixelTolerance
-        hdrLuminance = try c.decodeIfPresent(Bool.self, forKey: .hdrLuminance) ?? hdrLuminance
-        hdrThreshold = try c.decodeIfPresent(Double.self, forKey: .hdrThreshold) ?? hdrThreshold
-        edgeRefinement = try c.decodeIfPresent(Int.self, forKey: .edgeRefinement) ?? edgeRefinement
-        edgeThreshold = try c.decodeIfPresent(Int.self, forKey: .edgeThreshold) ?? edgeThreshold
-        subBlackRefinement = try c.decodeIfPresent(Bool.self, forKey: .subBlackRefinement) ?? subBlackRefinement
-        stableRefinement = try c.decodeIfPresent(Bool.self, forKey: .stableRefinement) ?? stableRefinement
-        protectBrightDetails = try c.decodeIfPresent(Bool.self, forKey: .protectBrightDetails) ?? protectBrightDetails
-        brightRun = try c.decodeIfPresent(Int.self, forKey: .brightRun) ?? brightRun
-        brightThreshold = try c.decodeIfPresent(Int.self, forKey: .brightThreshold) ?? brightThreshold
-        toneMap = try c.decodeIfPresent(HDRToneMap.self, forKey: .toneMap) ?? toneMap
+        try c.read(&samples, .samples)
+        try c.read(&threshold, .threshold)
+        try c.read(&pixelTolerance, .pixelTolerance)
+        try c.read(&hdrLuminance, .hdrLuminance)
+        try c.read(&hdrThreshold, .hdrThreshold)
+        try c.read(&edgeRefinement, .edgeRefinement)
+        try c.read(&edgeThreshold, .edgeThreshold)
+        try c.read(&subBlackRefinement, .subBlackRefinement)
+        try c.read(&stableRefinement, .stableRefinement)
+        try c.read(&protectBrightDetails, .protectBrightDetails)
+        try c.read(&brightRun, .brightRun)
+        try c.read(&brightThreshold, .brightThreshold)
+        try c.read(&toneMap, .toneMap)
         try validate()
     }
     public func validate() throws {

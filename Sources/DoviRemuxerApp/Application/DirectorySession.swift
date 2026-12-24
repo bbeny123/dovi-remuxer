@@ -79,10 +79,14 @@ import DoviRemuxerCore
         let subfolder = OutputSubfolder(configuration.createSubfolder)
         self.output = output; self.working = working
         workingDefaults = configuration.tempDirectories
-        remux = WorkspaceDirectories(output: output, working: working, subfolder: subfolder, sharing: configuration.storage.remux, defaults: configuration.tempDirectories, workspace: "remux", rememberOutput: configuration.rememberOutputDirectory)
-        export = WorkspaceDirectories(output: output, working: working, subfolder: subfolder, sharing: configuration.storage.export, defaults: configuration.tempDirectories, workspace: "export", rememberOutput: configuration.rememberOutputDirectory)
-        hybrid = WorkspaceDirectories(output: output, working: working, subfolder: subfolder, sharing: configuration.storage.hybrid, defaults: configuration.tempDirectories, workspace: "hybrid", rememberOutput: configuration.rememberOutputDirectory)
-        info = WorkspaceDirectories(output: output, working: working, subfolder: subfolder, sharing: configuration.storage.info, defaults: configuration.tempDirectories, workspace: "info", rememberOutput: configuration.rememberOutputDirectory)
+        func workspace(_ sharing: DirectorySharing, _ name: String) -> WorkspaceDirectories {
+            WorkspaceDirectories(output: output, working: working, subfolder: subfolder, sharing: sharing, defaults: configuration.tempDirectories,
+                                 workspace: name, rememberOutput: configuration.rememberOutputDirectory)
+        }
+        remux = workspace(configuration.storage.remux, "remux")
+        export = workspace(configuration.storage.export, "export")
+        hybrid = workspace(configuration.storage.hybrid, "hybrid")
+        info = workspace(configuration.storage.info, "info")
     }
     func applySharing(_ settings: StoragePreferences) {
         remux.apply(settings.remux); export.apply(settings.export); hybrid.apply(settings.hybrid); info.apply(settings.info)

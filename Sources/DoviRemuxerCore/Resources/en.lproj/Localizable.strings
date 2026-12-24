@@ -949,6 +949,7 @@
 "Loading report: %@" = "Loading report: %@";
 "Loading…" = "Loading…";
 "Log" = "Log";
+"Log archive is incomplete: %@" = "Log archive is incomplete: %@";
 "Log source" = "Log source";
 "Look for Original RPU beside the source" = "Look for Original RPU beside the source";
 "Look for Original RPU in the output directory" = "Look for Original RPU in the output directory";
@@ -1556,7 +1557,9 @@
 "Stop / cancel" = "Stop / cancel";
 "Stop RPU processing" = "Stop RPU processing";
 "Stop all" = "Stop all";
+"Stop and quit" = "Stop and quit";
 "Stop extraction" = "Stop extraction";
+"Stop jobs and quit?" = "Stop jobs and quit?";
 "Stop watcher" = "Stop watcher";
 "Stop: %@" = "Stop: %@";
 "Stopped" = "Stopped";
@@ -1612,6 +1615,8 @@
 "The last scene cut cannot be both added and removed." = "The last scene cut cannot be both added and removed.";
 "The log shows the exact dovi_tool and muxing commands once RPU is prepared. Select Extract RPUs to preview metadata first." = "The log shows the exact dovi_tool and muxing commands once RPU is prepared. Select Extract RPUs to preview metadata first.";
 "The preview estimates the frame count. Video samples may end early to preserve frame order. Auto sync may need the full RPU." = "The preview estimates the frame count. Video samples may end early to preserve frame order. Auto sync may need the full RPU.";
+"The queue will be cleared. Completed stages stay in working files." = "The queue will be cleared. Completed stages stay in working files.";
+"The queue will be cleared. Working files, including completed stages, will be removed." = "The queue will be cleared. Working files, including completed stages, will be removed.";
 "The same track was added more than once." = "The same track was added more than once.";
 "The selected L5 source has no prepared RPU." = "The selected L5 source has no prepared RPU.";
 "The selected L6 source has no prepared RPU." = "The selected L6 source has no prepared RPU.";

@@ -10,10 +10,10 @@ public struct DirectorySharing: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        output = try c.decodeIfPresent(Bool.self, forKey: .output) ?? output
-        working = try c.decodeIfPresent(Bool.self, forKey: .working) ?? working
-        outputDirectory = try c.decodeIfPresent(String.self, forKey: .outputDirectory) ?? outputDirectory
-        workingDirectory = try c.decodeIfPresent(String.self, forKey: .workingDirectory) ?? workingDirectory
+        try c.read(&output, .output)
+        try c.read(&working, .working)
+        try c.read(&outputDirectory, .outputDirectory)
+        try c.read(&workingDirectory, .workingDirectory)
     }
 }
 public struct StoragePreferences: Codable, Equatable, Sendable {
@@ -34,14 +34,14 @@ public struct StoragePreferences: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        outputDirectory = try c.decodeIfPresent(String.self, forKey: .outputDirectory) ?? outputDirectory
-        remux = try c.decodeIfPresent(DirectorySharing.self, forKey: .remux) ?? remux
-        export = try c.decodeIfPresent(DirectorySharing.self, forKey: .export) ?? export
-        hybrid = try c.decodeIfPresent(DirectorySharing.self, forKey: .hybrid) ?? hybrid
-        info = try c.decodeIfPresent(DirectorySharing.self, forKey: .info) ?? info
-        appDataDirectories = try c.decodeIfPresent([String].self, forKey: .appDataDirectories) ?? appDataDirectories
-        cleanAppDataOnStartup = try c.decodeIfPresent(Bool.self, forKey: .cleanAppDataOnStartup) ?? cleanAppDataOnStartup
-        includeRecoveryRecords = try c.decodeIfPresent(Bool.self, forKey: .includeRecoveryRecords) ?? includeRecoveryRecords
+        try c.read(&outputDirectory, .outputDirectory)
+        try c.read(&remux, .remux)
+        try c.read(&export, .export)
+        try c.read(&hybrid, .hybrid)
+        try c.read(&info, .info)
+        try c.read(&appDataDirectories, .appDataDirectories)
+        try c.read(&cleanAppDataOnStartup, .cleanAppDataOnStartup)
+        try c.read(&includeRecoveryRecords, .includeRecoveryRecords)
     }
     public func validate() throws {
         guard !appDataDirectories.isEmpty, appDataDirectories.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {

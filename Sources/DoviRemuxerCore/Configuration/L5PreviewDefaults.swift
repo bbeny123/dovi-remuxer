@@ -38,13 +38,13 @@ public struct L5PreviewDefaults: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        fullZoom = try c.decodeIfPresent(Double.self, forKey: .fullZoom) ?? fullZoom
-        cornerZoom = try c.decodeIfPresent(Double.self, forKey: .cornerZoom) ?? cornerZoom
-        shadows = try c.decodeIfPresent(Double.self, forKey: .shadows) ?? shadows
-        swapBoundaryClicks = try c.decodeIfPresent(Bool.self, forKey: .swapBoundaryClicks) ?? swapBoundaryClicks
-        zoomModifiers = try c.decodeIfPresent([L5ZoomModifier].self, forKey: .zoomModifiers) ?? zoomModifiers
-        perSource = try c.decodeIfPresent(Bool.self, forKey: .perSource) ?? perSource
-        initialView = try c.decodeIfPresent(InitialView.self, forKey: .initialView) ?? initialView
+        try c.read(&fullZoom, .fullZoom)
+        try c.read(&cornerZoom, .cornerZoom)
+        try c.read(&shadows, .shadows)
+        try c.read(&swapBoundaryClicks, .swapBoundaryClicks)
+        try c.read(&zoomModifiers, .zoomModifiers)
+        try c.read(&perSource, .perSource)
+        try c.read(&initialView, .initialView)
         try validate()
     }
     func validate() throws {

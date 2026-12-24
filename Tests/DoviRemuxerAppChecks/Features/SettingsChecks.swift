@@ -46,6 +46,8 @@ extension DoviRemuxerAppChecks {
         try "{invalid".write(to: file, atomically: true, encoding: .utf8)
         let failedStartup = RemuxModel()
         try expect(failedStartup.error != nil && failedStartup.tools == nil, "Malformed startup settings remain visible and disable tools")
+        failedStartup.cleanAppData(queue: JobQueue(), startup: true)
+        try expect(!failedStartup.cleaningAppData, "Unread settings must not start the automatic App data cleanup")
         let remuxError = "Previous Remux operation failed"
         context.error = remuxError
         await context.reloadSettings()

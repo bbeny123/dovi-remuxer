@@ -15,12 +15,12 @@ public struct WatcherOptions: Codable, Equatable, Sendable {
     }
     public init(from decoder: Decoder) throws {
         self.init(); let c = try decoder.container(keyedBy: CodingKeys.self)
-        interval = try c.decodeIfPresent(Double.self, forKey: .interval) ?? interval
-        sample = try c.decodeIfPresent(Double.self, forKey: .sample) ?? sample
-        timeout = try c.decodeIfPresent(Double.self, forKey: .timeout) ?? timeout
-        minutes = try c.decodeIfPresent(Double.self, forKey: .minutes) ?? minutes
-        cm40Threshold = try c.decodeIfPresent(Int.self, forKey: .cm40Threshold) ?? cm40Threshold
-        alwaysIncludeSubfolders = try c.decodeIfPresent(Bool.self, forKey: .alwaysIncludeSubfolders) ?? alwaysIncludeSubfolders
+        try c.read(&interval, .interval)
+        try c.read(&sample, .sample)
+        try c.read(&timeout, .timeout)
+        try c.read(&minutes, .minutes)
+        try c.read(&cm40Threshold, .cm40Threshold)
+        try c.read(&alwaysIncludeSubfolders, .alwaysIncludeSubfolders)
     }
     public func validate() throws {
         guard interval.isFinite, (0.05...3600).contains(interval), sample.isFinite, (0.01...30).contains(sample),

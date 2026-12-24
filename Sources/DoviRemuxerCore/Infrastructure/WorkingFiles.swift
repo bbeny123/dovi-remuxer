@@ -217,13 +217,13 @@ extension WorkingFiles {
     public init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        baseHEVC = try c.decodeIfPresent(WorkingFileDestination.self, forKey: .baseHEVC) ?? baseHEVC
-        hybridHEVC = try c.decodeIfPresent(WorkingFileDestination.self, forKey: .hybridHEVC) ?? hybridHEVC
-        felLayers = try c.decodeIfPresent(WorkingFileDestination.self, forKey: .felLayers) ?? felLayers
-        muxMKV = try c.decodeIfPresent(WorkingFileDestination.self, forKey: .muxMKV) ?? muxMKV
-        prores = try c.decodeIfPresent(WorkingFileDestination.self, forKey: .prores) ?? prores
-        finalRPU = try c.decodeIfPresent(WorkingFileDestination.self, forKey: .finalRPU) ?? finalRPU
-        generatedRPU = try c.decodeIfPresent(WorkingFileDestination.self, forKey: .generatedRPU) ?? generatedRPU
+        try c.read(&baseHEVC, .baseHEVC)
+        try c.read(&hybridHEVC, .hybridHEVC)
+        try c.read(&felLayers, .felLayers)
+        try c.read(&muxMKV, .muxMKV)
+        try c.read(&prores, .prores)
+        try c.read(&finalRPU, .finalRPU)
+        try c.read(&generatedRPU, .generatedRPU)
     }
 }
 
@@ -232,8 +232,8 @@ extension WorkingFileDestination {
     public init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        location = try c.decodeIfPresent(ArtifactLocation.self, forKey: .location) ?? location
-        customDirectory = try c.decodeIfPresent(String.self, forKey: .customDirectory) ?? customDirectory
+        try c.read(&location, .location)
+        try c.read(&customDirectory, .customDirectory)
     }
 }
 

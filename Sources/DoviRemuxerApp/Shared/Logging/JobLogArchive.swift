@@ -20,7 +20,13 @@ final class JobLogArchive: @unchecked Sendable {
         lock.withLock {
             do {
                 var data = try encoder.encode(event); data.append(10)
-                try handle.write(contentsOf: data)
+                let end = try handle.offset()
+                do { try handle.write(contentsOf: data) }
+                catch {
+                    // A partial line would make the whole archive unreadable.
+                    try? handle.truncate(atOffset: end)
+                    throw error
+                }
             } catch { failure = error }
             // Keep the live stream in the same order as the archive.
             onAppend?(event)
