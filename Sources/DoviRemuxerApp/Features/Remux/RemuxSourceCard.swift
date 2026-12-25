@@ -238,31 +238,48 @@ struct RemuxSourceCard: View {
             }.frame(minHeight: 20)
             if group.isEmpty { Text(localized("No tracks")).font(.callout).foregroundStyle(.secondary) }
             ForEach(group) { track in
-                trackRow(track, group: group)
+                RemuxTrackRow(track: track, rules: rules, asset: source.asset?.url, first: track.id == group.first?.id,
+                              last: track.id == group.last?.id, source: $source).equatable()
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
-    private func trackRow(_ track: Track, group: [Track]) -> some View {
-        let binding = Binding(
-            get: {
-                guard var current = source.tracks.first(where: { $0.index == track.index && $0.source == track.source }) else { return track }
-                if track.kind != .video, !source.customRules.contains(track.kind == .audio ? .audio : .subtitles) {
-                    current.selected = track.selected
-                }
-                return current
-            },
-            set: { source.updateTrack($0, rules: rules) })
-        return VStack(alignment: .leading, spacing: 8) {
+}
+
+/// Updates only when its own values change, so an edit of one track leaves the other rows alone.
+private struct RemuxTrackRow: View, Equatable {
+    let track: Track
+    let rules: BatchRules
+    let asset: URL?
+    let first: Bool
+    let last: Bool
+    @Binding var source: RemuxSource
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.track == b.track && a.first == b.first && a.last == b.last && a.asset == b.asset && a.rules == b.rules
+    }
+    /// Reads the current track. A field reads its text back right after an edit, before this row updates.
+    private var current: Binding<Track> {
+        Binding(get: {
+            guard var current = source.tracks.first(where: { $0.id == track.id }) else { return track }
+            if track.kind != .video, !source.customRules.contains(track.kind == .audio ? .audio : .subtitles) {
+                current.selected = track.selected
+            }
+            return current
+        }, set: { source.updateTrack($0, rules: rules) })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 if track.kind == .video {
-                    Toggle(localized("Select video \(track.source.lastPathComponent)"), isOn: Binding(get: { track.selected }, set: { _ in
+                    Toggle(localized("Select video \(track.source.lastPathComponent)"), isOn: Binding(get: { current.wrappedValue.selected }, set: { _ in
                         source.selectVideo(track.id)
                     })).toggleStyle(.checkbox).labelsHidden()
                 } else if track.isExternal {
-                    Toggle(localized("Keep subtitle \(track.source.lastPathComponent)"), isOn: binding.selected)
+                    Toggle(localized("Keep subtitle \(track.source.lastPathComponent)"), isOn: current.selected)
                         .labelsHidden().accessibilityHint(track.source.path)
                 } else {
-                    Toggle(localized("Keep \(track.displayName), track \(track.index)"), isOn: binding.selected).labelsHidden()
+                    Toggle(localized("Keep \(track.displayName), track \(track.index)"), isOn: current.selected).labelsHidden()
                 }
                 Text([track.codec.uppercased(), track.profile ?? "", track.channels.map { "\($0) ch" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
                     .inlineFont(.callout, weight: .bold).lineLimit(1).help(track.displayName)
@@ -273,20 +290,20 @@ struct RemuxSourceCard: View {
                         .fastHelp(track.dualTrackDV7 == nil ? localized("Dolby Vision Profile \(profile)") : DualTrackDV7.fixMessage)
                 }
                 if track.lossless { Text(localized("Lossless")).inlineFont(.caption1).foregroundStyle(.secondary) }
-                Text(track.isExternal || track.source != source.asset?.url ? track.source.lastPathComponent : "#\(track.index)").inlineFont(.caption1).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(track.source.path)
+                Text(track.isExternal || track.source != asset ? track.source.lastPathComponent : "#\(track.index)").inlineFont(.caption1).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(track.source.path)
                 Spacer(minLength: 0)
                 if track.kind != .video {
-                    Button { source.move(track.id, by: -1) } label: { Image(systemName: "chevron.up") }.disabled(track.id == group.first?.id).help(localized("Move up"))
+                    Button { source.move(track.id, by: -1) } label: { Image(systemName: "chevron.up") }.disabled(first).help(localized("Move up"))
                         .accessibilityLabel(localized("Move up"))
-                    Button { source.move(track.id, by: 1) } label: { Image(systemName: "chevron.down") }.disabled(track.id == group.last?.id).help(localized("Move down"))
+                    Button { source.move(track.id, by: 1) } label: { Image(systemName: "chevron.down") }.disabled(last).help(localized("Move down"))
                         .accessibilityLabel(localized("Move down"))
                 }
             }.frame(height: 22)
             HStack {
-                TextField(localized("Track title"), text: binding.title)
-                TrackLanguageField(track: binding).frame(width: 48)
-                Toggle(localized("Default"), isOn: binding.isDefault).toggleStyle(.checkbox)
-                if track.kind == .subtitles { Toggle(localized("Forced"), isOn: binding.forced).toggleStyle(.checkbox) }
+                TextField(localized("Track title"), text: current.title)
+                TrackLanguageField(track: current).frame(width: 48)
+                Toggle(localized("Default"), isOn: current.isDefault).toggleStyle(.checkbox)
+                if track.kind == .subtitles { Toggle(localized("Forced"), isOn: current.forced).toggleStyle(.checkbox) }
             }.font(.caption)
         }
         .padding(10)

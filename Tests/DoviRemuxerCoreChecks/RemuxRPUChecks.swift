@@ -94,6 +94,7 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
     try checkRemuxWorkingPublication(root, request: request, tools: tools, runner: runner)
     try checkPreparedRemuxPublication(root, source: dv, tools: tools, runner: runner)
     try checkRemuxResultPublication(root, request: request, tools: tools, runner: runner)
+    try checkRemuxSharedRead(root, request: request, tools: tools, runner: runner)
     let fixed = try job.run(request, log: log)
     try checkRemuxVideoProperties(root, request: request, tools: tools, job: job)
     try checkRemuxDVCompatibility(root, request: request, tools: tools, job: job)
@@ -553,6 +554,49 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
         try expect(try FileStamp(felMovie) == before, "Real FEL source remains untouched")
     }
     print("PASS: real Remux RPU fixes, disabled/empty/no-op bypasses, exact sidecar, DV/MKV/MP4 timestamps and checkpoint reuse")
+}
+
+/// A certain RPU change reads the source once for RPU and video, with the same result as two separate reads.
+private func checkRemuxSharedRead(_ root: URL, request original: RemuxRequest, tools: Tools, runner: ToolRunner) throws {
+    func remux(_ name: String, from movie: URL, format: OutputFormat, extractFirst: Bool) throws -> (plan: RemuxPlan, copies: [String]) {
+        let folder = root.appendingPathComponent("shared-read-\(name)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let source = folder.appendingPathComponent("Film.mkv")
+        try FileManager.default.copyItem(at: movie, to: source)
+        var request = original
+        request.asset = try Inspector(tools: tools, temp: folder).inspect(source, runner: runner)
+        request.tracks = TrackSelection.apply(to: request.asset.tracks, audioLanguages: [], srtLanguages: [])
+        request.options.tempDirectory = folder.appendingPathComponent("temp")
+        request.options.outputDirectory = folder.appendingPathComponent("out")
+        request.options.format = format
+        let service = RPUService(tools: tools, temp: request.options.tempDirectory)
+        if extractFirst { _ = try service.extract(source, runner: runner) }
+        let commands = Mutex<[String]>([])
+        let plan = try RemuxJob(tools: tools, runner: runner, service: service).run(request) { event in
+            if event.level == .command, event.message.contains("-f framecrc") { commands.withLock { $0.append(event.message) } }
+        }
+        return (plan, commands.withLock { $0 })
+    }
+    func hash(_ file: URL, _ stream: String) throws -> Data {
+        try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", file.path, "-map", "0:" + stream, "-c", "copy", "-f", "framemd5", "-"]),
+                       job: "Shared read", stage: "Verify", capture: true)
+    }
+    for format in [OutputFormat.mkv, .mp4] {
+        let shared = try remux("\(format)-once", from: original.asset.url, format: format, extractFirst: false)
+        let separate = try remux("\(format)-twice", from: original.asset.url, format: format, extractFirst: true)
+        try expect(shared.copies.count == 1 && shared.copies[0].contains("extract-rpu"), "Fix RPU reads RPU and video together: \(shared.copies)")
+        try expect(separate.copies.count == 1 && !separate.copies[0].contains("extract-rpu"), "Existing RPU is not extracted again: \(separate.copies)")
+        for stream in ["v", "a"] {
+            try expect(try hash(shared.plan.output, stream) == hash(separate.plan.output, stream), "One read gives the same \(format) \(stream) packets and timestamps as two")
+        }
+        try expect(try Data(contentsOf: shared.plan.rpuOutput!) == Data(contentsOf: separate.plan.rpuOutput!), "One read gives the same saved RPU")
+        let names = try FileManager.default.subpathsOfDirectory(atPath: shared.plan.request.options.tempDirectory.path)
+        try expect(!names.contains { $0.hasSuffix(".hevc") }, "The shared read leaves no video behind: \(names)")
+        if format == .mkv {
+            let unchanged = try remux("unchanged", from: shared.plan.output, format: format, extractFirst: false)
+            try expect(unchanged.copies.isEmpty, "RPU that already matches the rules needs no copy of the video")
+        }
+    }
 }
 
 private func checkRemuxOriginalProfile(_ root: URL, request original: RemuxRequest, tools: Tools, runner: ToolRunner) throws {

@@ -8,9 +8,15 @@ enum RemuxMux {
 
     static func run(_ command: ToolCommand, tools: Tools, runner: ToolRunner, job: URL,
                     stage: String, source: URL, log: @escaping LogSink) throws {
-        let isMatroska = command.executable == tools["mkvmerge"]
+        try requiringCompleteInputs(matroska: command.executable == tools["mkvmerge"], log: log) { sink in
+            _ = try runner.run(command, job: job.lastPathComponent, stage: stage, source: source, log: sink)
+        }
+    }
+
+    static func requiringCompleteInputs<Result>(matroska isMatroska: Bool, log: @escaping LogSink,
+                                                _ operation: (@escaping LogSink) throws -> Result) throws -> Result {
         let incomplete = Mutex(false)
-        _ = try runner.run(command, job: job.lastPathComponent, stage: stage, source: source) { event in
+        let result = try operation { event in
             // mkvmerge can stop reading a track and still finish writing the file with exit code 1.
             if event.level == .tool {
                 let message = event.message
@@ -26,6 +32,7 @@ enum RemuxMux {
         if incomplete.withLock({ $0 }) {
             throw DoviRemuxerError(localized("Remux stopped because an input could not be read completely."))
         }
+        return result
     }
 
     static func omitLateSampleAudio(from plan: RemuxPlan, tools: Tools, runner: ToolRunner, log: @escaping LogSink) throws -> RemuxPlan {

@@ -50,15 +50,18 @@ private struct HoverHelpPopover<Help: View>: NSViewRepresentable {
         coordinator.dismiss = dismiss
         guard shown, view.window != nil else { coordinator.close(); return }
         let host = coordinator.host ?? NSHostingController(rootView: help)
+        let popover = coordinator.popover ?? NSPopover()
         if coordinator.host == nil {
-            coordinator.host = host
-            coordinator.popover.contentViewController = host
+            // Hover help must let the original click reach its control.
+            popover.behavior = .applicationDefined; popover.animates = false
+            popover.contentViewController = host
+            coordinator.host = host; coordinator.popover = popover
         }
         host.rootView = help
-        coordinator.popover.appearance = view.effectiveAppearance
-        coordinator.popover.contentSize = host.view.fittingSize
-        if !coordinator.popover.isShown {
-            coordinator.popover.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+        popover.appearance = view.effectiveAppearance
+        popover.contentSize = host.view.fittingSize
+        if !popover.isShown {
+            popover.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
             host.view.window?.ignoresMouseEvents = true
             coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel]) { [weak coordinator, weak view, triggerTogglesHelp] event in
                 MainActor.assumeIsolated {
@@ -79,21 +82,17 @@ private struct HoverHelpPopover<Help: View>: NSViewRepresentable {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
     @MainActor final class Coordinator {
-        let popover = NSPopover()
+        var popover: NSPopover?
         var host: NSHostingController<Help>?
         var dismiss: () -> Void
         var monitor: Any?
 
-        init(dismiss: @escaping () -> Void) {
-            self.dismiss = dismiss
-            // Hover help must let the original click reach its control.
-            popover.behavior = .applicationDefined; popover.animates = false
-        }
+        init(dismiss: @escaping () -> Void) { self.dismiss = dismiss }
         func close() {
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
-            popover.close()
-            popover.contentViewController = nil
-            host = nil
+            popover?.close()
+            popover?.contentViewController = nil
+            popover = nil; host = nil
         }
     }
 }

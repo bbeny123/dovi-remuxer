@@ -26,7 +26,8 @@ extension RemuxModel {
         for i in remux.items.indices {
             let source = remux.items[i]
             if source.status != .ready,
-               let shared = analysis.reads[source.url]?.status, shared == .pending || shared == .reading {
+               let shared = analysis.reads[source.url]?.status, shared == .pending || shared == .reading,
+               source.status != shared || source.error != nil {
                 remux.items[i].status = shared; remux.items[i].error = nil
             }
             if source.status == .pending, let issue = analysis.issue(source.url) {

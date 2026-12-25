@@ -49,9 +49,10 @@ struct AppView: View {
     @State private var logCollapsed: Bool
     @State private var logHeight: SplitPaneSize
     @State private var logFollowMode = LogFollowMode.following
-    @State private var hoveredSection: AppSection?
     @State private var auxiliaryNavigation = AuxiliaryNavigation()
     @State private var models: WorkspaceModels
+    @State private var tabs = KeptTabViews<AppSection>()
+    @State private var screens = KeptTabViews<Bool>()
     private var info: InfoModel { models.info }
     private var comparison: InfoModel { models.comparison }
     private var subtitles: SubtitleModel { models.subtitles }
@@ -74,29 +75,27 @@ struct AppView: View {
     }
 
     private var workspace: some View {
-        let display = section == .remux ? model.remux.displayPlanning : nil
-        return VStack(spacing: 0) {
-            if section == .settings {
-                SettingsView(model: model, cleanTemp: { requestCleanup(.working) }, cleanAppData: { requestCleanup(.data) })
-                Divider()
-                footer(display)
-            } else {
-                VStack(spacing: 0) {
+        VStack(spacing: 0) {
+            // Settings replaces the log too. Keep both screens so that neither is created again.
+            KeptTabs(views: screens, selection: section == .settings) {
+                if section == .settings {
+                    SettingsView(model: model, cleanTemp: { requestCleanup(.working) }, cleanAppData: { requestCleanup(.data) })
+                } else {
                     VSplitView {
                         // Keep the native split pane in place while switching workspaces.
-                        VStack(spacing: 0) { content(display) }
+                        KeptTabs(views: tabs, selection: section) { content }
                             .frame(minHeight: section == .info || section == .subtitles ? 220 : 160).layoutPriority(1)
                         SharedLogPanel(model: model, queue: queue, selection: $logSelection, collapsed: $logCollapsed, followMode: $logFollowMode)
                             .background(RememberSplitPaneSize(size: logHeight, isVertical: false, trailing: true, minimum: 72, collapsed: logCollapsed))
                             .frame(minHeight: logCollapsed ? 34 : 72, idealHeight: logCollapsed ? 34 : logHeight.value, maxHeight: logCollapsed ? 34 : nil)
                     }
-                    Divider()
-                    footer(display)
                 }
-                .contentShape(Rectangle())
-                .dropDestination(for: URL.self) { urls, _ in section == .remux && model.dropInputs(urls) }
             }
+            Divider()
+            footer
         }
+        .contentShape(Rectangle())
+        .dropDestination(for: URL.self) { urls, _ in section == .remux && model.dropInputs(urls) }
     }
     private var configuredWorkspace: some View {
         workspace
@@ -178,14 +177,14 @@ struct AppView: View {
     }
 
     private var mainNavigation: some View {
-        navigationGroup([.remux, .export, .hybrid, .info])
+        NavigationGroup(items: [.remux, .export, .hybrid, .info], section: $section)
             .padding(.leading, 10).fixedSize()
     }
 
     private var titlebarActions: some View {
         HStack(spacing: 6) {
-            navigationGroup([.comparison, .subtitles, .watcher])
-            navigationSeparator.padding(.horizontal, 3)
+            NavigationGroup(items: [.comparison, .subtitles, .watcher], section: $section)
+            NavigationSeparator().padding(.horizontal, 3)
             cleanupMenu
             SubfoldersButton(recursive: Binding(get: { model.session.recursive }, set: { model.session.recursive = $0 }))
             settingsButton
@@ -283,6 +282,7 @@ struct AppView: View {
         if action.appData { model.cleanAppData(queue: queue) }
         if action.clearsInputs {
             models.clear(model: model, queue: queue, reset: action != .inputs)
+            tabs.removeAll()
             connectDelegate()
             synchronizeSharedSources()
         }
@@ -304,44 +304,12 @@ struct AppView: View {
         else { cleanupStatus = results.joined(separator: " · ").replacingOccurrences(of: "\n", with: " · ") }
     }
 
-    private func navigationGroup(_ items: [AppSection]) -> some View {
-        HStack(spacing: 2) {
-            ForEach(items, id: \.self) { item in
-                if item != items.first {
-                    navigationSeparator
-                }
-                Button { section = item } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: item.symbol).font(.system(size: 16, weight: .medium)).frame(width: 18)
-                        Text(item.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(minWidth: 92)
-                    .frame(height: 29)
-                    .contentShape(Rectangle())
-                    .foregroundStyle(section == item || hoveredSection == item ? Color.primary : Color.secondary)
-                    .background(section == item ? Color.accentColor.opacity(0.2) : hoveredSection == item ? Color.primary.opacity(0.06) : .clear,
-                                in: RoundedRectangle(cornerRadius: 6))
-
-                }
-                .buttonStyle(.plain).accessibilityLabel(item.title)
-                .help(item.title)
-                .accessibilityAddTraits(section == item ? .isSelected : [])
-                .onHover { hovering in
-                    if hovering { hoveredSection = item }
-                    else if hoveredSection == item { hoveredSection = nil }
-                }
-            }
-        }
+    private var footer: some View {
+        WorkspaceFooter(model: model, queue: queue, section: $section, auxiliaryNavigation: $auxiliaryNavigation, models: models, cleanupStatus: cleanupStatus)
     }
-    private var navigationSeparator: some View {
-        Rectangle().fill(.secondary.opacity(0.22)).frame(width: 1, height: 16)
-            .accessibilityHidden(true)
-    }
-
-    @ViewBuilder private func content(_ display: RemuxWorkspace.DisplayPlanning?) -> some View {
+    @ViewBuilder private var content: some View {
         switch section {
-        case .remux: if let display { RemuxView(model: model, display: display) }
+        case .remux: RemuxView(model: model)
         case .hybrid: HybridView(hybrid: hybrid, context: model, queue: queue)
         case .export: ExportView(export: export, context: model)
         case .watcher: WatcherView(watcher: watcher, context: model)
@@ -354,66 +322,6 @@ struct AppView: View {
         case .queue: QueueView(queue: queue, selection: $logSelection)
         case .settings: EmptyView()
         }
-    }
-    private func footer(_ display: RemuxWorkspace.DisplayPlanning?) -> some View {
-        let actions = cancellationActions
-        let planning = section == .hybrid ? hybrid.displayPlanning : nil
-        let validationError = validationError(display, hybrid: planning)
-        let currentFeedback = feedback(validationError)
-        return HStack(spacing: 12) {
-            CancellationControls(actions: actions)
-            VStack(alignment: .leading, spacing: 4) {
-                if let job = queue.active {
-                    ActiveJobProgress(job: job)
-                }
-                if let error = currentFeedback.error {
-                    HStack(spacing: 6) {
-                        ErrorMessage(message: error)
-                        if currentFeedback.error != validationError, section != .info, section != .comparison {
-                            Button(action: dismissError) { Image(systemName: "xmark.circle.fill") }
-                                .buttonStyle(.plain).iconHover(.secondary).help(localized("Dismiss message"))
-                        }
-                    }
-                } else {
-                    HStack(spacing: 6) {
-                        if (section == .info || section == .comparison), !activeInfo.visibleWarnings.isEmpty {
-                            Label(activeInfo.visibleWarnings.map(\.withoutFinalPeriod).joined(separator: " · "), systemImage: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange).help(activeInfo.visibleWarnings.joined(separator: "\n"))
-                        } else if !currentFeedback.status.isEmpty { Text(currentFeedback.status.withoutFinalPeriod) }
-                        if section == .hybrid, hybrid.previewCancelled, !hybrid.canResume {
-                            Button(localized("Retry")) { Task { await hybrid.retryPreview(context: model, queue: queue) } }.controlSize(.small)
-                        }
-                    }.font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            if !actions.isEmpty, queue.active == nil { ActivityIndicator(active: true) }
-            footerControls(display, hybrid: planning)
-            queueButton.fixedSize()
-        }.frame(height: 40).padding(.horizontal, 16).padding(.vertical, 10)
-    }
-    private var activeInfo: InfoModel { section == .comparison ? comparison : info }
-    private var queueButton: some View {
-        Button { section = auxiliaryNavigation.toggle(.queue, from: section) } label: {
-            Image(systemName: AppSection.queue.symbol)
-                .font(.system(size: 20, weight: .medium))
-                .frame(width: 44, height: 36)
-                .overlay(alignment: .topTrailing) {
-                    if !queue.jobs.isEmpty {
-                        Text("\(queue.completedCount)/\(queue.jobs.count)")
-                            .font(.system(size: 9, weight: .semibold)).monospacedDigit()
-                            .lineLimit(1).minimumScaleFactor(0.75)
-                            .padding(.horizontal, 4).padding(.vertical, 1)
-                            .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
-                            .accessibilityHidden(true)
-                    }
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).iconHover(section == .queue ? .accentColor : .secondary)
-        .help(localized("Queue · Completed: \(queue.completedCount)/\(queue.jobs.count) · Active: \(queue.active == nil ? 0 : 1) · Waiting: \(queue.waitingCount)"))
-        .accessibilityLabel(localized("Queue"))
-        .accessibilityValue(localized("Completed: \(queue.completedCount) of \(queue.jobs.count), active: \(queue.active == nil ? 0 : 1), waiting: \(queue.waitingCount)"))
-        .accessibilityAddTraits(section == .queue ? .isSelected : [])
     }
     private var settingsButton: some View {
         Button { section = auxiliaryNavigation.toggle(.settings, from: section) } label: {
@@ -450,153 +358,48 @@ struct AppView: View {
         if section == .hybrid { hybrid.inherit(model, deferredOnly: true) }
         else { hybrid.synchronizeSources(model) }
     }
-    private var showsCheckFeedback: Bool { info.tab == .check && !info.scanning }
-    private func feedback(_ validationError: String?) -> (status: String, error: String?) {
-        if model.waitingForTools || section == .settings && model.checkingTools {
-            return (localized("Checking tools…"), nil)
-        }
-        let current: (status: String, error: String?) = switch section {
-        case .remux: (model.status, model.error)
-        case .info: showsCheckFeedback ? (info.check.status, info.check.error) : (info.status, info.visibleError)
-        case .comparison: (comparison.status, comparison.error)
-        case .subtitles:
-            (subtitles.isGrouping && !subtitles.busy && !subtitles.scanning && !subtitles.anyLoading
-                ? localized("Grouping subtitles…") : subtitles.status, subtitles.error)
-        case .export: (export.noOutputs(planning: export.currentPlanning) ? localized("No outputs to export.") : export.status, export.error)
-        case .hybrid:
-            if hybrid.base != nil && hybrid.rpuSource == nil { (localized("Choose an RPU source"), hybrid.error) }
-            else if hybrid.canResume && queue.active == nil { (localized("Ready to resume from a working file"), hybrid.error) }
-            else { (hybrid.previewCancelled ? localized("Analysis cancelled") : hybrid.status, hybrid.error) }
-        case .watcher: (watcher.status, watcher.error)
-        case .settings: (model.settingsNotice ?? queueStatus, nil)
-        case .queue: (queueStatus, nil)
-        }
-        let shared = [.remux, .export, .hybrid, .info].contains(section) && model.analysis.busy
-        let status = current.status.isEmpty ? queue.submissionMessage(in: section) ?? "" : current.status
-        return (cleanupStatus ?? (shared ? model.analysis.status : status), current.error ?? validationError)
-    }
-    private var queueStatus: String { localized("Jobs: \(queue.jobs.count) · Waiting: \(queue.waitingCount)") }
-    private func validationError(_ display: RemuxWorkspace.DisplayPlanning?, hybrid planning: HybridModel.DisplayPlanning?) -> String? {
-        let toolError = model.tools == nil ? model.toolError ?? localized("Check the tool paths in Settings.") : nil
-        return switch section {
-        case .remux: display?.settingsError?.localizedDescription ?? toolError
-        case .export: export.currentPlanning?.settingsError?.localizedDescription ?? toolError
-        case .hybrid:
-            hybrid.dualTrackIssue ?? (hybrid.rpuSource == nil ? nil : planning?.validationError) ?? toolError
-        default: nil
-        }
-    }
-    private func dismissError() {
-        switch section {
-        case .remux: model.error = nil
-        case .subtitles: subtitles.error = nil
-        case .export: export.error = nil
-        case .hybrid: hybrid.error = nil
-        case .watcher: watcher.error = nil
-        case .info, .comparison, .queue, .settings: break
-        }
-    }
-    @ViewBuilder private func footerControls(_ display: RemuxWorkspace.DisplayPlanning?, hybrid planning: HybridModel.DisplayPlanning?) -> some View {
-        switch section {
-        case .remux:
-            if let display {
-                submissionButton(enabled: model.canRun(using: display), allocations: display.result?.allocations ?? [], action: submit)
-            }
-        case .export:
-            let planning = export.currentPlanning
-            submissionButton(enabled: export.canRun(tools: model.tools, planning: planning), allocations: planning?.allocations ?? []) {
-                export.submit(context: model, queue: queue)
-            }
-        case .hybrid:
-            if let planning {
-                submissionButton(enabled: hybrid.canRun(context: model, planning: planning), allocations: planning.allocations, warning: hybrid.workingWarning) { hybrid.submit(context: model, queue: queue) }
-            }
-        case .info, .comparison, .subtitles, .watcher, .queue, .settings: EmptyView()
-        }
-    }
-    private var cancellationActions: [CancellationAction] {
-        var actions = queue.operations.map { operation in
-            CancellationAction(id: operation.id.uuidString, title: operation.title,
-                detail: operation.jobs.first?.input.lastPathComponent ?? "",
-                enabled: operation.jobs.contains { $0.status != .stopping }, cancel: { queue.stopOperation(operation.id) })
-        }
-        if model.analysis.busy {
-            actions.append(CancellationAction(id: "metadata", title: localized("Cancel metadata reading"),
-                detail: model.analysis.status, cancel: model.analysis.cancel))
-        }
-        if model.busy, !model.readingMetadata {
-            actions.append(CancellationAction(id: "remux", title: localized("Cancel reading"), detail: AppSection.remux.title, cancel: model.cancel))
-        }
-        if info.scanning || info.busy {
-            actions.append(CancellationAction(id: "info", title: info.scanning ? localized("Cancel reading") : localized("Cancel analysis"),
-                detail: AppSection.info.title, cancel: { info.cancel() }))
-        }
-        if info.check.busy {
-            actions.append(CancellationAction(id: "check", title: localized("Cancel check"), detail: localized("Check"), cancel: { info.check.cancel() }))
-        }
-        if comparison.scanning || comparison.busy {
-            actions.append(CancellationAction(id: "comparison", title: localized("Cancel analysis"), detail: AppSection.comparison.title,
-                cancel: { comparison.cancel() }))
-        }
-        if subtitles.busy || subtitles.scanning || subtitles.anyLoading || subtitles.isGrouping {
-            actions.append(CancellationAction(id: "subtitles", title: localized("Cancel subtitle work"), detail: AppSection.subtitles.title, cancel: subtitles.cancel))
-        }
-        if export.busy, !export.readingMetadata {
-            actions.append(CancellationAction(id: "export", title: localized("Cancel reading"), detail: AppSection.export.title, cancel: export.cancel))
-        }
+}
 
-        if hybrid.scanningSources || hybrid.analyzing || (hybrid.busy && !model.analysis.busy) {
-            actions.append(CancellationAction(id: "hybrid", title: localized("Cancel reading"), detail: AppSection.hybrid.title, cancel: { hybrid.cancel(context: model) }))
-        }
-        if watcher.running {
-            actions.append(CancellationAction(id: "watcher", title: localized("Stop watcher"), detail: AppSection.watcher.title, cancel: { watcher.stop() }))
-        }
-        return actions
-    }
-    private func submissionButton(enabled: Bool, allocations: [DiskAllocation], warning: String? = nil, action: @escaping () -> Void) -> some View {
-        HStack(spacing: 8) {
-            DiskSpaceIndicator(allocations: allocations)
-            if let warning {
-                WarningIcon(text: warning).font(.system(size: 14))
+private struct NavigationGroup: View {
+    let items: [AppSection]
+    @Binding var section: AppSection
+    @State private var hoveredSection: AppSection?
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items, id: \.self) { item in
+                if item != items.first {
+                    NavigationSeparator()
+                }
+                Button { section = item } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: item.symbol).font(.system(size: 16, weight: .medium)).frame(width: 18)
+                        Text(item.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(minWidth: 92)
+                    .frame(height: 29)
+                    .contentShape(Rectangle())
+                    .foregroundStyle(section == item || hoveredSection == item ? Color.primary : Color.secondary)
+                    .background(section == item ? Color.accentColor.opacity(0.2) : hoveredSection == item ? Color.primary.opacity(0.06) : .clear,
+                                in: RoundedRectangle(cornerRadius: 6))
+
+                }
+                .buttonStyle(.plain).accessibilityLabel(item.title)
+                .help(item.title)
+                .accessibilityAddTraits(section == item ? .isSelected : [])
+                .onHover { hovering in
+                    if hovering { hoveredSection = item }
+                    else if hoveredSection == item { hoveredSection = nil }
+                }
             }
-            Button(queue.hasWork ? localized("Add to queue") : localized("Run / resume"), systemImage: queue.hasWork ? "plus" : "play.fill") {
-                // The keyboard shortcut leaves the edited field active. Save its value before reading the settings.
-                guard NSApp.keyWindow?.makeFirstResponder(nil) != false else { return }
-                Task { action() }
-            }
-                .buttonStyle(.hoverProminent).disabled(!enabled).keyboardShortcut(.return, modifiers: .command)
-        }
-    }
-    private func submit() {
-        Task {
-            do {
-                try await model.enqueueRemux(queue: queue)
-            } catch is CancellationError { model.error = nil; model.status = localized("Input reading cancelled") }
-            catch { model.error = error.localizedDescription }
         }
     }
 }
 
-private struct ActiveJobProgress: View {
-    let job: QueuedJob
-
+private struct NavigationSeparator: View {
     var body: some View {
-        HStack(spacing: 6) {
-            ActivityIndicator(active: true)
-            Text(job.input.lastPathComponent).truncationMode(.middle)
-            HStack(spacing: 5) {
-                Text(job.status == .stopping ? job.status.title : job.stage)
-                if let progress = job.progress, progress.stage == job.stage, job.status == .running {
-                    if let phase = progress.phase { Text("(\(phase))") }
-                    if let percent = progress.percent { Text("\(percent)%") }
-                    if progress.remaining != nil {
-                        TimelineView(.periodic(from: .now, by: 1)) { _ in
-                            let remaining = progress.remainingSeconds(at: ProcessInfo.processInfo.systemUptime) ?? 0
-                            Text("~" + Duration.seconds(remaining).formatted(.time(pattern: remaining >= 3600 ? .hourMinuteSecond : .minuteSecond)))
-                        }
-                    }
-                }
-            }.monospacedDigit().layoutPriority(1)
-        }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        Rectangle().fill(.secondary.opacity(0.22)).frame(width: 1, height: 16)
+            .accessibilityHidden(true)
     }
 }

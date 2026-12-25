@@ -278,7 +278,7 @@ extension DoviRemuxerAppChecks {
         try expect(controlElement(window.contentView!, title: "Stop extraction", role: .button) == nil,
                    "The footer button stops the real process from Settings and disappears after completion")
         try await select(.queue, window: window, navigation: navigation)
-        try await pressControl(title, in: window, role: .button)
+        try await waitUntil { controlElement(window.contentView!, title: source.path) != nil }
         try await pressControl("Resume", in: window, role: .button)
         try await waitUntil { job.events.filter { $0.message == "cancellation gate ready" }.count == 2 }
         try expect(controlElement(window.contentView!, title: source.path) != nil, "Resume does not toggle the disclosure")

@@ -3,8 +3,8 @@ import DoviRemuxerCore
 
 struct RemuxView: View {
     @Bindable var model: RemuxModel
-    let display: RemuxWorkspace.DisplayPlanning
     var body: some View {
+        let display = model.remux.displayPlanning
         VStack(spacing: 0) {
             RememberingHSplitView(size: model.rulesColumnSize, limits: 340...480, otherMinimum: 610, trailingPane: true) {
                 ScrollView {

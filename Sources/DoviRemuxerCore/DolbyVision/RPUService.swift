@@ -434,9 +434,11 @@ public final class RPUService: @unchecked Sendable {
     }
 
     func extractOriginalWhileCopyingVideo(_ source: URL, outputDirectory: URL, ffmpegCopy: [String],
+                                          expectedProfile: Int? = nil, embeddedOnly: Bool = false,
                                           runner: ToolRunner, log: @escaping LogSink) throws -> FileStamp {
         try extractedFile(source, sample: nil, outputDirectory: outputDirectory, persistIntermediate: true,
-                          allowExtraction: true, ffmpegCopy: ffmpegCopy, runner: runner, log: log)
+                          allowExtraction: true, expectedProfile: expectedProfile, ffmpegCopy: ffmpegCopy, embeddedOnly: embeddedOnly,
+                          runner: runner, log: log)
     }
 
     private func extractedFile(_ source: URL, sample: RPUSample?, outputDirectory: URL?, persistIntermediate: Bool, allowExtraction: Bool,

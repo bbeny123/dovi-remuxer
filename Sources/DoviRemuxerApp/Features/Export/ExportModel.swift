@@ -117,7 +117,8 @@ import DoviRemuxerCore
         for i in items.indices {
             let source = items[i]
             if source.status != .ready,
-               let shared = context.analysis.reads[source.url]?.status, shared == .pending || shared == .reading {
+               let shared = context.analysis.reads[source.url]?.status, shared == .pending || shared == .reading,
+               source.status != shared || source.error != nil {
                 items[i].status = shared; items[i].error = nil
             }
             if source.status == .pending, let issue = context.analysis.issue(source.url) {

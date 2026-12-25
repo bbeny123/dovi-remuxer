@@ -25,11 +25,7 @@ struct RememberingHSplitView<Leading: View, Trailing: View>: NSViewRepresentable
         split.trailing.rootView = pane(trailing, context)
     }
 
-    // Replacing the whole environment makes controls inserted later ignore their own `disabled`,
-    // unless the pane sets the enabled state again. This keeps a disabled parent disabled.
-    private func pane(_ content: some View, _ context: Context) -> AnyView {
-        AnyView(content.disabled(false).environment(\.self, context.environment))
-    }
+    private func pane(_ content: some View, _ context: Context) -> AnyView { .hosted(content, context.environment) }
 
     final class Split: NSSplitView {
         let leading: NSHostingView<AnyView>
@@ -44,6 +40,11 @@ struct RememberingHSplitView<Leading: View, Trailing: View>: NSViewRepresentable
             addArrangedSubview(self.leading); addArrangedSubview(self.trailing)
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // Another tab that shares this width may have changed it meanwhile.
+            if window != nil { resizeSubviews(withOldSize: bounds.size) }
+        }
     }
 }
 

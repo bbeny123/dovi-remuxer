@@ -35,7 +35,7 @@ extension DoviRemuxerAppChecks {
         navigation.section = .info
         try await waitUntil { splitter() !== split && abs(width() - 350) < 1 }
         navigation.section = .comparison
-        try await waitUntil { splitter() !== split && abs(width() - 420) < 1 }
+        try await waitUntil { splitter() === split && abs(width() - 420) < 1 }
         print("PASS: RPU Compare restores its source width after navigation and keeps a separate width from Info")
     }
 
