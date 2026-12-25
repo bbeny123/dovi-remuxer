@@ -8,8 +8,8 @@ struct TemporarySettingsView: View {
         let revision: Int
     }
     @Bindable var model: RemuxModel
-    let cleanTemp: (URL) -> Void
-    var cleanAppData: () -> Void = {}
+    let cleanTemp: () -> Void
+    let cleanAppData: () -> Void
     @State private var activeDirectory: URL?
     @State private var checkingDirectory = true
     @State private var revision = 0
@@ -56,14 +56,11 @@ struct TemporarySettingsView: View {
                 if !checkingDirectory && activeDirectory == nil && (!model.directories.working.path.isEmpty || !model.directories.workingDefaults.isEmpty) {
                     Button(localized("Retry"), action: refreshDirectory)
                 }
-                Button(model.cleaningTemp ? localized("Cleaning…") : localized("Clean working files")) {
-                    if let activeDirectory { cleanTemp(activeDirectory) }
-                    refreshDirectory()
-                }.disabled(model.cleaningTemp || activeDirectory == nil)
+                Button(model.cleaningTemp ? localized("Cleaning…") : localized("Clean working files"), action: cleanTemp)
+                    .disabled(model.cleaningTemp || activeDirectory == nil)
             }
             SettingsToggle(localized("Clean working files when quitting"), isOn: $model.configuration.cleanTempOnExit,
                 help: localized("Removes application-owned files from the shared session Working directory, including ProRes/MOV checkpoints. App data is cleaned separately. Files stored beside the source or in the output directory remain unchanged."))
-            if let status = model.tempCleanupStatus { Text(status).font(.caption).textSelection(.enabled) }
         }
     }
     private var sharing: some View {
@@ -132,7 +129,6 @@ struct TemporarySettingsView: View {
             SettingsToggle(localized("At startup, clean App data unused for 7 days"), isOn: $model.configuration.storage.cleanAppDataOnStartup)
             SettingsToggle(localized("Include recovery records"), isOn: $model.configuration.storage.includeRecoveryRecords,
                 help: localized("Includes checkpoint records and remembered Custom locations in automatic and manual App data cleanup. Removing them may prevent resuming stages or finding custom intermediates. Working files are not deleted. Active and queued jobs are protected."))
-            if let status = model.appDataCleanupStatus { Text(status).font(.caption).textSelection(.enabled) }
         }
     }
     private func locations(_ paths: Binding<[String]>, placeholder: String, allowEmpty: Bool = false) -> some View {
@@ -195,8 +191,7 @@ struct TemporarySettingsView: View {
         }
     }
     private func chooseDirectory(_ apply: (String) -> Void) {
-        let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
-        if panel.runModal() == .OK, let url = panel.url { apply(url.path) }
+        if let url = NSOpenPanel.chooseDirectory() { apply(url.path) }
     }
 }
 

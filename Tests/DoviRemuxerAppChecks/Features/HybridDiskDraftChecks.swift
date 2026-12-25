@@ -45,8 +45,8 @@ extension DoviRemuxerAppChecks {
                     ($0, DiskCapacity(volume: $0.path, available: 0))
                 })
                 let reports = DiskSpace.reports(files, capacities: capacities)
-                try expect(!reports.isEmpty && reports.values.allSatisfy { $0.severity == .warning },
-                           "Known destinations retain capacity warnings without treating estimates as certain failures")
+                try expect(!reports.isEmpty && reports.values.allSatisfy { $0.severity == .error },
+                           "Known destinations report estimates above the free space")
             }
         }
         var incomplete = locations
@@ -55,7 +55,7 @@ extension DoviRemuxerAppChecks {
         for workingFiles in [locations, incomplete] {
             hybrid.options.remux.workingFiles = workingFiles
             let final = hybrid.diskAllocations.first { $0.name == "Final output" }
-            try expect(final.map { $0.bytes.estimated > 0 && $0.bytes.estimated < 200_000_000 } == true,
+            try expect(final.map { $0.bytes > 0 && $0.bytes < 200_000_000 } == true,
                        "A ten-second Hybrid mux estimates the sample, including when a Working file path is missing")
         }
         hybrid.setOperation(.generateInject)

@@ -167,8 +167,7 @@ struct RPUComparisonView: View {
                     }
                     .contextMenu {
                         Button(localized("Copy SHA-256")) {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(item.checksum, forType: .string)
+                            NSPasteboard.copy(item.checksum)
                         }
                     }
             } else {

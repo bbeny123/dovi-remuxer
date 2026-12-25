@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import DoviRemuxerCore
 @testable import DoviRemuxerApp
 
@@ -125,6 +125,37 @@ extension DoviRemuxerAppChecks {
                    && draft.items[0].tracks.first(where: { $0.id == replacement.id })?.sourceStamp == replacement.sourceStamp
                    && captures() == beforeStale,
                    "Detection rejects stale auxiliary metadata without masking its old FileStamp or capturing frames")
+        try await checkRunShortcut(model, source: b)
         print("PASS: L5 at Run — matching/majority, shared and individual failure, exact reuse, count/file invalidation and cancellation")
+    }
+
+    @MainActor private static func checkRunShortcut(_ model: RemuxModel, source: URL) async throws {
+        let draft = model.remux, queue = JobQueue()
+        draft.useDetectedL5 = false; draft.rpu.l5 = .constant; draft.rpu.area = ActiveArea(top: 2, bottom: 0)
+        for index in draft.items.indices {
+            draft.items[index].selected = draft.items[index].url == source
+            draft.items[index].customRules.remove(.l5)
+        }
+        let host = NSHostingView(rootView: AppView(model: model, queue: queue, section: .constant(.remux)))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host; window.makeKeyAndOrderFront(nil)
+        defer { queue.stopAll(); window.close() }
+        func fields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
+        func top() -> NSTextField? { fields(host).first { $0.placeholderString == "0" && $0.stringValue == "2" } }
+        try await waitUntil { host.layoutSubtreeIfNeeded(); return top() != nil && model.canRun }
+        window.makeFirstResponder(top())
+        try await Task.sleep(for: .milliseconds(50))
+        guard let editor = window.firstResponder as? NSTextView else { throw DoviRemuxerError("Missing L5 editor") }
+        editor.insertText("6", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        try await Task.sleep(for: .milliseconds(50))
+        try expect(draft.rpu.area.top == 2, "Typing does not save the value before leaving the field")
+        let shortcut = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
+                                        context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+        NSApp.sendEvent(shortcut)
+        try await waitUntil { !queue.jobs.isEmpty || model.error != nil }
+        try expect(queue.jobs.first?.value?.request.options.rpu.area.top == 6,
+                   "Command-Return runs with the value still being edited: \(model.error ?? "")")
+        queue.stopAll()
+        try await waitUntil { !queue.hasWork }
     }
 }

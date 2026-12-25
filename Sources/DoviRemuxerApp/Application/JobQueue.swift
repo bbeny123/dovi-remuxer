@@ -32,14 +32,11 @@ enum JobStatus: String {
     var progress: StageProgress?
     var stage = localized("Waiting to start")
     var error: String?
-    private(set) var events: [LogEvent] = []
-    private var compactEvents: [LogEvent] = []
-    func events(for mode: FFmpegLogOutput) -> [LogEvent] {
-        mode == .compact ? compactEvents : events
-    }
+    private(set) var log = LogTail()
+    var events: [LogEvent] { log.events }
     var logURL: URL { logDirectory.appendingPathComponent("\(id.uuidString).jsonl") }
     // Events arrive after the archive opens, and completed jobs retain a tail.
-    var hasLogHistory: Bool { !compactEvents.isEmpty || !events.isEmpty }
+    var hasLogHistory: Bool { !events.isEmpty }
     var value: RemuxPlan? { task.remux }
     var results: [URL] = []
     var rpuExtractionKeys: Set<String> = []
@@ -52,22 +49,13 @@ enum JobStatus: String {
     }
     func append(_ batch: [LogEvent]) {
         guard let last = batch.last else { return }
-        func add(_ incoming: [LogEvent], to tail: inout [LogEvent]) {
-            let limit = RemuxModel.logLimit
-            let excess = tail.count + incoming.count - limit
-            if excess > 0 { tail.removeFirst(min(tail.count, max(excess, limit / 4))) }
-            tail.append(contentsOf: incoming.suffix(limit))
-        }
-        add(batch, to: &events)
-        let visible = batch.filter(FFmpegLogOutput.compact.includes)
-        if !visible.isEmpty { add(visible, to: &compactEvents) }
+        log.append(batch)
         if stage != last.stage { stage = last.stage }
     }
     func finish(_ status: JobStatus, error: String? = nil) {
         self.status = status; self.error = error; leases = nil; progress = nil
         // Full history is on disk; inactive jobs only retain a small tail in memory.
-        if events.count > 200 { events = Array(events.suffix(200)) }
-        if compactEvents.count > 200 { compactEvents = Array(compactEvents.suffix(200)) }
+        log.trim(to: 200)
     }
 }
 

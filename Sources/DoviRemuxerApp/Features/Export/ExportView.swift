@@ -253,8 +253,7 @@ struct ExportView: View {
             return "# " + title + "\n\n" + CommandPreview(title: title, commands: commands).copyText
         }.joined(separator: "\n\n")
         guard !commands.isEmpty else { export.error = localized("No valid commands to copy."); return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(commands, forType: .string)
+        NSPasteboard.copy(commands)
     }
     private func previewEntries(_ plans: [(URL, Result<ExportPlan, Error>)], commands: Bool, results: CommandResults? = nil, settingsError: Error?) -> some View {
         VStack(alignment: .leading, spacing: 20) {

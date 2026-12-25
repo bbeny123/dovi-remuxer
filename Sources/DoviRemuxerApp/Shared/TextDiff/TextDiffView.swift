@@ -69,7 +69,7 @@ struct TextDiffView<Leading: View>: View {
                         Text(titles.indices.contains(side) ? titles[side] : (side == 0 ? "A" : "B")).font(.caption.weight(.semibold)).lineLimit(1)
                         Spacer()
                         if !showsDifferences, side == texts.count - 1 { TextWrapButton(wraps: $preferences.wraps) }
-                        Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(texts[side], forType: .string) } label: { Image(systemName: "doc.on.doc") }
+                        Button { NSPasteboard.copy(texts[side]) } label: { Image(systemName: "doc.on.doc") }
                             .buttonStyle(.plain).iconHover().help(localized("Copy text \(side == 0 ? "A" : "B")"))
                             .accessibilityLabel(localized("Copy text \(side == 0 ? "A" : "B")"))
                     }.padding(.horizontal, 10).frame(maxWidth: .infinity)

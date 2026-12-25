@@ -28,9 +28,16 @@ struct CommandPreview: View {
     }
     private func copyButton(_ text: String, label: String) -> some View {
         Button {
-            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+            NSPasteboard.copy(text)
         } label: { Image(systemName: "doc.on.doc") }
             .buttonStyle(.plain).iconHover().controlSize(.small).disabled(text.isEmpty)
             .help(label).accessibilityLabel(label)
+    }
+}
+
+extension NSPasteboard {
+    static func copy(_ text: String) {
+        general.clearContents()
+        general.setString(text, forType: .string)
     }
 }

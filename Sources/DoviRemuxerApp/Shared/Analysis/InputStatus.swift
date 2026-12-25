@@ -1,8 +1,7 @@
 import DoviRemuxerCore
 
-enum InputStatus: String {
-    case pending = "Queued", reading = "Analyzing…", ready = "Ready"
-    case failed = "Error"
+enum InputStatus {
+    case pending, reading, ready, failed
 
     var title: String {
         switch self {

@@ -7,6 +7,10 @@ import DoviRemuxerCore
     weak var watcher: WatcherModel?
     private var terminating = false
     private var focusMonitor: Any?
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // The app has one window. A tab would open a second workspace on the same queue.
+        NSWindow.allowsAutomaticWindowTabbing = false
+    }
     func applicationDidFinishLaunching(_ notification: Notification) {
         focusMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
             MainActor.assumeIsolated {

@@ -45,7 +45,7 @@ extension DoviRemuxerAppChecks {
         setenv("DOVI_REMUXER_CONFIG", file.path, 1)
         try "{invalid".write(to: file, atomically: true, encoding: .utf8)
         let failedStartup = RemuxModel()
-        try expect(failedStartup.error != nil && failedStartup.tools == nil, "Malformed startup settings remain visible and disable tools")
+        try expect(failedStartup.settingsError != nil && failedStartup.tools == nil, "Malformed startup settings remain visible and disable tools")
         failedStartup.cleanAppData(queue: JobQueue(), startup: true)
         try expect(!failedStartup.cleaningAppData, "Unread settings must not start the automatic App data cleanup")
         let remuxError = "Previous Remux operation failed"
@@ -62,6 +62,11 @@ extension DoviRemuxerAppChecks {
         await context.reloadSettings()
         try expect(context.settingsError == nil && !context.hasUnsavedSettings && context.tools?.paths == paths,
                    "Reloading a corrected file clears the Settings error")
+        context.error = remuxError
+        try expect(context.settingsError == nil, "Settings does not show a Remux error")
+        await context.saveSettings()
+        try expect(context.error == remuxError && context.settingsNotice == "Settings saved", "Saving settings keeps the Remux error")
+        context.error = nil
 
         try "{invalid".write(to: file, atomically: true, encoding: .utf8)
         await context.reloadSettings()
@@ -75,7 +80,7 @@ extension DoviRemuxerAppChecks {
                    "Saving Watcher defaults after the file is corrected clears the Settings recovery message")
 
         await failedStartup.reloadSettings()
-        try expect(failedStartup.error == nil && failedStartup.tools?.paths == paths, "Corrected startup settings enable tools")
+        try expect(failedStartup.settingsError == nil && failedStartup.tools?.paths == paths, "Corrected startup settings enable tools")
         failedStartup.remux.outputPath = root.appendingPathComponent("recovered-output").path
         failedStartup.directories.info.workingPath = root.appendingPathComponent("recovered-working").path
         try expect(failedStartup.directories.export.outputPath == failedStartup.remux.outputPath
@@ -93,7 +98,7 @@ extension DoviRemuxerAppChecks {
                    "Recovered Remux can rejoin shared output paths")
         context.configuration.tools["ffmpeg"] = "/missing/ffmpeg"
         await context.saveSettings()
-        try expect(context.error != nil && context.tools == nil,
+        try expect(context.settingsError != nil && context.tools == nil,
                    "Successfully saving an invalid tool path still disables tools until corrected")
         guard let ffmpeg = paths?["ffmpeg"] else { throw DoviRemuxerError("Missing fixture FFmpeg") }
         let gate = try AuditToolGate(tool: ffmpeg, root: root.appendingPathComponent("settings-tool-check"), includeVersion: true)
@@ -418,6 +423,19 @@ extension DoviRemuxerAppChecks {
         try await choose("Clean Working Files")
         try await waitUntil { window.attachedSheet != nil }
         window.endSheet(window.attachedSheet!)
+
+        context.configuration.confirmCleanup = true
+        context.directories.working.path = folder.appendingPathComponent("default").path
+        host.rootView = AppView(model: context, queue: queue, section: .constant(.settings))
+        try await pressControl("Working files", in: window, role: .button)
+        for title in ["Clean working files", "Clean App data"] {
+            try await pressControl(title, in: window, role: .button)
+            try await waitUntil { window.attachedSheet != nil }
+            try expect(!context.cleaningTemp && !context.cleaningAppData && fm.fileExists(atPath: artifacts[1].path),
+                       "\(title) in Settings asks before removing anything")
+            window.endSheet(window.attachedSheet!)
+            try await waitUntil { window.attachedSheet == nil }
+        }
         print("PASS: Cleanup menu without confirmations resets, cleans only the active directory and still opens a dialog for errors")
     }
 

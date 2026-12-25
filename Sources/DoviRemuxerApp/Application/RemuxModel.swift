@@ -3,7 +3,6 @@ import Observation
 import DoviRemuxerCore
 
 @MainActor @Observable final class RemuxModel {
-    nonisolated static let logLimit = 10_000
     let analysis = SourceAnalysis()
     let l5Preview: L5PreviewPreferences
     @ObservationIgnored let rulesColumnSize = SplitPaneSize(400)
@@ -29,14 +28,16 @@ import DoviRemuxerCore
     var hasUnsavedSettings: Bool { configuration != savedConfiguration }
     private var settingsSaveError: String?
     private var settingsReloadError: String?
-    var settingsError: String? { settingsSaveError ?? settingsReloadError ?? error }
+    private(set) var toolError: String?
+    var settingsError: String? { settingsSaveError ?? settingsReloadError ?? toolError }
     private(set) var settingsNotice: String?
     private(set) var checkingTools = false
     var waitingForTools: Bool { checkingTools && tools == nil }
     private(set) var toolDiscoveryRevision = 0
     @ObservationIgnored private var settingsNoticeTimer: Task<Void, Never>?
     var directories = DirectorySession(configuration: Configuration())
-    var logs: [LogEvent] = []
+    var log = LogTail()
+    var logs: [LogEvent] { log.events }
     var busy = false
     var readingMetadata = false
     var preparingSubmission = false
@@ -73,7 +74,7 @@ import DoviRemuxerCore
             l5Preview = L5PreviewPreferences()
             remux = RemuxWorkspace(configuration: configuration, directories: directories.remux)
             remux.session = session
-            self.error = error.localizedDescription
+            toolError = error.localizedDescription
             return
         }
         textDisplay = TextDisplayPreferences(configuration: loaded)
@@ -82,7 +83,7 @@ import DoviRemuxerCore
         savedConfiguration = loaded
         directories = DirectorySession(configuration: loaded)
         do { try AppDataStorage.configure(loaded.storage.appDataDirectories) }
-        catch { storageSetupError = error; self.error = error.localizedDescription }
+        catch { storageSetupError = error; toolError = error.localizedDescription }
         session = SourceSession(configuration: loaded)
         remux = RemuxWorkspace(configuration: loaded, directories: directories.remux)
         remux.session = session
@@ -108,10 +109,7 @@ import DoviRemuxerCore
             return false
         }
     }
-    func append(_ event: LogEvent) {
-        if logs.count >= Self.logLimit { logs.removeFirst(Self.logLimit / 4) }
-        logs.append(event)
-    }
+    func append(_ event: LogEvent) { log.append([event]) }
     func chooseInput() {
         guard !waitingForTools else { return }
         let panel = NSOpenPanel()
@@ -131,10 +129,8 @@ import DoviRemuxerCore
         }
     }
     func chooseDirectory(temp: Bool) {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
-        panel.directoryURL = temp ? try? remux.directories.workingDirectory : remux.directories.outputDirectory ?? remux.items.first?.url.deletingLastPathComponent()
-        if panel.runModal() == .OK, let url = panel.url {
+        let current = temp ? try? remux.directories.workingDirectory : remux.directories.outputDirectory ?? remux.items.first?.url.deletingLastPathComponent()
+        if let url = NSOpenPanel.chooseDirectory(from: current) {
             if temp { remux.tempPath = url.path }
             else {
                 remux.outputPath = url.path
@@ -151,11 +147,14 @@ import DoviRemuxerCore
         guard !checkingTools else { return }
         showSettingsNotice(nil)
         settingsSaveError = nil
-        do { try persistSettings(configuration) }
+        let keptUnreadableFile: Bool
+        do { keptUnreadableFile = try persistSettings(configuration) }
         catch { settingsSaveError = error.localizedDescription; return }
         await reloadTools()
         toolDiscoveryRevision += 1
-        if error == nil { showSettingsNotice(localized("Settings saved")) }
+        if toolError == nil {
+            showSettingsNotice(keptUnreadableFile ? localized("Settings saved. The unreadable file was kept as config.json.bak.") : localized("Settings saved"))
+        }
     }
     func saveWatcherDefaults(_ options: WatcherOptions) throws {
         var saved = try Configuration.load()
@@ -163,13 +162,18 @@ import DoviRemuxerCore
         try persistSettings(saved)
         configuration.watcher = options
     }
-    private func persistSettings(_ value: Configuration) throws {
+    /// Returns whether an existing file that could not be read was kept as a copy.
+    @discardableResult private func persistSettings(_ value: Configuration) throws -> Bool {
+        let file = Configuration.defaultURL
+        let unreadable = (try? Configuration.load()) == nil ? try Data(contentsOf: file) : nil
+        try unreadable?.write(to: file.appendingPathExtension("bak"), options: .atomic)
         try value.save()
         savedConfiguration = value
         settingsReloadError = nil
+        return unreadable != nil
     }
     private func reloadTools() async {
-        if let storageSetupError { error = storageSetupError.localizedDescription; return }
+        if let storageSetupError { toolError = storageSetupError.localizedDescription; return }
         let id = UUID(), runner = ToolRunner(), previous = tools, configuration = configuration
         checkingTools = true
         lightRunners[id] = runner
@@ -185,10 +189,10 @@ import DoviRemuxerCore
         guard !isShuttingDown else { return }
         switch result {
         case .success(let resolved):
-            error = nil
+            toolError = nil
             if tools === resolved { return }
             tools = resolved
-        case .failure(let failure): error = failure.localizedDescription; tools = nil
+        case .failure(let failure): toolError = failure.localizedDescription; tools = nil
         }
         inspector = nil; rpuService = nil
         rpuRevision += 1
@@ -197,7 +201,7 @@ import DoviRemuxerCore
         do {
             if !FileManager.default.fileExists(atPath: Configuration.defaultURL.path) { try persistSettings(configuration) }
             NSWorkspace.shared.open(Configuration.defaultURL)
-        } catch { self.error = error.localizedDescription }
+        } catch { settingsSaveError = error.localizedDescription }
     }
     func reloadSettings() async {
         guard !checkingTools else { return }
@@ -217,7 +221,7 @@ import DoviRemuxerCore
         let previousTools = tools
         await reloadTools()
         if let previousTools, previousTools === tools { rpuRevision += 1 }
-        if error == nil { showSettingsNotice(localized("Settings loaded")) }
+        if toolError == nil { showSettingsNotice(localized("Settings loaded")) }
     }
     private func showSettingsNotice(_ text: String?) {
         settingsNoticeTimer?.cancel()

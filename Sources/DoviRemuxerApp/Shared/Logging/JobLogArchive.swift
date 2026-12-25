@@ -53,7 +53,7 @@ final class JobLogArchive: @unchecked Sendable {
         }
     }
 
-    static func tail(_ url: URL, limit: Int = RemuxModel.logLimit, mode: FFmpegLogOutput = .detailed) throws -> [LogEvent] {
+    static func tail(_ url: URL, limit: Int = LogTail.limit, mode: FFmpegLogOutput = .detailed) throws -> [LogEvent] {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         let decoder = JSONDecoder()

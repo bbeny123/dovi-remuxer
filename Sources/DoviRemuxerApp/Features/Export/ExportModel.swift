@@ -259,8 +259,7 @@ import DoviRemuxerCore
     }
     func cancel() { runner?.cancel() }
     func chooseDirectory(temp: Bool) {
-        let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
-        if panel.runModal() == .OK, let url = panel.url {
+        if let url = NSOpenPanel.chooseDirectory() {
             if temp { tempPath = url.path } else { outputPath = url.path }
         }
     }

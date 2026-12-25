@@ -229,8 +229,7 @@ struct SubtitleCopyButton: View {
     var body: some View {
         Button {
             let text = cues().map(\.text).joined(separator: "\n\n")
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
+            NSPasteboard.copy(text)
         } label: {
             Label(title, systemImage: "doc.on.doc").labelStyle(.iconOnly)
         }.buttonStyle(.plain).iconHover().help(title)

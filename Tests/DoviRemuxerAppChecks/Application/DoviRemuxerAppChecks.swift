@@ -49,7 +49,7 @@ import DoviRemuxerCore
         let one = root.appendingPathComponent("one"), nested = root.appendingPathComponent("only-nested"), many = root.appendingPathComponent("many")
         let only = one.appendingPathComponent("Only.2024.mkv")
         let model = await readyModel()
-        try expect(model.error == nil, "Config/tools must load")
+        try expect(model.settingsError == nil, "Config/tools must load")
         if CommandLine.arguments.contains("--subtitle-viewport-only") {
             try await checkSubtitleViewport(root: root)
             return

@@ -101,7 +101,7 @@ extension DoviRemuxerAppChecks {
         func entry(_ index: Int) -> LogEvent {
             LogEvent(job: "Test", stage: "Log Follow", level: .tool, message: "Line \(index)")
         }
-        model.logs = (1...80).map(entry)
+        model.log = LogTail((1...80).map(entry))
         let scroll = try await logScrollView(in: host)
         func atBottom() -> Bool {
             guard let document = scroll.documentView else { return false }
@@ -156,8 +156,8 @@ extension DoviRemuxerAppChecks {
 
         model.configuration.pauseLogFollowOnScroll = true
         model.configuration.resumeLogFollowAtBottom = true
-        let limit = RemuxModel.logLimit
-        model.logs = (1...limit).map(entry)
+        let limit = LogTail.limit
+        model.log = LogTail((1...limit).map(entry))
         try await waitUntil { documentHeight() > 10_000 && atBottom() }
         try wheel(240)
         try await waitUntil { !atBottom() && state.mode == .pausedByScroll }

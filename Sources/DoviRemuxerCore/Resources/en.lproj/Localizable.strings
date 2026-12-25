@@ -1480,6 +1480,7 @@
 "Settings changed — read again" = "Settings changed — read again";
 "Settings loaded" = "Settings loaded";
 "Settings saved" = "Settings saved";
+"Settings saved. The unreadable file was kept as config.json.bak." = "Settings saved. The unreadable file was kept as config.json.bak.";
 "Shadows" = "Shadows";
 "Shared L5 rule" = "Shared L5 rule";
 "Shared L6 rule" = "Shared L6 rule";

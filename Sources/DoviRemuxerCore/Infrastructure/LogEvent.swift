@@ -19,14 +19,15 @@ public struct LogEvent: Sendable, Identifiable, Codable {
     public let source: URL?
     public let level: LogLevel
     public let message: String
-    public let displayMessage: String
+    private let shortMessage: String?
+    public var displayMessage: String { shortMessage ?? message }
     public let tool: String?
     let toolRole: String?
     let detailedOnly: Bool?
     public init(job: String, stage: String, source: URL? = nil, level: LogLevel, message: String, tool: String? = nil, displayMessage: String? = nil, toolRole: String? = nil, detailedOnly: Bool = false) {
         id = UUID(); time = Date()
         self.job = job; self.stage = stage; self.source = source; self.level = level; self.message = message; self.tool = tool
-        self.displayMessage = displayMessage ?? message
+        shortMessage = displayMessage == message ? nil : displayMessage
         self.toolRole = toolRole == tool ? nil : toolRole
         self.detailedOnly = detailedOnly ? true : nil
     }

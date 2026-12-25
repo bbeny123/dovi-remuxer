@@ -54,7 +54,7 @@ struct DiskSpaceIndicator: View {
         }.sorted().joined(separator: "\n\n")
     }
     private func summary(_ report: DiskSpaceReport) -> String {
-        let peak = ByteCountFormatter.string(fromByteCount: Int64(min(report.demand.estimated, Double(Int64.max / 2))), countStyle: .decimal)
+        let peak = ByteCountFormatter.string(fromByteCount: Int64(min(report.demand, Double(Int64.max / 2))), countStyle: .decimal)
         let free = ByteCountFormatter.string(fromByteCount: report.available, countStyle: .decimal)
         return localized("Estimated peak: \(peak) · Free: \(free)")
     }

@@ -23,7 +23,7 @@ extension HybridPlan {
             let reusesDestination = !reused.contains(.muxMKV) && cachedVideo?.path == destination.resolvingSymlinksInPath().path
             if !reusesDestination {
                 // Candidate readability is checked at Run; its size is still an estimate.
-                let reusedSize = cachedVideo.map { DiskBytes(estimated: Double($0.size)) } ?? size
+                let reusedSize = cachedVideo.map { Double($0.size) } ?? size
                 files.append(DiskAllocation("Final HEVC", directory: output, bytes: reusedSize, start: 6))
             }
         }
@@ -66,7 +66,7 @@ extension RemuxPlan {
         let size = if let pair = video.dualTrackDV7,
             let base = asset?.dualTrackLayerSizes[pair.base],
             let enhancement = asset?.dualTrackLayerSizes[pair.enhancement] {
-            DiskBytes(estimated: base + enhancement)
+            base + enhancement
         } else {
             DiskSpace.videoSize(source, asset: asset, sample: options.sampleSeconds)
         }
@@ -99,7 +99,7 @@ extension ExportPlan {
         let copies = Double(layers.count - (split ? 1 : 0))
         let size = DiskSpace.videoSize(input, asset: asset, sample: sample)
         return DiskAllocation(ExportKind.hevc.title, directory: directory,
-                              bytes: DiskBytes(minimum: size.minimum * copies, estimated: size.estimated * copies), start: 0)
+                              bytes: size * copies, start: 0)
     }
 
     public func diskAllocations(reusing reused: Set<URL> = []) -> [DiskAllocation] {
@@ -112,7 +112,7 @@ extension ExportPlan {
             files.append(hevc)
         }
         for item in pending where item.kind == .mp3 {
-            let bytes = DiskBytes(estimated: min(DiskSpace.inputSize([input]), (options.sampleSeconds ?? asset?.duration ?? 14_400) * 320_000 / 8))
+            let bytes = min(DiskSpace.inputSize([input]), (options.sampleSeconds ?? asset?.duration ?? 14_400) * 320_000 / 8)
             files.append(DiskAllocation(item.kind.title, directory: item.output.deletingLastPathComponent(), bytes: bytes, start: 0))
         }
         return files
@@ -138,13 +138,13 @@ extension ExportPlan {
             return sizes.count == layers.count ? sum : max(sum, sourceSize)
         }
         let outputSize = estimate(pending.intersection(split)) + (joinsFull ? estimate(split) : 0)
-        var files = [DiskAllocation(ExportKind.hevc.title, directory: outputDirectory, bytes: DiskBytes(estimated: outputSize), start: 0)]
+        var files = [DiskAllocation(ExportKind.hevc.title, directory: outputDirectory, bytes: outputSize, start: 0)]
         if joinsFull {
             let exported = Set(items.compactMap(\.layer))
             let temporary = split.subtracting(exported).filter { published[hevcOutput($0, sampleSeconds: nil)] == nil }
             if !temporary.isEmpty {
                 files.append(DiskAllocation(localized("HEVC layers"), directory: options.tempDirectory,
-                                            bytes: DiskBytes(estimated: estimate(temporary)), start: 0, end: 2))
+                                            bytes: estimate(temporary), start: 0, end: 2))
             }
         }
         return files

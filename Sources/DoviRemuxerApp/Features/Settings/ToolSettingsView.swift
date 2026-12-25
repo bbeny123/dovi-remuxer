@@ -75,10 +75,7 @@ struct WatcherSettingsView: View {
         }.textFieldStyle(.roundedBorder)
     }
     private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        if !folder.isEmpty { panel.directoryURL = URL(fileURLWithPath: (folder as NSString).expandingTildeInPath) }
-        if panel.runModal() == .OK, let url = panel.url { folder = url.path }
+        let current = folder.isEmpty ? nil : URL(fileURLWithPath: (folder as NSString).expandingTildeInPath)
+        if let url = NSOpenPanel.chooseDirectory(from: current) { folder = url.path }
     }
 }

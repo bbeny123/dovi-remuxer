@@ -1,9 +1,9 @@
 import SwiftUI
 import DoviRemuxerCore
 
-private enum SettingsSection: String, CaseIterable {
-    case general = "General", storage = "Working files", text = "Text and diffs", tools = "Tools"
-    case remux = "Remux", export = "Export", hybrid = "Hybrid", analysis = "Info / Compare", check = "Check", subtitles = "Subtitles", watcher = "Watcher"
+private enum SettingsSection: CaseIterable {
+    case general, storage, text, tools
+    case remux, export, hybrid, analysis, check, subtitles, watcher
     var symbol: String {
         switch self {
         case .general: "slider.horizontal.3"
@@ -39,8 +39,8 @@ private enum SettingsSection: String, CaseIterable {
 
 struct SettingsView: View {
     @Bindable var model: RemuxModel
-    let cleanTemp: (URL) -> Void
-    var cleanAppData: () -> Void = {}
+    let cleanTemp: () -> Void
+    let cleanAppData: () -> Void
     @State private var section = SettingsSection.general
     @State private var textEdit: (field: NSTextField, original: String, changed: Bool)?
 

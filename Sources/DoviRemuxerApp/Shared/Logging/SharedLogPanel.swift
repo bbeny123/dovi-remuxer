@@ -79,7 +79,7 @@ struct SharedLogPanel: View {
         let key = archiveKey
         let archivedJobID = archivedKey == key ? job?.id : nil
         let activeJobID = job.flatMap { $0.status.active ? $0.id : nil }
-        let logs = archivedJobID == nil ? (job?.events(for: mode) ?? model.logs.filter(mode.includes)) : archived
+        let logs = archivedJobID == nil ? (job?.log ?? model.log).events(for: mode) : archived
         let firstEntry = logs.first?.id, lastEntry = logs.last?.id
         let start = LogStart(firstEntry: firstEntry, archivedJobID: archivedJobID)
         ZStack(alignment: .top) {
@@ -137,11 +137,10 @@ struct SharedLogPanel: View {
                 Spacer(minLength: 8)
                 HStack(spacing: 8) {
                     Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(LogLayout.text(logs), forType: .string)
+                        NSPasteboard.copy(LogLayout.text(logs))
                     } label: { Image(systemName: "doc.on.doc").frame(width: 24, height: 24).contentShape(Rectangle()) }
                         .iconHover().disabled(logs.isEmpty).accessibilityLabel(localized("Copy log"))
-                        .help(localized("Copy visible log (up to \(RemuxModel.logLimit.formatted()) entries)"))
+                        .help(localized("Copy visible log (up to \(LogTail.limit.formatted()) entries)"))
                     Button { followMode = followMode == .following ? .off : .following } label: {
                         Image(systemName: "arrow.down.to.line").frame(width: 24, height: 24).contentShape(Rectangle())
                     }

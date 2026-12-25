@@ -11,23 +11,26 @@ func checkDiskSpace() throws {
 
     let temp = URL(fileURLWithPath: "/disk/temp"), output = URL(fileURLWithPath: "/disk/output")
     let gb: Int64 = 1_000_000_000
-    let capacity = DiskCapacity(volume: "shared", available: 120 * gb)
-    let files = [DiskAllocation("Raw", directory: temp, bytes: .exact(55 * gb), start: 0, end: 2),
-                 DiskAllocation("Hybrid", directory: temp, bytes: .exact(55 * gb), start: 1, end: 3),
-                 DiskAllocation("Final", directory: output, bytes: .exact(60 * gb), start: 2)]
+    let capacity = DiskCapacity(volume: "shared", available: 140 * gb)
+    let files = [DiskAllocation("Raw", directory: temp, bytes: Double(55 * gb), start: 0, end: 2),
+                 DiskAllocation("Hybrid", directory: temp, bytes: Double(55 * gb), start: 1, end: 3),
+                 DiskAllocation("Final", directory: output, bytes: Double(60 * gb), start: 2)]
     let shared = DiskSpace.reports(files, capacities: [temp: capacity, output: capacity])
-    try expect(shared[temp]?.demand.minimum == Double(115 * gb), "disk peak releases raw before final, instead of summing every write")
-    try expect(shared[output]?.demand.estimated == Double(115 * gb), "destinations on one volume share the peak")
+    try expect(shared[temp]?.demand == Double(115 * gb), "disk peak releases raw before final, instead of summing every write")
+    try expect(shared[output]?.demand == Double(115 * gb), "destinations on one volume share the peak")
     let restricted = DiskSpace.reports(files, capacities: [temp: capacity, output: DiskCapacity(volume: capacity.volume, available: 80 * gb)])
     try expect(restricted[temp]?.severity == DiskSpaceReport.Severity.none && restricted[output]?.severity == .error,
                "a shared peak still uses the available space reported for each destination")
     let distinct = DiskSpace.reports(files, capacities: [temp: capacity, output: DiskCapacity(volume: "other", available: 80 * gb)])
-    try expect(distinct[temp]?.demand.estimated == Double(110 * gb) && distinct[output]?.demand.estimated == Double(60 * gb), "separate volumes have separate peaks")
-    let next = DiskAllocation("Final 2", directory: output, bytes: .exact(60 * gb), start: 10)
+    try expect(distinct[temp]?.demand == Double(110 * gb) && distinct[output]?.demand == Double(60 * gb), "separate volumes have separate peaks")
+    let next = DiskAllocation("Final 2", directory: output, bytes: Double(60 * gb), start: 10)
     let batch = DiskSpace.reports(files + [next], capacities: [temp: capacity, output: capacity])
-    try expect(batch[output]?.demand.estimated == Double(120 * gb), "batch retains outputs of earlier jobs")
+    try expect(batch[output]?.demand == Double(120 * gb), "batch retains outputs of earlier jobs")
     let reused = DiskSpace.reports([files[2]], capacities: [output: DiskCapacity(volume: "shared", available: 59 * gb)])
-    try expect(reused[output]?.demand.estimated == Double(60 * gb) && reused[output]?.severity == .error, "existing checkpoints add no allocation; an exact new copy can prove insufficient space")
+    try expect(reused[output]?.demand == Double(60 * gb) && reused[output]?.severity == .error, "existing checkpoints add no allocation; a new copy can exceed the free space")
+    let nearlyFull = DiskSpace.reports([files[2]], capacities: [output: DiskCapacity(volume: "shared", available: 74 * gb)])
+    let roomy = DiskSpace.reports([files[2]], capacities: [output: DiskCapacity(volume: "shared", available: 75 * gb)])
+    try expect(nearlyFull[output]?.severity == .warning && roomy[output]?.severity == DiskSpaceReport.Severity.none, "less than 15 GB left is a warning")
     let outputFull = DiskCapacity(volume: "output", available: 59 * gb)
     let isolated = DiskSpace.reports(files, capacities: [temp: capacity, output: outputFull])
     try expect(isolated[temp]?.severity == DiskSpaceReport.Severity.none && isolated[output]?.severity == .error, "a full output volume does not warn for healthy Temp on a different volume")
@@ -35,8 +38,8 @@ func checkDiskSpace() throws {
     try expect(outputOnly[temp] == nil && outputOnly[output]?.severity == .error, "a volume without additional allocations has no report, even when another volume is full")
     let sharedFull = DiskSpace.reports([files[2]], capacities: [temp: outputFull, output: outputFull])
     try expect(sharedFull[temp]?.severity == .error && sharedFull[output]?.severity == .error, "paths on the same full volume share its warning, even without Temp allocations")
-    let uncertain = DiskSpace.reports([DiskAllocation("ProRes", directory: temp, bytes: DiskBytes(estimated: Double(400 * gb)), start: 0)], capacities: [temp: capacity])
-    try expect(uncertain[temp]?.severity == .warning, "uncertain estimates do not claim a certain disk failure")
+    let uncertain = DiskSpace.reports([DiskAllocation("ProRes", directory: temp, bytes: Double(400 * gb), start: 0)], capacities: [temp: capacity])
+    try expect(uncertain[temp]?.severity == .error, "an estimate above the free space is an error")
     let source = URL(fileURLWithPath: "/disk/Input.hevc")
     var configuration = Configuration(); configuration.tempDirectory = temp.path
     var hybridOptions = HybridOptions(input: source, configuration: configuration)
@@ -97,7 +100,7 @@ func checkDiskSpace() throws {
     layered.dvProfile = 7
     let export = try ExportPlan(input: original, asset: MediaAsset(url: original, tracks: [layered]), options: exportOptions)
     func exportBytes(reusing reused: Set<URL>) -> Double {
-        export.diskAllocations(reusing: reused).map(\.bytes.estimated).reduce(0, +)
+        export.diskAllocations(reusing: reused).map(\.bytes).reduce(0, +)
     }
     let fullHEVC = export.items.first { $0.layer == .combined }!.output
     let baseHEVC = export.items.first { $0.layer == .base }!.output
@@ -115,8 +118,8 @@ func checkDiskSpace() throws {
         dualTrackAsset.dualTrackLayerSizes = layerSizes
         let dualTrackRequest = BatchRules(configuration: configuration).request(for: dualTrackAsset, subtitles: [])
         let allocations = try dualTrackRequest.plan().diskAllocations()
-        try expect(allocations.dropLast().map(\.bytes.estimated) == [videoBytes, videoBytes]
-                   && allocations.last?.bytes.estimated == 1010,
+        try expect(allocations.dropLast().map(\.bytes) == [videoBytes, videoBytes]
+                   && allocations.last?.bytes == 1010,
                    "Dual-track Remux uses the sum of both layer sizes for each intermediate, or the container size if one layer size is unknown")
     }
 
@@ -124,7 +127,7 @@ func checkDiskSpace() throws {
     cachedOptions.remux.outputDirectory = folder; cachedOptions.remux.createSubfolder = false
     let cachedPlan = try HybridPlan(base: source, options: cachedOptions)
     let copied = try cachedPlan.diskAllocations(reused: [.hybridHEVC], cachedVideo: FileStamp(replacement))
-    try expect(copied.count == 1 && copied[0].bytes.minimum == 0 && copied[0].bytes.estimated == 1000,
+    try expect(copied.count == 1 && copied[0].bytes == 1000,
                "A reusable video candidate reserves an estimated copy until readability is checked")
     let finalHEVC = try cachedPlan.outputURL()
     try Data(repeating: 0, count: 2000).write(to: finalHEVC)
@@ -134,7 +137,7 @@ func checkDiskSpace() throws {
     let mux = folder.appendingPathComponent("ready.mkv")
     try Data(repeating: 0, count: 3000).write(to: mux)
     let demuxed = try cachedPlan.diskAllocations(reused: [.muxMKV, .hybridHEVC], cachedVideo: FileStamp(mux))
-    try expect(demuxed.count == 1 && demuxed[0].bytes.minimum == 0 && demuxed[0].bytes.estimated == 3000,
+    try expect(demuxed.count == 1 && demuxed[0].bytes == 3000,
                "Mux-first recovery estimates a demux even when raw HEVC is already at the destination")
     var cachedGenerate = GenerateOptions(input: source, configuration: configuration)
     cachedGenerate.output = .hevc; cachedGenerate.remux = cachedOptions.remux
@@ -158,9 +161,9 @@ func checkDiskSpace() throws {
             let plan = try RemuxRequest(asset: container, tracks: [selected], options: remux, additionalAssets: known ? [added] : []).plan()
             let intermediate = try plan.diskAllocations().filter { $0.name != "Final output" }
             try expect(intermediate.count == (fix ? 3 : 1) && intermediate.allSatisfy {
-                $0.directory.path == replacement.deletingLastPathComponent().path && $0.bytes.estimated == (known ? 250 : 1000)
+                $0.directory.path == replacement.deletingLastPathComponent().path && $0.bytes == (known ? 250 : 1000)
             }, "Remux sizes and places every intermediate from the selected external video, without borrowing container duration")
         }
     }
-    print("✓ Shared-volume disk peaks, stage cleanup, retained batch outputs and uncertainty passed.")
+    print("✓ Shared-volume disk peaks, stage cleanup, retained batch outputs and severity passed.")
 }

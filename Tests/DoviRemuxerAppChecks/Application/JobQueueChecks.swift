@@ -228,10 +228,10 @@ extension DoviRemuxerAppChecks {
         live.status = .running
         let start = LogEvent(job: "input", stage: "Analyze", level: .stage, message: "Starting")
         live.append([start])
-        live.append((0...RemuxModel.logLimit).map {
+        live.append((0...LogTail.limit).map {
             LogEvent(job: "input", stage: "Analyze", level: .tool, message: "Frame \($0)", tool: "cm_analyze", detailedOnly: true)
         })
-        try expect(live.events(for: .compact).map(\.id) == [start.id] && live.events(for: .detailed).count == RemuxModel.logLimit,
+        try expect(live.log.events(for: .compact).map(\.id) == [start.id] && live.log.events(for: .detailed).count == LogTail.limit,
                    "Switching live log modes preserves Compact history during long analysis")
 
         let url = root.appendingPathComponent("archive-check/events.jsonl")

@@ -60,7 +60,7 @@ extension RemuxModel {
 
     @discardableResult func dropInputs(_ urls: [URL], onto target: URL? = nil) -> Bool {
         guard !busy || readingMetadata, !urls.isEmpty, !waitingForTools else { return false }
-        guard let tools else { error = localized("Check the tool paths in Settings → Tools."); return false }
+        guard let tools else { return false }
         busy = true; readingMetadata = false; error = nil; status = localized("Finding inputs…")
         let runner = ToolRunner(); self.runner = runner
         let recursive = session.recursive, maxLevels = configuration.folderSearchLevels

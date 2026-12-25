@@ -43,3 +43,12 @@ struct DirectoryActions: View {
             .buttonStyle(.plain).iconHover().help(label)
     }
 }
+
+extension NSOpenPanel {
+    static func chooseDirectory(from current: URL? = nil) -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
+        panel.directoryURL = current
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+}

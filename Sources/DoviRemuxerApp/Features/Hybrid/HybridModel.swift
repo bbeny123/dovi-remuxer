@@ -676,8 +676,7 @@ private extension HybridOptions {
         if panel.runModal() == .OK, let url = panel.url { do { try data.write(to: url, options: .atomic) } catch { self.error = error.localizedDescription } }
     }
     func chooseDirectory(temp: Bool) {
-        let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
-        if panel.runModal() == .OK, let url = panel.url { if temp { tempPath = url.path } else { outputPath = url.path } }
+        if let url = NSOpenPanel.chooseDirectory() { if temp { tempPath = url.path } else { outputPath = url.path } }
     }
     var automaticKey: String {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]

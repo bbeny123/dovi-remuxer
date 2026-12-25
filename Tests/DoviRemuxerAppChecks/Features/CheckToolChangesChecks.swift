@@ -32,13 +32,13 @@ extension DoviRemuxerAppChecks {
         try fm.removeItem(at: broken)
         try fm.createSymbolicLink(at: broken, withDestinationURL: probe)
         await context.saveSettings()
-        try expect(context.error == nil, "Repairing an executable in place reloads the same configured paths")
+        try expect(context.settingsError == nil, "Repairing an executable in place reloads the same configured paths")
         check.refresh([source], context: context)
         try await waitUntil { !check.busy }
         guard case .report = check.outcomes[source] else { throw DoviRemuxerError("Reloading the same tool path must retire a stored Check failure") }
         context.configuration.tools["ffprobe"] = probe.path
         await context.saveSettings()
-        try expect(context.error == nil, "Repairing the probe path saves usable settings")
+        try expect(context.settingsError == nil, "Repairing the probe path saves usable settings")
         check.refresh([source], context: context)
         try await waitUntil { !check.busy }
         guard case .report = check.outcomes[source] else { throw DoviRemuxerError("Repairing tools must replace the old Check failure") }

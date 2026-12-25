@@ -75,8 +75,7 @@ struct WatchedFile: Identifiable {
     }
     func chooseFolder() {
         guard !running else { return }
-        let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true
-        if panel.runModal() == .OK, let url = panel.url { folderPath = url.path }
+        if let url = NSOpenPanel.chooseDirectory() { folderPath = url.path }
     }
     func stop(reason: String = localized("Watcher stopped")) {
         generation += 1; task?.cancel(); runner?.cancel(); task = nil; runner = nil

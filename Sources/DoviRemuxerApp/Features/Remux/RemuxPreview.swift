@@ -154,8 +154,7 @@ struct RemuxPreview: View {
         } catch is CancellationError { return }
         catch { model.error = error.localizedDescription; return }
         guard !commands.isEmpty else { model.error = localized("No valid commands to copy."); return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(commands.joined(separator: "\n\n"), forType: .string)
+        NSPasteboard.copy(commands.joined(separator: "\n\n"))
     }
     private func needsL5Detection(_ plan: RemuxPlan, rules: BatchRules) -> Bool {
         remux.items.first(where: { $0.url == plan.request.asset.url })?

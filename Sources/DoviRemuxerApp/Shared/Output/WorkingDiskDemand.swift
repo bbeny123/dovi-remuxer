@@ -23,7 +23,7 @@ extension HybridModel {
         var estimate: [DiskAllocation] = resolvedOutput == .rpu ? []
             : [DiskAllocation(localized("Final output"), directory: output, bytes: finalSize, start: 0)]
         for kind in workingKinds where !reused.contains(kind) {
-            let bytes: DiskBytes
+            let bytes: Double
             switch kind {
             case .baseHEVC, .hybridHEVC, .felLayers, .muxMKV: bytes = size
             case .prores:

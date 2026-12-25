@@ -227,6 +227,8 @@ extension DoviRemuxerAppChecks {
         try expect(model.configuration == clean && model.tools != nil, "A failed reload retains the valid in-memory settings and tools")
         try await press("Save settings")
         try await waitUntil { (try? Configuration.load(from: file)) == clean && model.settingsError == nil && saveEnabled() == false }
+        try expect(try String(contentsOf: file.appendingPathExtension("bak"), encoding: .utf8) == "{invalid",
+                   "Saving over an unreadable settings file keeps a copy of it")
 
         try await press("Working files")
         try await Task.sleep(for: .milliseconds(80))

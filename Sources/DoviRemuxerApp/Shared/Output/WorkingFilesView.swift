@@ -93,8 +93,7 @@ struct WorkingFilesView: View {
         return Set(paths.map(\.standardizedFileURL)).sorted { $0.path < $1.path }
     }
     private func choose(_ kind: WorkingFileKind) {
-        let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
-        if panel.runModal() == .OK, let url = panel.url {
+        if let url = NSOpenPanel.chooseDirectory() {
             options[kind] = WorkingFileDestination(location: .custom, customDirectory: url.path)
         }
     }

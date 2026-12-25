@@ -1,8 +1,8 @@
 import SwiftUI
 import DoviRemuxerCore
 
-enum AppSection: String, CaseIterable {
-    case remux = "Remux", hybrid = "Hybrid", export = "Export", info = "Info", comparison = "RPU Compare", subtitles = "Subtitles", watcher = "Watcher", queue = "Queue", settings = "Settings"
+enum AppSection: CaseIterable {
+    case remux, hybrid, export, info, comparison, subtitles, watcher, queue, settings
     var symbol: String {
         switch self {
         case .remux: "film.stack"
@@ -77,7 +77,7 @@ struct AppView: View {
         let display = section == .remux ? model.remux.displayPlanning : nil
         return VStack(spacing: 0) {
             if section == .settings {
-                SettingsView(model: model, cleanTemp: { model.cleanTemp(queue: queue, expectedRoot: $0) }, cleanAppData: { model.cleanAppData(queue: queue) })
+                SettingsView(model: model, cleanTemp: { requestCleanup(.working) }, cleanAppData: { requestCleanup(.data) })
                 Divider()
                 footer(display)
             } else {
@@ -222,17 +222,7 @@ struct AppView: View {
             Divider()
             ForEach([CleanupAction.working, .data, .both, .all], id: \.self) { action in
                 Button(model.configuration.confirmCleanup ? action.title + "…" : action.title) {
-                    do {
-                        cleanupWorkspace = switch section {
-                        case .remux: model.directories.remux
-                        case .export: model.directories.export
-                        case .hybrid: model.directories.hybrid
-                        case .info, .comparison: model.directories.info
-                        default: nil
-                        }
-                        cleanupRoot = action.workingFiles ? try cleanupWorkspace?.workingDirectory ?? model.directories.workingDirectory : nil
-                        requestCleanup(action)
-                    } catch { cleanupNotice = error.localizedDescription }
+                    requestCleanup(action)
                 }.disabled(action.clearsInputs ? !canReset : action.workingFiles && model.busy)
             }
         } label: {
@@ -247,7 +237,17 @@ struct AppView: View {
     }
 
     private func requestCleanup(_ action: CleanupAction) {
-        if model.configuration.confirmCleanup { pendingCleanup = action } else { performCleanup(action) }
+        do {
+            cleanupWorkspace = switch section {
+            case .remux: model.directories.remux
+            case .export: model.directories.export
+            case .hybrid: model.directories.hybrid
+            case .info, .comparison: model.directories.info
+            default: nil
+            }
+            cleanupRoot = action.workingFiles ? try cleanupWorkspace?.workingDirectory ?? model.directories.workingDirectory : nil
+            if model.configuration.confirmCleanup { pendingCleanup = action } else { performCleanup(action) }
+        } catch { cleanupNotice = error.localizedDescription }
     }
 
     private func cleanupDescription(_ action: CleanupAction) -> String {
@@ -467,7 +467,7 @@ struct AppView: View {
     }
     private var queueStatus: String { localized("Jobs: \(queue.jobs.count) · Waiting: \(queue.waitingCount)") }
     private func validationError(_ display: RemuxWorkspace.DisplayPlanning?) -> String? {
-        let toolError = model.tools == nil ? localized("Check the tool paths in Settings.") : nil
+        let toolError = model.tools == nil ? model.toolError ?? localized("Check the tool paths in Settings.") : nil
         return switch section {
         case .remux: display?.settingsError?.localizedDescription ?? toolError
         case .export: export.currentPlanning?.settingsError?.localizedDescription ?? toolError
@@ -547,7 +547,11 @@ struct AppView: View {
             if let warning {
                 WarningIcon(text: warning).font(.system(size: 14))
             }
-            Button(queue.hasWork ? localized("Add to queue") : localized("Run / resume"), systemImage: queue.hasWork ? "plus" : "play.fill", action: action)
+            Button(queue.hasWork ? localized("Add to queue") : localized("Run / resume"), systemImage: queue.hasWork ? "plus" : "play.fill") {
+                // The keyboard shortcut leaves the edited field active. Save its value before reading the settings.
+                guard NSApp.keyWindow?.makeFirstResponder(nil) != false else { return }
+                Task { action() }
+            }
                 .buttonStyle(.hoverProminent).disabled(!enabled).keyboardShortcut(.return, modifiers: .command)
         }
     }
