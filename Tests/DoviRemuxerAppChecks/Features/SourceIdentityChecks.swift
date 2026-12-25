@@ -5,7 +5,8 @@ import DoviRemuxerCore
 extension DoviRemuxerAppChecks {
     @MainActor static func checkReplacedBatchSources(context configured: RemuxModel, root: URL) async throws {
         for exporting in [false, true] {
-            for inherit in [false, true] {
+            // Remux reads whole batches only by inheriting them.
+            for inherit in exporting ? [false, true] : [true] {
                 for replaceBeforeRead in [false, true] {
                     let directory = root.appendingPathComponent("batch-identity-\(exporting)-\(inherit)-\(replaceBeforeRead)")
                     let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
@@ -19,7 +20,7 @@ extension DoviRemuxerAppChecks {
                     if inherit {
                         if exporting { export.inherit(context) } else { context.inheritRemuxInputs() }
                     } else {
-                        if exporting { export.analyzeSelected(context: context) } else { context.analyzeRemuxSources() }
+                        export.analyzeSelected(context: context)
                     }
                     if !replaceBeforeRead { try await waitUntil { FileManager.default.fileExists(atPath: gate.entered.path) } }
 
@@ -42,6 +43,24 @@ extension DoviRemuxerAppChecks {
                                "A replacement gets its own deferred read without changing inclusion")
                 }
             }
+        }
+        for exporting in [false, true] {
+            let directory = root.appendingPathComponent("batch-removal-\(exporting)")
+            let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
+            defer { gate.release() }
+            let a = directory.appendingPathComponent("A.mkv"), b = directory.appendingPathComponent("B.mkv")
+            for source in [a, b] { try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: source) }
+            let export = ExportModel(configuration: context.configuration)
+            context.session.add([a, b])
+            context.synchronizeRemuxInputs(); export.synchronizeSources(context)
+            if exporting { export.inherit(context) } else { context.inheritRemuxInputs() }
+            try await waitUntil { FileManager.default.fileExists(atPath: gate.entered.path) }
+            context.session.remove([a])
+            context.synchronizeRemuxInputs(); export.synchronizeSources(context)
+            gate.release()
+            try await waitUntil { exporting ? !export.busy : !context.busy }
+            let status = exporting ? export.items.first?.status : context.remux.items.first?.status
+            try expect(status == .ready, "Removing the source being read leaves the rest of its batch running")
         }
         try await checkReplacedFolderSources(context: configured, root: root)
         print("✓ Metadata batches and folder refreshes preserve replacement source identities.")

@@ -15,7 +15,7 @@ struct RemuxView: View {
             } detail: {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        RemuxRulesView(remux: model.remux, chooseDirectory: model.chooseDirectory, detectL5: { model.detectRemuxL5() }, cleanupGeneration: model.tempCleanupGeneration, tools: model.tools, display: display)
+                        RemuxRulesView(remux: model.remux, chooseDirectory: model.chooseDirectory, detectL5: { model.detectRemuxL5() }, busy: model.busy, cleanupGeneration: model.tempCleanupGeneration, tools: model.tools, display: display)
                         RemuxPreview(model: model, remux: model.remux, display: display)
                     }.padding(16)
                 }.frame(minWidth: 340, idealWidth: model.rulesColumnSize.value, maxWidth: 480)
@@ -39,7 +39,7 @@ struct RemuxSourcesView: View {
     var body: some View {
         // SwiftUI compares what actions capture. Capturing self would compare every plan for every card.
         let model = model, remux = remux
-        let rules = display.rules
+        let rules = display.rules, busy = model.busy
         VStack(alignment: .leading, spacing: 12) {
             SourceListHeader(selected: remux.items.count(where: \.selected), count: remux.items.count, selectAll: { value in
                 for i in remux.items.indices { remux.items[i].selected = value }
@@ -59,7 +59,7 @@ struct RemuxSourcesView: View {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(remux.items.enumerated()), id: \.element.id) { index, source in
                         RemuxSourceCard(source: binding(source, index: index), rules: rules, draft: display.draft(for: source, at: index),
-                                        detectingL5: remux.detectingL5, preview: display.previews[source.url], jobStatus: display.statuses[source.url],
+                                        detectingL5: remux.detectingL5, busy: busy, preview: display.previews[source.url], jobStatus: display.statuses[source.url],
                                         add: { model.chooseAuxiliary(for: source.url, hevc: $0) },
                                         drop: { model.dropInputs($0, onto: source.url) },
                                         remove: {

@@ -139,25 +139,24 @@ func checkRemuxSubtitleRules(_ root: URL) throws {
         try expect(try SRTDocument(String(decoding: externalData, as: UTF8.self)) == expected
                    && !FileManager.default.contentsOfDirectory(at: externalPlan.output.deletingLastPathComponent(), includingPropertiesForKeys: nil).contains { $0.pathExtension == "srt" },
                    "Disabling external copies preserves muxed subtitle content and timestamps in MKV/MP4")
-        var named = rules.request(for: asset, subtitles: [Subtitles.track(at: swedish)])
-        named.options.filename = "Named tracks"
-        named.tracks[named.tracks.firstIndex(where: { $0.source == swedish })!].title = "Swedish commentary"
-        let namedPlan = try RemuxJob(tools: tools, runner: runner).run(named)
-        let namedTrack = try Inspector(tools: tools, temp: root).inspect(namedPlan.output, runner: runner).tracks.last
-        try expect(namedTrack?.title == "Swedish commentary" && namedTrack?.language == "swe",
-                   "\(format.rawValue) preserves custom track names and converts short Swedish language codes")
         var override = request
         override.options.filename = "Language override"
+        override.tracks.append(Subtitles.track(at: swedish))
+        override.tracks[override.tracks.count - 1].title = "Swedish commentary"
         let index = override.tracks.firstIndex { $0.selected && $0.kind == .subtitles }!
         override.tracks[index].languageOverride = " en "
         let overridden = try RemuxJob(tools: tools, runner: runner).run(override)
-        try expect(try Inspector(tools: tools, temp: root).inspect(overridden.output, runner: runner).tracks.last?.language == "eng"
+        let overriddenTracks = try Inspector(tools: tools, temp: root).inspect(overridden.output, runner: runner).tracks.suffix(2)
+        try expect(overriddenTracks.last?.title == "Swedish commentary" && overriddenTracks.last?.language == "swe",
+                   "\(format.rawValue) preserves custom track names and converts short Swedish language codes")
+        try expect(overriddenTracks.first?.language == "eng"
                    && override.tracks[index].language == "pol",
                    "A manual language override changes the output without replacing the detected language")
         try expect(try JSONDecoder().decode([Track].self, from: JSONEncoder().encode(override.tracks))[index].languageOverride == " en ",
                    "Queued settings retain an explicit language override")
         try expect(TrackSelection.apply(to: override.tracks, audioLanguages: [], srtLanguages: ["pol"])[index].selected,
                    "Output language edits do not change source-language filtering")
+        override.tracks.removeLast()
         override.tracks[index].languageOverride = "und"
         try expect(try arguments(override).contains(format == .mkv ? "1:und" : "language=und"), "An explicit und overrides a known container language")
         override.tracks[index].languageOverride = "  "

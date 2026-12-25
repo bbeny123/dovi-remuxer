@@ -6,6 +6,7 @@ struct RemuxSourceCard: View {
     let rules: BatchRules
     var draft: RemuxPlanningInput.Source.Draft?
     var detectingL5: URL?
+    var busy = false
     let preview: Result<RemuxPlan, Error>?
     var jobStatus: JobStatus? = nil
     let add: (Bool) -> Void
@@ -58,7 +59,7 @@ struct RemuxSourceCard: View {
                 Toggle(localized("Remux \(source.url.lastPathComponent)"), isOn: $source.selected).labelsHidden()
                 Button {
                     source.initialExpansionPending = false; source.expanded.toggle()
-                    if source.expanded, source.status == .failed, detectingL5 == nil { detectMetadata() }
+                    if source.expanded, source.status == .failed, !busy { detectMetadata() }
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: source.expanded ? "chevron.down" : "chevron.right").font(.caption.weight(.semibold))
@@ -91,7 +92,7 @@ struct RemuxSourceCard: View {
                         .fastHelp(previewError?.localizedDescription ?? reviews.map { "\($0.name): \($0.detail)" }.joined(separator: "\n"))
                 }
                 if source.status == .failed {
-                    SourceAnalysisBadge(source: source.url, action: detectMetadata).disabled(detectingL5 != nil)
+                    SourceAnalysisBadge(source: source.url, action: detectMetadata).disabled(busy)
                 }
                 Button(action: remove) {
                     Image(systemName: "xmark").frame(width: 20, height: 20).contentShape(Rectangle())
@@ -124,7 +125,7 @@ struct RemuxSourceCard: View {
                         Text(source.status == .reading ? localized("Analyzing…") : localized("Read metadata to edit tracks and output settings."))
                             .font(.callout).foregroundStyle(.secondary)
                         Spacer(minLength: 0)
-                        if source.status == .failed { Button(localized("Retry"), action: detectMetadata).disabled(detectingL5 != nil) }
+                        if source.status == .failed { Button(localized("Retry"), action: detectMetadata).disabled(busy) }
                         else { ActivityIndicator(active: source.status == .reading) }
                     }
                 }
@@ -167,7 +168,7 @@ struct RemuxSourceCard: View {
             if let video = request.chosen.video,
                video.codec == "hevc", video.dualTrackDV7 == nil, video.dvProfile != nil || video.dvUncertain {
                 Divider()
-                RemuxSourceRPUView(source: $source, rules: rules, detectingL5: detectingL5, detect: detectL5, chooseJSON: chooseL5, saveExample: saveL5Example, inspect: inspectL5)
+                RemuxSourceRPUView(source: $source, rules: rules, detectingL5: detectingL5, busy: busy, detect: detectL5, chooseJSON: chooseL5, saveExample: saveL5Example, inspect: inspectL5)
             }
             Divider()
             HStack(alignment: .center, spacing: 8) {

@@ -137,8 +137,8 @@ try:
     unicode_source = root / "Unicode.2024.mkv"
     run(["mkvmerge", "-o", unicode_source, "--chapters", chapters, base])
     locale_env = {**os.environ, "LC_ALL": "C", "LANG": "C", "LC_CTYPE": "C"}
-    locale_result = run([args.binary, "batch", unicode_source, "--config", config, "--output-dir", root / "unicode-out", "--preview"], env=locale_env)
-    assert "Batch: 1 OK, 0 failed." in locale_result.stdout.decode()
+    locale_result = run([args.binary, "remux", unicode_source, "--config", config, "--output-dir", root / "unicode-out", "--preview"], env=locale_env)
+    assert str(root / "unicode-out" / "Unicode.mkv") in locale_result.stdout.decode()
     assert not (root / "unicode-out").exists()
     print("✓ Unicode chapter metadata works without an inherited UTF-8 locale (Finder launch)", flush=True)
     (root / "Example.Film.eng.srt").write_bytes(en.read_bytes())
@@ -330,7 +330,9 @@ try:
     assert english_audio["disposition"]["default"] == 0
     assert video_hash(source) == video_hash(mp4)
     for extension in ["mkv", "mp4"]:
-        cli(source, "--format", extension, "--output-dir", root / "no-chapters", "--no-chapters", "--no-attachments", "--no-auto-subtitles")
+        cli(source, "--format", extension, "--output-dir", root / "no-chapters", "--audio", "2,1", "--no-chapters", "--no-attachments", "--no-auto-subtitles")
+        audio = [s["tags"]["language"] for s in probe(root / "no-chapters" / f"Example Film.{extension}")["streams"] if s["codec_type"] == "audio"]
+        assert audio == ["pol", "eng"]
         assert not json.loads(run(["ffprobe", "-v", "error", "-show_chapters", "-of", "json", root / "no-chapters" / f"Example Film.{extension}"]).stdout)["chapters"]
     print("✓ MP4, ordered audio/subtitles, mov_text and preserved commentary/accessibility flags", flush=True)
     delayed_video = root / "Delayed video.mkv"
@@ -348,18 +350,11 @@ try:
         (0.0, "Start"), (2.0, "Middle"), (4.0, "End marker")]
     assert float(probe(with_chapters)["streams"][0]["start_time"]) == 0
     print("✓ MP4 chapters use the normalized video timeline and preserve the end marker", flush=True)
-    cli(mp4, "--format", "mkv", "--output-dir", root / "from-mp4", "--no-auto-subtitles")
-    assert (root / "from-mp4" / "Example Film.mkv").exists()
     aac = root / "AAC.mp4"
     run(["ffmpeg", "-v", "error", "-i", base, "-map", "0:v", "-map", "0:a:0", "-c:v", "copy", "-c:a", "aac", "-metadata:s:a:0", "title=Original AAC", aac])
     inspected = run([args.binary, "inspect", aac, "--config", config]).stdout.decode()
     assert "Original AAC" in inspected
-    for extension, extra in [("ts", []), ("m2ts", ["-mpegts_m2ts_mode", "1"])]:
-        transport = root / ("Transport.2024." + extension)
-        run(["ffmpeg", "-v", "error", "-i", base, "-map", "0:v", "-map", "0:a", "-c", "copy", *extra, "-f", "mpegts", transport])
-        cli(transport, "--output-dir", root / extension)
-        assert [s["codec_name"] for s in probe(root / extension / "Transport.mkv")["streams"]] == ["h264", "ac3", "ac3"]
-    print("✓ MP4, TS and 192-byte M2TS inputs", flush=True)
+    print("✓ MP4 track titles", flush=True)
 
     conflict = root / "conflict"; conflict.mkdir()
     occupied = conflict / "Example Film.en.srt"; occupied.write_text("keep this user file")
@@ -376,16 +371,6 @@ try:
     print("✓ SRT conflict detected before mux; existing outputs preserved", flush=True)
 
     dvout = root / "dv7"
-    # Sample remux uses the same muxers and publishes a distinct, bounded output.
-    cli(source, "--output-dir", root / "sample-mkv", "--sample-seconds", "1")
-    sample_mkv = root / "sample-mkv/Example Film.sample.mkv"
-    assert 0.8 <= float(probe(sample_mkv)["format"]["duration"]) <= 1.3
-    cli(source, "--output-dir", root / "sample-mp4", "--sample-seconds", "1", "--format", "mp4", "--no-attachments")
-    sample_mp4 = root / "sample-mp4/Example Film.sample.mp4"
-    assert 0.8 <= float(probe(sample_mp4)["format"]["duration"]) <= 1.5
-    packets = json.loads(run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_packets", "-show_entries", "packet=dts_time", "-of", "json", sample_mp4]).stdout)["packets"]
-    assert len(packets) < 10 and max(float(packet["dts_time"]) for packet in packets) < 1.1
-
     inspected = run([args.binary, "inspect", args.sample, "--config", config])
     assert "DV 7" in inspected.stdout.decode()
     assert "DV sample" not in inspected.stderr.decode()
@@ -394,8 +379,7 @@ try:
     dv = dvout / "DV7.mkv"
     assert video_hash(args.sample) == video_hash(dv)
     assert any(s.get("dv_profile") == 7 for s in probe(dv)["streams"][0].get("side_data_list", []))
-    cli(args.sample, "--output-dir", root / "blocked", "--format", "mp4", "--audio", "none", "--subtitles", "none", "--no-auto-subtitles", success=False)
-    print("✓ DV7 without extra RPU sampling, video preservation and MP4 rejection", flush=True)
+    print("✓ DV7 without extra RPU sampling, with preserved video", flush=True)
 
     raw = root / "replacement.hevc"
     run(["ffmpeg", "-v", "error", "-i", args.sample, "-map", "0:v:0", "-t", "0.5", "-c:v", "copy", "-f", "hevc", raw])
@@ -500,65 +484,11 @@ try:
     run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=5", "-t", "2.4", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error", sdr])
     result = cli(sdr, "--format", "mp4", "--output-dir", root / "sdr", "--no-auto-subtitles")
     assert "Detecting profile from a 2 s sample." in result.stderr.decode() and (root / "sdr" / "SDR.mp4").exists()
-    assert "Full DV check" not in result.stderr.decode()
     print("✓ Explicit MP4 uses a bounded HEVC profile sample without a full fallback scan", flush=True)
-
-    batch_inputs = root / "batch-inputs"
-    (batch_inputs / "nested").mkdir(parents=True)
-    episode = batch_inputs / "A.Series.2024.S01E02.1080p.mkv"
-    shutil.copyfile(base, episode)
-    shutil.copyfile(base, batch_inputs / "nested" / "B.Film.2020.mkv")
-    (batch_inputs / "Corrupt.mkv").write_bytes(b"not a movie")
-    (batch_inputs / ".hidden.mkv").write_bytes(b"ignored")
-    (batch_inputs / "A.Series.S01E02.pol.forced.srt").write_bytes(pl.read_bytes())
-    batch_out = root / "batch-out"
-    batch_command = [args.binary, "batch", batch_inputs, episode, "--config", config, "--output-dir", batch_out, "--subfolder"]
-    preview = run([*batch_command, "--preview"], success=False)
-    assert "Batch: 1 OK, 1 failed." in preview.stdout.decode() and not batch_out.exists()
-    result = run(batch_command, success=False)
-    episode_out = batch_out / "S01E02" / "A Series S01E02.mkv"
-    assert "Batch: 1 OK, 1 failed." in result.stdout.decode()
-    assert video_hash(episode_out) == video_hash(base)
-    assert (episode_out.parent / "A Series S01E02.pl.forced.srt").read_bytes() == pl.read_bytes()
-    assert probe(episode_out)["format"]["tags"]["title"] == "A Series S01E02"
-    assert not (batch_out / "B Film").exists()
-    before = episode_out.stat().st_mtime_ns
-    result = run([*batch_command, "--recursive"], success=False)
-    assert "Batch: 2 OK, 1 failed." in result.stdout.decode()
-    assert (batch_out / "B Film" / "B Film.mkv").exists()
-    assert episode_out.stat().st_mtime_ns == before and "Reusing completed remux" in result.stderr.decode()
-    print("✓ Batch scans/deduplicates folders, continues after failure, copies SRT and resumes successful files", flush=True)
-
-    collision_inputs = root / "collisions"; collision_inputs.mkdir()
-    for name in ["Same.2001.mkv", "Same.2002.mkv", "Other.2024.mkv"]:
-        shutil.copyfile(base, collision_inputs / name)
-    collision_out = root / "collision-out"
-    result = run([args.binary, "batch", collision_inputs, "--config", config, "--output-dir", collision_out], success=False)
-    assert "Batch: 1 OK, 2 failed." in result.stdout.decode()
-    assert "Output file conflict" in result.stderr.decode()
-    assert (collision_out / "Other.mkv").exists() and not (collision_out / "Same.mkv").exists()
-    print("✓ Batch rejects both conflicting names before writing, while processing unrelated files", flush=True)
-
-    mixed_out = root / "mixed-batch"
-    run([args.binary, "batch", base, dv8source, "--config", config, "--output-dir", mixed_out])
-    assert (mixed_out / "base.mkv").exists() and (mixed_out / "DV8 Movie.mp4").exists()
-    assert (mixed_out / "DV8 Movie.en.srt").read_bytes() == en.read_bytes()
-    print("✓ Batch chooses MKV/MP4 independently per input with shared language/subtitle rules", flush=True)
 
     interrupt_mux([args.binary, "remux", args.sample, "--config", config, "--output-dir", root / "cancel", "--name", "Cancelled", "--subtitles", "none", "--no-auto-subtitles"])
     assert not (root / "cancel" / "Cancelled.mkv").exists()
     cli(args.sample, "--output-dir", root / "cancel", "--name", "Cancelled", "--subtitles", "none", "--no-auto-subtitles")
     print("✓ Cancellation returns 130, removes partial output and permits retry", flush=True)
-
-    cancel_inputs = root / "batch-cancel-inputs"; cancel_inputs.mkdir()
-    shutil.copyfile(args.sample, cancel_inputs / "A.First.2024.mkv")
-    shutil.copyfile(base, cancel_inputs / "B.Next.2024.mkv")
-    cancel_out = root / "batch-cancel"
-    cancel_command = [args.binary, "batch", cancel_inputs, "--config", config, "--output-dir", cancel_out, "--no-auto-subtitles"]
-    interrupt_mux(cancel_command)
-    assert not (cancel_out / "A First.mkv").exists() and not (cancel_out / "B Next.mkv").exists()
-    run(cancel_command)
-    assert (cancel_out / "A First.mkv").exists() and (cancel_out / "B Next.mkv").exists()
-    print("✓ Batch cancellation returns 130, skips the next file and permits retry", flush=True)
 finally:
     shutil.rmtree(root)

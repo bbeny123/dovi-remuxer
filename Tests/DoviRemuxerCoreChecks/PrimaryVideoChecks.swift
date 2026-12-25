@@ -58,6 +58,13 @@ func checkPrimaryVideo(_ root: URL) throws {
     let image = CGImageSourceCreateWithURL(frame.image as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
     try expect(image?.width == 128 && image?.height == 96, "L5 capture decodes the movie rather than the cover")
 
+    var rules = BatchRules(configuration: Configuration())
+    rules.outputDirectory = folder.appendingPathComponent("remux"); rules.tempDirectory = folder
+    let remuxed = try RemuxJob(tools: warmed, runner: runner, service: warmedService).run(rules.request(for: asset, subtitles: []))
+    let movie = try Inspector(tools: warmed, temp: folder).inspect(remuxed.output, runner: runner)
+    try expect(remuxed.format == .mkv && movie.tracks.count == 1 && movie.tracks[0].width == 128 && movie.attachments.count == 1,
+               "Remuxing an MP4 with a cover keeps the movie and attaches the cover in MKV")
+
     var options = ExportOptions(configuration: Configuration())
     options.outputDirectory = folder.appendingPathComponent("outputs"); options.tempDirectory = folder
     options.kinds = [.hevc, .rpu, .png]; options.layers = [.combined]

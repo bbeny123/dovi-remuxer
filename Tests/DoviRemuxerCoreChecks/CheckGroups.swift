@@ -17,6 +17,13 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkExports(folder, source: sample!, referenceRPU: service.extract(sample!, sampleSeconds: 2, runner: runner), service: service, runner: runner)
     }),
     ("rpu", true, { try checkRPUService($0, source: $1!) }),
+    ("remux", false, { folder, _ in
+        try checkRemuxMetadata(folder)
+        try checkRemuxSampleAudio(folder)
+        try checkRemuxMP4ColorRecord(folder)
+        try checkRemuxSubtitleRules(folder)
+        try checkRemuxTruncatedSource(folder)
+    }),
     ("runner", false, { _, _ in
         try checkToolDeadlines()
         try checkLogs()

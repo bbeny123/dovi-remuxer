@@ -43,18 +43,15 @@ extension RemuxModel {
         } onCancel: { cancellation.cancel() }
     }
 
-    func detectRemuxSource(_ url: URL) { analyzeRemuxSources(only: url) }
-
-    func analyzeRemuxSources(only url: URL? = nil) {
-        guard !busy, let tools, remux.items.contains(where: { (url == nil ? $0.selected : $0.url == url) && $0.needsAnalysis }) else { return }
-        let sources = remux.items.filter { source in url.map { $0 == source.url } ?? source.selected }
-        for source in sources where source.status == .failed { analysis.retry(source.url, context: self) }
+    func detectRemuxSource(_ url: URL) {
+        guard !busy, let tools, let source = remux.items.first(where: { $0.url == url }), source.needsAnalysis else { return }
+        if source.status == .failed { analysis.retry(url, context: self) }
         busy = true; readingMetadata = true; error = nil
         let runner = ToolRunner(); self.runner = runner
         Task {
             defer { finish(runner) }
             do {
-                try await readRemuxMetadata(tools: tools, runner: runner, sources: sources, missingOnly: true)
+                try await readRemuxMetadata(tools: tools, runner: runner, sources: [source], missingOnly: true)
                 if self.runner === runner { statusMessage = nil }
             } catch is CancellationError { status = localized("Metadata reading cancelled") }
             catch { self.error = error.localizedDescription }
@@ -112,9 +109,12 @@ extension RemuxModel {
                 updated.asset = asset; updated.stamp = stamp; updated.status = .ready; updated.error = nil
                 remux.items[i] = updated
             } catch is CancellationError {
-                if let i = remux.items.firstIndex(where: { $0.url == source.url && $0.inclusion === source.inclusion }) {
-                    remux.items[i].status = .failed; remux.items[i].error = localized("Analysis cancelled. Retry to read metadata.")
+                guard let i = remux.items.firstIndex(where: { $0.url == source.url && $0.inclusion === source.inclusion }) else {
+                    // Removing a source cancels only its own read.
+                    try runner.checkCancellation()
+                    continue
                 }
+                remux.items[i].status = .failed; remux.items[i].error = localized("Analysis cancelled. Retry to read metadata.")
                 throw CancellationError()
             }
             catch {

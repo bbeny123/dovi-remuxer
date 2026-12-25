@@ -42,7 +42,6 @@ struct Remux {
     var input = ""
     var format = "auto"
     var outputDir: String?
-    var tempDir: String?
     var name: String?
     var title: String?
     var hevc: String?
@@ -51,7 +50,6 @@ struct Remux {
     var externalSubtitles: [String] = []
     var noAutoSubtitles = false
     var subfolder = false
-    var noSubfolder = false
     var noChapters = false
     var noAttachments = false
     var preview = false
@@ -59,9 +57,7 @@ struct Remux {
 
     mutating func run() throws {
         guard let chosenFormat = OutputFormat(rawValue: format) else { throw DoviRemuxerError("--format: auto, mkv or mp4") }
-        guard !(subfolder && noSubfolder) else { throw DoviRemuxerError("Choose --subfolder or --no-subfolder.") }
-        var config = try common.load()
-        if let tempDir { config.tempDirectory = (tempDir as NSString).expandingTildeInPath }
+        let config = try common.load()
         let tools = try Tools(configuration: config), console = ConsoleLog()
         try cancellable { runner in
             let url = try mainInput(input)
@@ -92,7 +88,7 @@ struct Remux {
             var options = RemuxOptions(input: url, configuration: config)
             options.format = chosenFormat; options.keepChapters = !noChapters
             options.sampleSeconds = try sampleSeconds.map(MediaTime.seconds)
-            if subfolder { options.createSubfolder = true }; if noSubfolder { options.createSubfolder = false }
+            if subfolder { options.createSubfolder = true }
             if let outputDir { options.outputDirectory = URL(fileURLWithPath: outputDir) }
             if let name { options.filename = name }; if let title { options.title = title }
             let plan = try RemuxRequest(asset: asset, tracks: tracks, options: options).plan()
@@ -105,79 +101,6 @@ struct Remux {
                 for warning in request.warnings { print("  ⚠ \(warning)") }
                 for command in try RemuxExecution(plan: plan, tools: tools, runner: runner).commands { print("  $ " + command.shellDescription) }
             } else { try RemuxJob(tools: tools, runner: runner).run(request, log: console.emit) }
-        }
-    }
-}
-
-struct BatchCommand {
-    var common = Common()
-    var inputs: [String] = []
-    var recursive = false
-    var format = "auto"
-    var outputDir: String?
-    var tempDir: String?
-    var audioLanguages: String?
-    var srtLanguages: String?
-    var pgsLanguages: String?
-    var noAutoSubtitles = false
-    var subfolder = false
-    var noSubfolder = false
-    var noChapters = false
-    var noAttachments = false
-    var preview = false
-    var sampleSeconds: String?
-
-    mutating func run() throws {
-        guard let chosenFormat = OutputFormat(rawValue: format) else { throw DoviRemuxerError("--format: auto, mkv or mp4") }
-        guard !(subfolder && noSubfolder) else { throw DoviRemuxerError("Choose --subfolder or --no-subfolder.") }
-        var config = try common.load()
-        if let tempDir { config.tempDirectory = (tempDir as NSString).expandingTildeInPath }
-        guard !config.tempDirectory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw DoviRemuxerError("Temp directory must not be empty.") }
-        if let audioLanguages { config.remux.audioLanguages = audioLanguages.split(separator: ",").map(String.init) }
-        if let srtLanguages { config.remux.srtLanguages = srtLanguages.split(separator: ",").map(String.init) }
-        if let pgsLanguages { config.remux.pgsLanguages = pgsLanguages.split(separator: ",").map(String.init) }
-        var rules = BatchRules(configuration: config)
-        rules.format = chosenFormat; rules.autoSubtitles = !noAutoSubtitles
-        rules.sampleSeconds = try sampleSeconds.map(MediaTime.seconds)
-        rules.keepChapters = !noChapters; rules.keepAttachments = !noAttachments
-        if subfolder { rules.createSubfolder = true }; if noSubfolder { rules.createSubfolder = false }
-        if let outputDir { rules.outputDirectory = URL(fileURLWithPath: (outputDir as NSString).expandingTildeInPath) }
-        let tools = try Tools(configuration: config), console = ConsoleLog()
-        try cancellable { runner in
-            let urls = try Batch.inputs(inputs.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }, recursive: recursive, checkCancellation: runner.checkCancellation)
-            guard !urls.isEmpty else { throw DoviRemuxerError("No supported videos found.") }
-            let inspector = Inspector(tools: tools, temp: rules.tempDirectory)
-            var plans: [URL: Result<RemuxPlan, Error>] = [:]
-            for url in urls {
-                try runner.checkCancellation()
-                do {
-                    let asset = try inspector.inspect(url, runner: runner, log: console.emit)
-                    let subtitles = rules.autoSubtitles ? try Subtitles.discover(beside: url) : []
-                    plans[url] = .success(try rules.request(for: asset, subtitles: subtitles).plan())
-                } catch is CancellationError { throw CancellationError() }
-                catch { plans[url] = .failure(error) }
-            }
-            for (url, problem) in Batch.conflicts(in: plans.values.compactMap { try? $0.get() }) { plans[url] = .failure(problem) }
-            var succeeded = 0, failed = 0
-            for (index, url) in urls.enumerated() {
-                try runner.checkCancellation()
-                do {
-                    let plan = try plans[url]!.get()
-                    if preview {
-                        print("\(index + 1)/\(urls.count) · \(url.lastPathComponent) → \(plan.output.path)")
-                        for copy in plan.subtitles { print("  SRT → \(copy.destination.path)") }
-                        let identified = try plan.request.identifyForMKV(tools: tools, runner: runner, log: console.emit).plan()
-                        for command in try RemuxExecution(plan: identified, tools: tools, runner: runner).commands { print("  $ " + command.shellDescription) }
-                    } else { _ = try RemuxJob(tools: tools, runner: runner).run(plan.request, log: console.emit) }
-                    succeeded += 1
-                } catch is CancellationError { throw CancellationError() }
-                catch {
-                    failed += 1
-                    console.emit(LogEvent(job: url.lastPathComponent, stage: "batch", level: .error, message: error.localizedDescription))
-                }
-            }
-            print("Batch: \(succeeded) OK, \(failed) failed.")
-            if failed > 0 { throw DriverExit.failure }
         }
     }
 }
@@ -229,13 +152,12 @@ private final class ConsoleLog: @unchecked Sendable {
 
 private struct DriverExit: Error {
     let code: Int32
-    static let failure = DriverExit(code: 1)
 }
 
 private func runDriver() throws {
     let arguments = Array(CommandLine.arguments.dropFirst())
     guard let operation = arguments.first else { throw DoviRemuxerError("Missing test operation") }
-    let flags: Set<String> = ["preview", "recursive", "no-auto-subtitles", "subfolder", "no-subfolder", "no-chapters", "no-attachments"]
+    let flags: Set<String> = ["preview", "no-auto-subtitles", "subfolder", "no-chapters", "no-attachments"]
     var values: [String: [String]] = [:], inputs: [String] = [], index = 1
     while index < arguments.count {
         let argument = arguments[index]
@@ -261,7 +183,6 @@ private func runDriver() throws {
         var command = Remux(); command.common = common; command.input = input
         if let value = values["format"]?.last { command.format = value }
         if let value = values["output-dir"]?.last { command.outputDir = value }
-        if let value = values["temp-dir"]?.last { command.tempDir = value }
         if let value = values["name"]?.last { command.name = value }
         if let value = values["title"]?.last { command.title = value }
         if let value = values["hevc"]?.last { command.hevc = value }
@@ -270,25 +191,6 @@ private func runDriver() throws {
         command.externalSubtitles = values["subtitle"] ?? []
         command.noAutoSubtitles = values["no-auto-subtitles"] != nil
         command.subfolder = values["subfolder"] != nil
-        command.noSubfolder = values["no-subfolder"] != nil
-        command.noChapters = values["no-chapters"] != nil
-        command.noAttachments = values["no-attachments"] != nil
-        command.preview = values["preview"] != nil
-        command.sampleSeconds = values["sample-seconds"]?.last
-        try command.run(); return
-    }
-    if operation == "batch" {
-        var command = BatchCommand(); command.common = common; command.inputs = inputs
-        if let value = values["format"]?.last { command.format = value }
-        if let value = values["output-dir"]?.last { command.outputDir = value }
-        if let value = values["temp-dir"]?.last { command.tempDir = value }
-        if let value = values["audio-languages"]?.last { command.audioLanguages = value }
-        if let value = values["srt-languages"]?.last { command.srtLanguages = value }
-        if let value = values["pgs-languages"]?.last { command.pgsLanguages = value }
-        command.recursive = values["recursive"] != nil
-        command.noAutoSubtitles = values["no-auto-subtitles"] != nil
-        command.subfolder = values["subfolder"] != nil
-        command.noSubfolder = values["no-subfolder"] != nil
         command.noChapters = values["no-chapters"] != nil
         command.noAttachments = values["no-attachments"] != nil
         command.preview = values["preview"] != nil

@@ -23,6 +23,7 @@ struct RemuxSourceRPUView: View {
     @Binding var source: RemuxSource
     let rules: BatchRules
     var detectingL5: URL?
+    var busy = false
     let detect: () -> Void
     let chooseJSON: () -> Void
     let saveExample: () -> Void
@@ -88,7 +89,7 @@ struct RemuxSourceRPUView: View {
                                 Text(localized("Detect"))
                             }.frame(maxWidth: .infinity)
                         }.frame(width: 110)
-                            .disabled(detectingL5 != nil || !source.canDetectL5(rules: rules))
+                            .disabled(busy || !source.canDetectL5(rules: rules))
                         detectionStatus
                     }
                     Button(localized("Inspect L5"), action: inspect).fixedSize()
@@ -154,11 +155,7 @@ struct RemuxSourceRPUView: View {
     }
     private func value<T>(_ rule: RemuxRule, _ path: WritableKeyPath<RemuxRPUOptions, T>) -> Binding<T> {
         Binding(get: { effective[keyPath: path] }, set: { updated in
-            if rule == .l5, !source.customRules.contains(.l5) {
-                source.rpu.l5 = effective.l5; source.rpu.area = effective.area; source.rpu.l5File = effective.l5File
-            }
-            if rule == .l5 { source.l5DetectionActive = false }
-            source.rpu[keyPath: path] = updated; source.customRules.insert(rule)
+            source.setRPU(rule, path, to: updated, rules: rules)
         })
     }
     private func option(_ rule: RemuxRule, _ path: WritableKeyPath<RemuxRPUOptions, Bool>) -> some View {

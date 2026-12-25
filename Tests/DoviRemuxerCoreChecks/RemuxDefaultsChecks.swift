@@ -80,7 +80,7 @@ private func checkPartialRPUDefaults(_ file: URL) throws {
                "A partial Hybrid L6 table overlays current field defaults")
     for contents in [#"{"remux":{"rpu":{"area":{"top":"bad"}}}}"#, #"{"hybrid":{"fix":{"area":{"left":false}}}}"#,
                      #"{"hybrid":{"fix":{"l6":{"max_content_light_level":"bad"}}}}"#,
-                     #"{"remux":{"rpu":{"enabled":true,"l5":"constant","area":{"top":-1}}}}"#,
+                     #"{"remux":{"l5_detection":false,"rpu":{"enabled":true,"l5":"constant","area":{"top":-1}}}}"#,
                      #"{"hybrid":{"fix":{"l6_mode":"Constant","l6":{"max_content_light_level":65536}}}}"#] {
         try contents.write(to: file, atomically: true, encoding: .utf8)
         do { _ = try Configuration.load(from: file); throw NSError(domain: "Malformed RPU defaults accepted", code: 1) }

@@ -185,6 +185,11 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !model.busy }
         try expect(draft.detectingL5 == nil, "Individual Detect releases the source without switching tabs")
         try expect(draft.items[1].l5Detection?.consensus != nil, "Per-source detection works independently")
+        var constant = draft.items[1]
+        constant.rpu.area = ActiveArea(top: 1)
+        constant.setRPU(.l5, \.l5, to: .constant, rules: draft.rules)
+        try expect(!constant.usesDetectedL5 && constant.rpu.l5 == .constant && constant.rpu.area == draft.items[1].detectedL5Area,
+                   "Choosing Constant after a source's own Detect starts from the detected margins")
         try FileManager.default.removeItem(at: second)
         model.detectRemuxL5(source: second)
         try await waitUntil { !model.busy }

@@ -127,6 +127,17 @@ struct RemuxSource: Identifiable {
         effectiveRPU(rules: rules).enabled && !selectsRawHEVC
             && tracks.contains { $0.selected && $0.kind == .video && $0.codec == "hevc" && ($0.dvProfile != nil || $0.dvUncertain) }
     }
+    mutating func setRPU<T>(_ rule: RemuxRule, _ path: WritableKeyPath<RemuxRPUOptions, T>, to value: T, rules: BatchRules) {
+        if rule == .l5 {
+            // Start from the shared or detected margins, not from an older custom value.
+            if !customRules.contains(.l5) || l5DetectionActive {
+                let effective = effectiveRPU(rules: rules)
+                rpu.l5 = effective.l5; rpu.area = effective.area; rpu.l5File = effective.l5File
+            }
+            l5DetectionActive = false
+        }
+        rpu[keyPath: path] = value; customRules.insert(rule)
+    }
     mutating func useConstantL5(_ area: ActiveArea) {
         rpu.area = area; rpu.l5 = .constant; l5DetectionActive = false; customRules.insert(.l5)
     }

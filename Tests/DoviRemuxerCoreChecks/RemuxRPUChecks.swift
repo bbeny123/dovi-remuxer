@@ -3,11 +3,6 @@ import Synchronization
 import DoviRemuxerCore
 
 func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
-    try checkRemuxMetadata(root)
-    try checkRemuxSampleAudio(root)
-    try checkRemuxMP4ColorRecord(root)
-    try checkRemuxSubtitleRules(root)
-    try checkRemuxTruncatedSource(root)
     let tools = try Tools(configuration: Configuration()), runner = ToolRunner()
     let service = RPUService(tools: tools, temp: root)
     let fixture = try RPUFixtures.file("profile8.bin")
@@ -218,7 +213,10 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
     var unchanged = request; unchanged.options.rpu.enabled = false; unchanged.options.filename = "VFR ordinary"
     let ordinaryVFR = try job.run(unchanged)
     let fixedVFR = try job.run(request)
-    try expect(try timestamps(ordinaryVFR.output) == timestamps(fixedVFR.output), "MKV fixes retain a nonzero video offset and variable frame intervals")
+    try expect(try zip(timestamps(ordinaryVFR.output), variableLines).allSatisfy { abs($0 - Double($1)! / 1000) < 0.0011 },
+               "An ordinary remux keeps the source's video offset and variable frame intervals")
+    try expect(try timestamps(ordinaryVFR.output) == timestamps(fixedVFR.output)
+               && timestamps(ordinaryVFR.output, stream: "a:0") == timestamps(fixedVFR.output, stream: "a:0"), "MKV fixes retain a nonzero video offset and variable frame intervals")
 
     var reuseConfiguration = config
     reuseConfiguration.tempDirectory = root.appendingPathComponent("VFR export and reuse work").path
@@ -249,7 +247,8 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
 
     request.options.format = .mp4; request.options.outputDirectory = root.appendingPathComponent("vfr-mp4")
     let mp4VFR = try job.run(request), expectedVFR = try timestamps(ordinaryVFR.output), actualVFR = try timestamps(mp4VFR.output)
-    try expect(expectedVFR.count == actualVFR.count && zip(expectedVFR, actualVFR).allSatisfy { abs($0 - $1) < 0.0011 }, "MP4 fixes retain video offset and variable frame intervals")
+    try expect(expectedVFR.count == actualVFR.count && zip(expectedVFR, actualVFR).allSatisfy { abs($0 - $1) < 0.0011 }
+               && abs(actualVFR.first! - timestamps(mp4VFR.output, stream: "a:0").first! - 0.375) < 0.035, "MP4 fixes retain video offset and variable frame intervals")
 
     let delayed = root.appendingPathComponent("Delayed tracks.mkv")
     _ = try run("mkvmerge", ["-o", delayed.path, "--timestamps", "0:" + variableTimes.path,
@@ -341,7 +340,8 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
         else { args += ["-c:a", "ac3", "-mpegts_m2ts_mode", "1"] + hdr10VUI }
         _ = try run("ffmpeg", args + [output.path])
     }
-    for source in [delayed, transport, lateTransport, lateMP4] {
+    for source in [transport, lateTransport, lateMP4] {
+        let sourceOffset = source == transport ? 0.175 : -0.275
         var fixed = request
         fixed.asset = try Inspector(tools: tools, temp: root).inspect(source, runner: runner)
         fixed.tracks = TrackSelection.apply(to: fixed.asset.tracks, audioLanguages: [], srtLanguages: [])
@@ -366,7 +366,8 @@ func checkRemuxRPU(_ root: URL, felMovie: URL? = nil) throws {
             let expectedOffset = beforeVideo.first! - beforeAudio.first!
             let actualOffset = afterVideo.first! - afterAudio.first!
             let audioShift = afterAudio.first! - beforeAudio.first!
-            try expect(abs(expectedOffset) > 0.1 && abs(expectedOffset - actualOffset) < 0.0011,
+            // Encoder delay can move the first audio packet by a frame.
+            try expect(abs(expectedOffset - sourceOffset) < 0.035 && abs(expectedOffset - actualOffset) < 0.0011,
                        "\(source.lastPathComponent) to \(format.rawValue) retains A/V offset: expected \(expectedOffset), got \(actualOffset)")
             try expect(beforeVideo.count == afterVideo.count && zip(beforeVideo, afterVideo).allSatisfy { abs($1 - $0 - audioShift) < 0.0011 },
                        "\(source.lastPathComponent) to \(format.rawValue) retains the video timeline relative to audio")

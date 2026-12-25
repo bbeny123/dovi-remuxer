@@ -5,6 +5,7 @@ struct RemuxRulesView: View {
     @Bindable var remux: RemuxWorkspace
     let chooseDirectory: (Bool) -> Void
     var detectL5: () -> Void = {}
+    var busy = false
     var cleanupGeneration = 0
     var tools: Tools?
     var display: RemuxWorkspace.DisplayPlanning?
@@ -106,7 +107,7 @@ struct RemuxRulesView: View {
                             }
                         }.labelsHidden().frame(width: 110)
                         Button(localized("Detect"), action: detectL5).controlSize(.regular).fixedSize()
-                            .disabled(!remux.items.contains { item in
+                            .disabled(busy || !remux.items.contains { item in
                                 item.selected && !item.customRules.contains(.l5) && item.canDetectL5(rules: currentRules)
                             }).help(localized("Analyse selected sources that use the shared L5 rule. Sources with their own L5 setting are unchanged."))
                         detectionBadge(rules: currentRules)

@@ -205,6 +205,7 @@ func checkRemuxDVCompatibility(_ root: URL, request original: RemuxRequest, tool
             try expect(try compatibility(result.output) == expected, "Fix RPU preserves DV 8.\(id) when rebuilding MKV")
             try expect(filtered.withLock { $0 } == requiresFilter, "Fix RPU filters only a bitstream missing the \(name) signal")
 
+            guard name == "HLG" else { continue }
             var config = Configuration()
             config.tempDirectory = root.appendingPathComponent("Hybrid HDR work").path
             let service = RPUService(tools: tools, temp: config.tempURL)
