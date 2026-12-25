@@ -10,11 +10,7 @@ import DoviRemuxerCore
         didSet {
             guard options.audioLanguages != oldValue.audioLanguages || options.srtLanguages != oldValue.srtLanguages
                 || options.topsubsLanguages != oldValue.topsubsLanguages || options.skipCommentary != oldValue.skipCommentary else { return }
-            for index in items.indices {
-                for kind in [ExportKind.mp3, .srt, .topsubs] where items[index].matchesFilters(oldValue, kind: kind) {
-                    items[index].applyFilters(options, kind: kind)
-                }
-            }
+            for index in items.indices { items[index].updateFilters(from: oldValue, to: options) }
         }
     }
     var sampleLength: Double
@@ -193,9 +189,14 @@ import DoviRemuxerCore
                     items[index].status = .pending; continue
                 }
                 let changed = items[index].stamp != stamp
+                let resetsChoices = changed && items[index].asset != nil && !items[index].followsFilters(options)
                 items[index].asset = asset; items[index].stamp = stamp
                 items[index].status = .ready; items[index].error = nil
                 if changed { applyFilters(source: input) }
+                if resetsChoices {
+                    context.append(LogEvent(job: input.lastPathComponent, stage: localized("Export"), source: input, level: .warning,
+                                            message: localized("Source tracks changed. Track selection was reset to the shared rules.")))
+                }
             } catch is CancellationError {
                 guard let index = items.firstIndex(where: { $0.url == input && $0.inclusion === inclusion }) else {
                     try runner.checkCancellation()

@@ -102,7 +102,7 @@ struct AppView: View {
         workspace
         .background(.background)
         .buttonStyle(.hoverBordered)
-        .onAppear { export.queue = queue; model.remux.queue = queue; synchronizeSharedSources(); queue.session = model.session; (NSApp.delegate as? AppDelegate)?.watcher = watcher }
+        .onAppear { export.queue = queue; model.remux.queue = queue; synchronizeSharedSources(); queue.session = model.session; connectDelegate() }
         .onDisappear { watcher.stop() }
         .task { model.cleanAppData(queue: queue, startup: true) }
         .onChange(of: [hybrid.outputPath, hybrid.tempPath]) { hybrid.invalidate() }
@@ -283,10 +283,16 @@ struct AppView: View {
         if action.appData { model.cleanAppData(queue: queue) }
         if action.clearsInputs {
             models.clear(model: model, queue: queue, reset: action != .inputs)
-            (NSApp.delegate as? AppDelegate)?.watcher = watcher
+            connectDelegate()
             synchronizeSharedSources()
         }
         finishCleanup()
+    }
+
+    private func connectDelegate() {
+        let delegate = NSApp.delegate as? AppDelegate
+        delegate?.watcher = watcher
+        delegate?.subtitles = subtitles
     }
 
     private func finishCleanup() {

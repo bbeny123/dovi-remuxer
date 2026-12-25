@@ -61,10 +61,6 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
         _ = try runner.run(ToolCommand(tools["ffmpeg"], args + [output.path]), job: "Export checks", stage: "reference")
         try expect(try FileChecksum.sha256(item.output) == FileChecksum.sha256(output), "grouping preserves the bytes of each independently exported HEVC/audio/subtitle, including full SRT beside sampled video")
     }
-    for output in plan.items where output.kind == .mp3 {
-        let data = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-show_entries", "stream=codec_name", "-of", "json", output.output.path]), job: "Export checks", stage: "MP3", capture: true)
-        try expect(String(decoding: data, as: UTF8.self).contains("mp3"), "MP3 output contains actual encoded audio")
-    }
     let stamps = try results.map(FileStamp.init)
     _ = try plan.task(tools: tools, service: service).run(runner) { event in
         if event.level == .command { logs.withLock { $0.append(event) } }

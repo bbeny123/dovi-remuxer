@@ -66,12 +66,17 @@ func checkPGS(_ root: URL) throws {
     catch let error as DoviRemuxerError { try expect(error.message != "Truncated SUP accepted", "PGS rejects truncated input rather than reporting no hits") }
     do { _ = try PGS.images(sup, checkCancellation: { throw CancellationError() }) { _ in }; throw DoviRemuxerError("PGS cancellation ignored") }
     catch is CancellationError { }
-    if let jar = ProcessInfo.processInfo.environment["DOVI_REMUXER_REFERENCE_JAR"] {
-        let xml = root.appendingPathComponent("reference.xml")
-        _ = try ToolRunner(timeout: 20).run(ToolCommand(URL(fileURLWithPath: "/usr/bin/java"), ["-jar", jar, "-T", "23.976", "-o", xml.path, sup.path]), job: "PGS reference", stage: "BDSup2Sub")
-        let reference = try String(contentsOf: xml, encoding: .utf8)
-        try expect(reference.contains("Y=\"200\"") && reference.contains("Y=\"800\"") && reference.contains("Width=\"12\"") && reference.contains("Height=\"4\""), "BDSup2Sub agrees with object coordinates and dimensions: \(reference)")
-    }
+    var red = pgsFixture()
+    // BT.709 limited-range red replaces the opaque white palette entry.
+    let white = Data([1, 235, 128, 128, 255]), entry = red.range(of: white)!
+    red.replaceSubrange(entry, with: [1, 63, 240, 102, 255])
+    let redSUP = root.appendingPathComponent("red.sup"); try red.write(to: redSUP)
+    images = []
+    _ = try PGS.images(redSUP) { images.append($0) }
+    guard let redSource = CGImageSourceCreateWithData(images[0].png as CFData, nil), let redImage = CGImageSourceCreateImageAtIndex(redSource, 0, nil)
+    else { throw DoviRemuxerError("Invalid red PGS PNG") }
+    let pixel = pgsPixels(redImage)[offset..<(offset + 4)].map(Int.init)
+    try expect(zip(pixel, [255, 0, 0, 255]).allSatisfy { abs($0 - $1) <= 2 }, "PGS converts BT.709 YCrCb red: \(pixel)")
     print("✓ SUP/PGS fragmented RLE, object coordinates, palettes, PNG, thresholds and truncation passed.")
 }
 

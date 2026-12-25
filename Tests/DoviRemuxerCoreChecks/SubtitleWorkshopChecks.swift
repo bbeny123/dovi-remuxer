@@ -41,6 +41,7 @@ func checkSubtitleWorkshop() throws {
     for encoding in [SubtitleEncoding.utf8, .utf16LE, .utf16BE, .utf32LE, .utf32BE, .windows1250, .latin2] {
         var data = text.data(using: encoding.encoding)!
         let boms: [SubtitleEncoding: [UInt8]] = [.utf8: [0xef, 0xbb, 0xbf], .utf16LE: [0xff, 0xfe], .utf16BE: [0xfe, 0xff], .utf32LE: [0xff, 0xfe, 0, 0], .utf32BE: [0, 0, 0xfe, 0xff]]
+        try expect(try SubtitleEncoding.decode(data).text == text, "Auto recognizes \(encoding.title) without a BOM")
         if let bom = boms[encoding] { data = Data(bom) + data }
         try expect(try SubtitleEncoding.decode(data, as: encoding).text == text, "Manual encoding imports Unicode and Polish legacy text without replacement")
         if boms[encoding] != nil { try expect(try SubtitleEncoding.decode(data).text == text, "Unicode BOM detection precedes UTF-8 / legacy guesses") }

@@ -116,6 +116,7 @@ import DoviRemuxerCore
         options = configuration.subtitleComparison
     }
 
+    var hasUnsavedEdits: Bool { sources.contains(where: \.hasUnsavedEdits) }
     var inputs: [URL] { sources.map(\.url) }
     var target: SubtitleSource? { sources.first { $0.id == targetID } }
     var selected: SubtitleSource? { sources.first { $0.id == selectedID } }
@@ -193,7 +194,7 @@ import DoviRemuxerCore
                 let removed = Set(sourcesAtStart.filter { !currentIDs.contains($0.id) }.map(\.path))
                 let inputs = result.inputs.filter { !removed.contains($0.path) }
                 importSources(inputs, session: session, asTarget: asTarget, selectRoles: self.selectionRevision == selectionRevision)
-                if result.inputs.isEmpty { status = localized("No supported inputs found.") }
+                status = result.inputs.isEmpty ? localized("No supported inputs found.") : localized("Sources: \(sources.count)")
             } catch is CancellationError { status = localized("Reading cancelled") }
             catch { self.error = error.localizedDescription }
         }
@@ -213,7 +214,10 @@ import DoviRemuxerCore
         for url in urls {
             let url = Self.sourceURL(url)
             if let source = sources.first(where: { $0.url == url }) {
-                if !imported.contains(where: { $0 === source }) { imported.append(source) }
+                if !imported.contains(where: { $0 === source }) {
+                    imported.append(source)
+                    if !source.loading, !source.isReady { fresh.append(source) }
+                }
                 continue
             }
             let source = SubtitleSource(url, textFPS: defaultInputFPS)
@@ -229,7 +233,7 @@ import DoviRemuxerCore
         }
         guard let first = imported.first else { return }
         if selectRoles {
-            if asTarget {
+            if asTarget, !empty {
                 requestedTarget = imported.first(where: { !Self.isTopsubs($0.url) })?.id
             } else if empty { initialSelection = imported.map(\.id); selectedID = first.id }
             else {
@@ -288,6 +292,7 @@ import DoviRemuxerCore
         offsets = offsets.filter { $0.key.target != source.id && $0.key.reference != source.id }
         if targetID == source.id { targetID = sources.first(where: { !$0.isImages && $0.document != nil })?.id }
         if selectedID == source.id { selectedID = sources.first(where: { $0.id != targetID })?.id ?? targetID }
+        guard !sources.isEmpty || scanning else { clearSources(); return }
         reconcileImportedRoles(); updateGroups(); refresh()
     }
     func select(_ source: SubtitleSource) {
@@ -379,7 +384,7 @@ import DoviRemuxerCore
                 guard !images.images.isEmpty else { throw DoviRemuxerError(localized("TopSubs folder contains no images.")) }
                 return Imported(data: nil, document: nil, images: images, encoding: nil)
             }
-            let data = try data ?? Data(contentsOf: url, options: .mappedIfSafe)
+            let data = try data ?? Data(contentsOf: url)
             let decoded = try SubtitleEncoding.decode(data, as: encoding), doc = try SRTDocument(decoded.text)
             return Imported(data: data, document: doc, images: nil, encoding: decoded.encoding)
         }
@@ -683,7 +688,7 @@ import DoviRemuxerCore
         panel.nameFieldStringValue = Subtitles.editedFilenameStem(for: source.url)
         panel.directoryURL = source.url.deletingLastPathComponent()
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try export(source, to: url, replacingExisting: true); status = localized("Saved \(url.lastPathComponent)") }
+        do { try export(source, to: url, replacingExisting: true); error = nil; status = localized("Saved \(url.lastPathComponent)") }
         catch { self.error = error.localizedDescription }
     }
     func export(_ source: SubtitleSource, to url: URL, replacingExisting: Bool = false) throws {
@@ -701,6 +706,7 @@ import DoviRemuxerCore
         let output = Data(prepared.srt.utf8)
         if replacingExisting {
             try output.write(to: url, options: .atomic)
+            source.markSaved()
             return
         }
         // Publish only a complete file; the sibling move also refuses an existing destination.
@@ -708,5 +714,6 @@ import DoviRemuxerCore
         defer { try? FileManager.default.removeItem(at: staging) }
         try output.write(to: staging, options: .withoutOverwriting)
         try FileManager.default.moveItem(at: staging, to: url)
+        source.markSaved()
     }
 }

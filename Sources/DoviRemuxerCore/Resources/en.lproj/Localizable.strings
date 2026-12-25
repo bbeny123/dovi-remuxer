@@ -493,6 +493,8 @@
 "Disable line wrapping" = "Disable line wrapping";
 "Disabled" = "Disabled";
 "Disabled in settings." = "Disabled in settings.";
+"Discard and quit" = "Discard and quit";
+"Discard unsaved subtitle edits and quit?" = "Discard unsaved subtitle edits and quit?";
 "Dismiss message" = "Dismiss message";
 "Dolby Vision / RPU" = "Dolby Vision / RPU";
 "Dolby Vision Profile %lld" = "Dolby Vision Profile %lld";
@@ -542,6 +544,7 @@
 "Editor JSON changed while reading. Choose the file again." = "Editor JSON changed while reading. Choose the file again.";
 "Editor JSON file" = "Editor JSON file";
 "Editor JSON is applied first. The selected L5, L6 and scene-cut fixes take precedence." = "Editor JSON is applied first. The selected L5, L6 and scene-cut fixes take precedence.";
+"Edits made since the last SRT export will be lost." = "Edits made since the last SRT export will be lost.";
 "Ellipsis" = "Ellipsis";
 "Embedded SRT / mov_text" = "Embedded SRT / mov_text";
 "Empty SRT." = "Empty SRT.";

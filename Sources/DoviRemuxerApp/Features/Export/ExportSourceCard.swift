@@ -6,12 +6,13 @@ struct ExportSourceCard: View {
     let options: ExportOptions
     let preview: Result<ExportPlan, Error>?
     let jobStatus: JobStatus?
+    let busy: Bool
     let applyFilters: (ExportKind?) -> Void
     let detect: () -> Void
     let remove: () -> Void
     @State private var headerHovered = false
     @Environment(\.isEnabled) private var isEnabled
-    private var trackKinds: [ExportKind] { [ExportKind.mp3, .srt, .topsubs].filter { options.kinds.contains($0) } }
+    private var trackKinds: [ExportKind] { ExportSource.trackKinds.filter { options.kinds.contains($0) } }
     private var failure: String? {
         if let error = source.error { return error }
         if jobStatus == nil, source.status == .ready, case .failure(let error) = preview { return error.localizedDescription }
@@ -41,7 +42,7 @@ struct ExportSourceCard: View {
                 }
                 badges
                 if source.status == .failed {
-                    SourceAnalysisBadge(source: source.url, action: detect)
+                    SourceAnalysisBadge(source: source.url, action: detect).disabled(busy)
                 }
                 Button(action: remove) {
                     Image(systemName: "xmark").frame(width: 20, height: 20).contentShape(Rectangle())
@@ -92,7 +93,7 @@ struct ExportSourceCard: View {
             let selected = tracks.filter { source.trackIDs.contains($0.id) }.count
             SourceBadge(source.asset == nil ? title(kind) : "\(title(kind)): \(selected)/\(tracks.count)")
         }
-        if !trackKinds.isEmpty, source.asset != nil, !source.matchesFilters(options) { restore(nil) }
+        if !trackKinds.isEmpty, source.asset != nil, !source.followsFilters(options) { restore(nil) }
         if source.status == .pending {
             SourceBadge(source.status.title, status: true)
         } else if source.status != .failed {
@@ -100,7 +101,7 @@ struct ExportSourceCard: View {
         }
     }
     @ViewBuilder private func restore(_ kind: ExportKind?) -> some View {
-        let custom = source.asset != nil && !source.matchesFilters(options, kind: kind)
+        let custom = source.asset != nil && !source.followsFilters(options, kind: kind)
         let color = custom && isEnabled ? Color.orange : Color(nsColor: .disabledControlTextColor)
         let button = Button { applyFilters(kind) } label: {
             if kind == nil {

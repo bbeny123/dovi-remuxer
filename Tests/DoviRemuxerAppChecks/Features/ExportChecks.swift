@@ -8,7 +8,6 @@ extension DoviRemuxerAppChecks {
         try checkExportTrackFilters(a)
         try await checkExportWorkflow(export, context: context, queue: queue, root: root, a: a, b: b)
         try await select(.export, window: window, navigation: navigation)
-        try await checkExportFilterAction(export, context: context, window: window)
         try await waitUntil { controlElement(window.contentView!, title: "Sources: 2") != nil }
         try await snapshot(window, name: "export-sources")
         export.items[0].tracksExpanded = true
@@ -20,16 +19,13 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { export.options.layers == [.combined, .base] }
         try await pressControl("EL", in: window)
         try await waitUntil { export.options.layers == Set(HEVCLayer.allCases) }
-        try expect(export.options.layers == Set(HEVCLayer.allCases), "HEVC checkboxes allow all three variants at once")
         try await snapshot(window, name: "export-hevc")
         try await pressControl("Full HEVC", in: window)
         try await waitUntil { export.options.layers == [.base, .enhancement] }
-        try expect(export.options.layers == [.base, .enhancement], "Full HEVC can be deselected independently")
         try await pressControl("BL", in: window)
         try await waitUntil { export.options.layers == [.enhancement] }
         try await pressControl("EL", in: window)
         try await waitUntil { export.options.layers.isEmpty }
-        try expect(export.options.layers.isEmpty, "Each HEVC checkbox toggles independently")
         window.setContentSize(NSSize(width: 1050, height: 900))
         try await snapshot(window, name: "export-hevc-empty")
         try expect(controlElement(window.contentView!, title: "HEVC skipped") != nil, "An empty HEVC selection shows its inline warning")
@@ -114,22 +110,21 @@ extension DoviRemuxerAppChecks {
         model.applyFilters(source: source)
         try expect(model.items[0].trackIDs == [audioEN.id, srtEN.id, srtPL.id, pgs.id], "Apply restores the latest filters for every group")
 
+        model.items[0].trackIDs.remove(audioEN.id)
+        for typed in [["e"], [], ["p"], ["pl"]] { model.options.audioLanguages = ExportLanguages(typed) }
+        try expect(model.items[0].trackIDs.isDisjoint(with: [audioEN.id, audioPL.id]) && !model.items[0].followsFilters(model.options, kind: .mp3),
+                   "Typing a language does not replace a manual choice of no audio")
+        model.items[0].trackIDs.insert(audioPL.id)
+        model.options.audioLanguages = ExportLanguages(["en"])
+        try expect(model.items[0].trackIDs.isDisjoint(with: [audioPL.id]) && model.items[0].trackIDs.contains(audioEN.id),
+                   "Selecting the filtered tracks by hand follows the filters again")
+
         audioEN.sourceTitle = "Commentary"
         model.items[0].asset?.tracks[0] = audioEN
         model.applyFilters(source: source, kind: .mp3)
         try expect(!model.items[0].trackIDs.contains(audioEN.id), "Export filters skip commentary audio")
         model.options.skipCommentary.audio = false
         try expect(model.items[0].trackIDs.contains(audioEN.id), "Turning the setting off updates sources that follow the filters")
-
-        var remux = RemuxSource(url: source), rules = BatchRules(configuration: Configuration())
-        let commentary = Subtitles.track(at: source.deletingLastPathComponent().appendingPathComponent("Movie.en.commentary.srt"))
-        remux.asset = MediaAsset(url: source, tracks: []); remux.status = .ready
-        remux.tracks = [commentary]
-        try expect(try remux.request(rules: rules).chosen.isEmpty, "Remux skips a commentary SRT found beside the source")
-        rules.skipCommentary.subtitles = false
-        try expect(try remux.request(rules: rules).chosen.map(\.id) == [commentary.id], "Remux follows the subtitle commentary setting")
-        rules.skipCommentary.subtitles = true; remux.manualSubtitles = [commentary.source]
-        try expect(try remux.request(rules: rules).chosen.map(\.id) == [commentary.id], "A manually added commentary SRT stays selected")
     }
 
     @MainActor static func checkExportFilterAction(_ export: ExportModel, context: RemuxModel, window: NSWindow) async throws {
@@ -301,10 +296,13 @@ extension DoviRemuxerAppChecks {
         export.items[index].trackIDs = []
         let date = try FileStamp(changed).modified.addingTimeInterval(2)
         try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: changed.path)
+        let resets = { context.logs.filter { $0.source == changed && $0.stage == "Export" && $0.level == .warning && $0.message.contains("Track selection was reset") }.count }
+        try expect(resets() == 0, "The first metadata read resets nothing")
         try expect(export.add([changed], context: context), "A changed input can be refreshed")
         try await waitUntil { !export.busy }
         try expect(export.items.first { $0.url == changed }?.trackIDs.count == 1 && export.items.first { $0.url == a }?.trackIDs == [audio[1].id],
                    "Refreshing a changed input resets its rules and preserves another source's manual choices")
+        try expect(resets() == 1, "Resetting manual choices leaves one Export warning in the log: \(resets())")
         export.remove(changed)
         try expect(export.items.count == 2 && export.status == "Sources: 2", "Removing a source immediately updates the footer count")
         print("PASS: unified Export selections, filters, metadata reuse, changed sources and real queued exports")

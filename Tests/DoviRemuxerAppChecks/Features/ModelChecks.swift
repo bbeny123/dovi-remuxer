@@ -15,6 +15,7 @@ extension DoviRemuxerAppChecks {
         let asset = try await Task.detached {
             try Inspector(tools: tools, temp: root).inspect(movie, runner: ToolRunner(timeout: 30))
         }.value
+        try checkRemuxCommentaryRules(movie)
         try await checkRemuxWorkingKinds(context: context, asset: asset, root: root)
         try await checkHybridWorkingStatuses(context: context, asset: asset, root: root)
         var source = RemuxSource(url: movie)

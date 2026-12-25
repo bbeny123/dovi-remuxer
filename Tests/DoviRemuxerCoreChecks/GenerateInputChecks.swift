@@ -114,7 +114,11 @@ func checkTruncatedVideoInputs(_ root: URL, source: URL, cuts: URL, rpu: URL, to
     generate.output = .rpu; generate.cuts = .file(cuts); generate.fix.l5Mode = .manual; generate.mastering = .p3_1000
     var hybrid = HybridOptions(input: truncated, configuration: configuration)
     hybrid.output = .hevc; hybrid.wholeRPU = true; hybrid.sync = .manual; hybrid.fix.l5Mode = .manual
+    var export = ExportOptions(configuration: configuration)
+    export.kinds = [.hevc]; export.layers = [.combined]
+    let asset = try Inspector(tools: tools, temp: configuration.tempURL).inspect(truncated, runner: runner)
     let tasks = try [
+        ExportPlan(input: truncated, asset: asset, options: export).task(tools: tools, service: service),
         GeneratePlan(source: truncated, options: generate).task(tools: tools, service: service, configuration: configuration),
         HybridPlan(base: truncated, donor: rpu, options: hybrid).task(tools: tools, service: service)
     ]
@@ -125,7 +129,11 @@ func checkTruncatedVideoInputs(_ root: URL, source: URL, cuts: URL, rpu: URL, to
         try expect(error.localizedDescription.contains("before its declared segment size") && commands.withLock { $0 } == 0,
                    "\(task.kind) rejects a truncated Matroska before any work: \(error.localizedDescription)")
     }
-    print("✓ Generate and Hybrid reject a truncated Matroska before rendering or copying.")
+    export.sampleSeconds = 0.1
+    export.outputDirectory = directory.appendingPathComponent("samples")
+    let samples = try ExportPlan(input: truncated, asset: asset, options: export).task(tools: tools, service: service).run(runner) { _ in }
+    try expect(samples.count == 1, "A sample still exports from the available part of a truncated movie")
+    print("✓ Generate, Hybrid and Export reject a truncated Matroska before rendering or copying.")
 }
 
 func checkGenerateL5Sources(_ root: URL, source: URL, rpu: URL, tools: Tools) throws {

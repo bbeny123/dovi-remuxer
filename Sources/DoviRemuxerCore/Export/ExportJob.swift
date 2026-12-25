@@ -13,6 +13,10 @@ struct ExportJob {
         for stamp in Set((plan.asset?.tracks ?? []).compactMap(\.sourceStamp)) {
             guard try FileStamp(URL(fileURLWithPath: stamp.path)) == stamp else { throw DoviRemuxerError(localized("Input changed since metadata was read. Reload the file before exporting.")) }
         }
+        // PNG and samples do not need the end of the movie.
+        if plan.items.contains(where: { $0.kind != .png && (plan.options.sampleSeconds == nil || !$0.kind.supportsSample) }) {
+            try RemuxMux.checkMatroskaLength(FileStamp(plan.input))
+        }
         let workspace = try TaskWorkspace(input: plan.input, kind: "export", root: plan.options.tempDirectory, runner: runner, log: log)
         if plan.needsLayerConfirmation {
             let resolved = try resolveLayers()

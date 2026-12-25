@@ -38,6 +38,19 @@ extension DoviRemuxerAppChecks {
         export.items[0].status = .failed; export.items[0].error = "Earlier metadata analysis failed."
         try expect(!export.canRun(tools: context.tools), "A known analysis error requires retry before Run")
         try await waitUntil { controlElement(window.contentView!, title: "Retry analysis for " + sources[0].lastPathComponent) != nil }
+        export.busy = true
+        try await waitUntil {
+            controlElement(window.contentView!, title: "Retry analysis for " + sources[0].lastPathComponent)
+                .flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == false
+        }
+        export.busy = false
+        // The idle view recovers this source from the shared read, so fail it again for Retry.
+        try await waitUntil { export.items[0].status != .failed && !export.busy }
+        export.items[0].status = .failed; export.items[0].error = "Earlier metadata analysis failed."
+        try await waitUntil {
+            controlElement(window.contentView!, title: "Retry analysis for " + sources[0].lastPathComponent)
+                .flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == true
+        }
         try await pressControl("Retry analysis for " + sources[0].lastPathComponent, in: window)
         try await waitUntil { !export.busy && export.items[0].status == .ready && export.items[0].error == nil }
         try expect(export.items[1].status == .ready && queue.jobs.isEmpty,
@@ -138,21 +151,6 @@ extension DoviRemuxerAppChecks {
         export.options.kinds = []
         try expect(export.settingsError != nil && export.previews.isEmpty, "No export types is one global form error")
 
-        navigation.section = .remux
-        try await waitUntil { !context.busy && context.remux.items.count == 2 }
-        context.remux.sampleSeconds = -1
-        try expect(context.remux.settingsError != nil && context.remux.previews.isEmpty && !context.canRun,
-                   "Invalid shared Remux Sample belongs to the footer, not individual source plans")
-        try await waitUntil { controlElement(window.contentView!, title: "Sample duration must be a positive number of seconds") != nil }
-        context.remux.sampleSeconds = nil
-        try expect(context.remux.settingsError == nil, "Correcting shared Sample clears its validation error")
-        let temporaryPath = context.remux.tempPath
-        context.remux.tempPath = sources[0].path
-        try expect(context.remux.settingsError != nil && context.remux.previews.isEmpty && !context.canRun,
-                   "An unavailable explicit working directory is one global error and blocks Remux")
-        context.remux.tempPath = temporaryPath
-        try expect(context.remux.settingsError == nil, "Restoring working storage clears its global error")
-        navigation.section = .export
         export.options.kinds = [.png]; export.automaticPictures = false; export.pictureTimes = "0"
         export.outputPath = root.appendingPathComponent("export-run-analysis").path
         let unread = root.appendingPathComponent("Unread.2025.mkv")
@@ -199,20 +197,7 @@ extension DoviRemuxerAppChecks {
         try expect(try Data(contentsOf: expected) == sentinel, "Run preflight preserves the existing PNG")
 
         context.session.remove([conflict])
-        let remuxUnread = root.appendingPathComponent("UnreadRemux.2025.mkv")
-        try FileManager.default.copyItem(at: sources[0], to: remuxUnread)
-        context.session.add([remuxUnread])
-        context.remux.outputPath = root.appendingPathComponent("remux-run-analysis").path
-        navigation.section = .remux
-        try await waitUntil { !context.busy && context.remux.items.contains { $0.url == remuxUnread && $0.status == .ready } }
-        for item in context.remux.items { item.selected = item.url == remuxUnread }
-        await context.remux.refreshPreviews()
-        try await waitUntil { context.remux.currentPlanning != nil }
-        try expect(context.canRun, "Remux can prepare an unread selected movie at Run")
-        let prepared = try await context.prepareSubmissions()
-        try expect(prepared.count == 1
-                   && context.remux.items.first { $0.url == remuxUnread }?.status == .ready,
-                   "Remux Run prepares a valid plan after reading missing metadata")
+        try await checkRemuxReview(context: context, root: root, sources: sources, window: window, navigation: navigation)
         print("PASS: Export per-source analysis, PNG percentages, source conflicts, no-op HEVC and global Export/Remux validation")
     }
 }

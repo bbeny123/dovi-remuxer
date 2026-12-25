@@ -28,6 +28,7 @@ import DoviRemuxerCore
     var groupMatch: GroupMatch?
     private var changedCues: Set<Int> = []
     @ObservationIgnored private var originalText: [Int: String] = [:]
+    @ObservationIgnored private var savedDocument: SRTDocument?
     @ObservationIgnored let undoManager = UndoManager()
     @ObservationIgnored var onEdit: ((Edit) -> Void)?
     @ObservationIgnored private(set) var data: Data?
@@ -41,6 +42,8 @@ import DoviRemuxerCore
     var isImages: Bool { images != nil }
     var cues: [SRTCue] { document?.cues ?? images?.images.map { SRTCue(id: $0.id, start: $0.milliseconds, end: $0.milliseconds + 1, text: $0.file) } ?? [] }
     var modified: Bool { !changedCues.isEmpty }
+    var hasUnsavedEdits: Bool { modified && document != savedDocument }
+    func markSaved() { savedDocument = document }
     var originalsOfEditedCues: [Int: String] {
         Dictionary(uniqueKeysWithValues: changedCues.compactMap { id in originalText[id].map { (id, $0) } })
     }

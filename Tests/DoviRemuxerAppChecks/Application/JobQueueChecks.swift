@@ -152,6 +152,7 @@ extension DoviRemuxerAppChecks {
         let queue = JobQueue(), delegate = AppDelegate()
         delegate.queue = queue
         try expect(delegate.applicationShouldTerminate(NSApp) == .terminateNow, "An idle app quits without asking")
+        try await checkQuitWithUnsavedEdits(delegate, root: root)
         let task = try JobTask(kind: "Export", input: source, sources: [source], outputs: [], temp: root) { runner, sink in
             _ = try runner.run(ToolCommand(URL(fileURLWithPath: "/bin/sleep"), ["30"]), job: "input", stage: "Export", log: sink)
             return []
@@ -184,6 +185,51 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !FileManager.default.fileExists(atPath: owner.path) }
         try expect(job.status == .stopped && FileManager.default.fileExists(atPath: source.path),
                    "Quitting stops the job, then cleans working files and keeps the source")
+    }
+    @MainActor private static func checkQuitWithUnsavedEdits(_ delegate: AppDelegate, root: URL) async throws {
+        let file = root.appendingPathComponent("Quit edits.srt"), subtitles = SubtitleModel()
+        try "1\n00:00:01,000 --> 00:00:02,000\nText\n".write(to: file, atomically: true, encoding: .utf8)
+        _ = subtitles.acceptDrop([file], session: SourceSession(configuration: Configuration()))
+        try await waitUntil { !subtitles.anyLoading && !subtitles.busy }
+        delegate.subtitles = subtitles
+        func quit(answer: NSApplication.ModalResponse) -> (reply: NSApplication.TerminateReply, asked: Bool) {
+            var asked = false
+            let timer = Timer(timeInterval: 0.3, repeats: false) { _ in
+                MainActor.assumeIsolated {
+                    asked = NSApp.modalWindow != nil
+                    if asked { NSApp.stopModal(withCode: answer) }
+                }
+            }
+            RunLoop.main.add(timer, forMode: .modalPanel)
+            defer { timer.invalidate() }
+            return (delegate.applicationShouldTerminate(NSApp), asked)
+        }
+        let source = subtitles.sources[0]
+        try expect(quit(answer: .alertSecondButtonReturn) == (.terminateNow, false), "Unedited subtitles quit without asking")
+        source.setText("Edited", cueID: 0)
+        try expect(quit(answer: .alertSecondButtonReturn) == (.terminateCancel, true), "Unsaved subtitle edits can cancel quitting")
+        try expect(quit(answer: .alertFirstButtonReturn) == (.terminateNow, true), "Unsaved subtitle edits can be discarded")
+        try subtitles.export(source, to: root.appendingPathComponent("Quit edits.Edited.srt"))
+        try expect(quit(answer: .alertSecondButtonReturn) == (.terminateNow, false), "Exported subtitle edits quit without asking")
+        source.setText("Edited again", cueID: 0)
+        try expect(quit(answer: .alertSecondButtonReturn) == (.terminateCancel, true), "Edits made after an export ask again")
+
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let original = CloseObserver(), appDelegate = NSApp.delegate
+        window.delegate = original
+        delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification))
+        NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: window)
+        NSApp.delegate = delegate
+        defer { NSApp.delegate = appDelegate; NotificationCenter.default.removeObserver(delegate) }
+        window.orderFront(nil)
+        let timer = Timer(timeInterval: 0.3, repeats: false) { _ in MainActor.assumeIsolated { NSApp.stopModal(withCode: .alertSecondButtonReturn) } }
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        window.performClose(nil)
+        try expect(window.isVisible && !original.closed, "Cancelling keeps the window with its unsaved edits open")
+        window.close()
+        try expect(original.closed, "The close guard forwards other events to the window's own delegate")
+        delegate.subtitles = nil
     }
     /// Raw HEVC for MP4 keeps a prepared MKV that every entry with the same destination can resume from.
     @MainActor private static func checkSharedDestinationRemoval(root: URL, configuration original: Configuration) async throws {
@@ -309,4 +355,9 @@ extension DoviRemuxerAppChecks {
         try expect(compact.map(\.id) == tail.map(\.id) + [quoted.id] && (try JobLogArchive.tail(url, limit: 1)).last?.id == hidden.id,
                    "Detailed records spanning chunks must not displace Compact history")
     }
+}
+
+private final class CloseObserver: NSObject, NSWindowDelegate {
+    var closed = false
+    func windowWillClose(_ notification: Notification) { closed = true }
 }

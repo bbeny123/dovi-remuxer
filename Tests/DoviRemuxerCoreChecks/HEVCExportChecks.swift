@@ -727,6 +727,7 @@ private func checkFullP7LayersAndRPU(_ root: URL, full: URL, bl: URL, el: URL, r
         ("all", Set(HEVCLayer.allCases), false), ("resume", [.base], true)
     ]
     options.kinds = [.hevc, .rpu]
+    var verifiedBL: String?
     for (name, layers, reuseFull) in cases {
         options.layers = layers
         options.outputDirectory = reuseFull ? resumeDirectory : root.appendingPathComponent("joint-p7-\(name)-output")
@@ -758,7 +759,12 @@ private func checkFullP7LayersAndRPU(_ root: URL, full: URL, bl: URL, el: URL, r
                        "Fresh DV7 EL and RPU are identical to the separate outputs and need no read of published EL: \(name)")
         }
         if let exportedBL = plan.items.first(where: { $0.layer == .base })?.output {
-            try expect(try decodedHEVCChecksum(exportedBL, tools: tools, runner: runner) == expectedBL, "Joint BL and RPU retain the base-layer picture: \(name)")
+            // Decode each distinct stream once.
+            let checksum = try FileChecksum.sha256(exportedBL)
+            if checksum != verifiedBL {
+                try expect(try decodedHEVCChecksum(exportedBL, tools: tools, runner: runner) == expectedBL, "Joint BL and RPU retain the base-layer picture: \(name)")
+                verifiedBL = checksum
+            }
             let dvUnits = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", exportedBL.path, "-map", "0:V:0", "-c:v", "copy",
                 "-bsf:v", "filter_units=pass_types=62|63", "-f", "hevc", "pipe:1"]), job: "Export checks", stage: "BL units", capture: true)
             try expect(dvUnits.isEmpty, "Joint BL and RPU exclude both EL and RPU from the base layer: \(name)")

@@ -43,8 +43,6 @@ struct ExportView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in export.planningRevision += 1 }
         .onChange(of: context.tempCleanupGeneration) { export.planningRevision += 1 }
-        .onChange(of: context.configuration.findRPUInOutput) { export.planningRevision += 1 }
-        .onChange(of: context.configuration.findRPUAtSource) { export.planningRevision += 1 }
     }
     private func inputs(previews: [URL: Result<ExportPlan, Error>], statuses: [URL: JobStatus]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -61,7 +59,7 @@ struct ExportView: View {
             } else {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(export.items) { source in
-                        ExportSourceCard(source: sourceBinding(source), options: export.options, preview: previews[source.url], jobStatus: statuses[source.url],
+                        ExportSourceCard(source: sourceBinding(source), options: export.options, preview: previews[source.url], jobStatus: statuses[source.url], busy: export.busy,
                                          applyFilters: { export.applyFilters(source: source.url, kind: $0) }, detect: { export.analyze([source.url], context: context) }, remove: { export.remove(source.url) })
                     }
                 }
@@ -177,7 +175,7 @@ struct ExportView: View {
         Button { export.applyFiltersToAll(kind) } label: {
             Image(systemName: "checkmark").frame(width: 20, height: 20).contentShape(Rectangle())
         }
-            .buttonStyle(.plain).iconHover().controlSize(.small).disabled(export.items.allSatisfy { $0.matchesFilters(export.options, kind: kind) })
+            .buttonStyle(.plain).iconHover().controlSize(.small).disabled(export.items.allSatisfy { $0.followsFilters(export.options, kind: kind) })
             .help(localized("Apply this filter to every source, including unchecked sources."))
             .accessibilityLabel(localized("Apply \(kind.title) filters to all sources"))
     }

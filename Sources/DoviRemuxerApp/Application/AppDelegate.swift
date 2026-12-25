@@ -5,11 +5,20 @@ import DoviRemuxerCore
     var model: RemuxModel?
     var queue: JobQueue?
     weak var watcher: WatcherModel?
+    weak var subtitles: SubtitleModel?
+    private var closeGuard: WindowCloseGuard?
     private var terminating = false
     private var focusMonitor: Any?
     func applicationWillFinishLaunching(_ notification: Notification) {
         // The app has one window. A tab would open a second workspace on the same queue.
         NSWindow.allowsAutomaticWindowTabbing = false
+        NotificationCenter.default.addObserver(self, selector: #selector(guardMainWindow), name: NSWindow.didBecomeMainNotification, object: nil)
+    }
+    @objc private func guardMainWindow(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, !(window is NSPanel), !(window.delegate is WindowCloseGuard) else { return }
+        let closeGuard = WindowCloseGuard(wrapping: window.delegate)
+        self.closeGuard = closeGuard
+        window.delegate = closeGuard
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         focusMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
@@ -47,8 +56,17 @@ import DoviRemuxerCore
         alert.addButton(withTitle: localized("Cancel"))
         return alert.runModal() == .alertFirstButtonReturn
     }
+    private func confirmsDiscardingEdits() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = localized("Discard unsaved subtitle edits and quit?")
+        alert.informativeText = localized("Edits made since the last SRT export will be lost.")
+        alert.addButton(withTitle: localized("Discard and quit")).hasDestructiveAction = true
+        alert.addButton(withTitle: localized("Cancel"))
+        return alert.runModal() == .alertFirstButtonReturn
+    }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !terminating else { return .terminateLater }
+        guard subtitles?.hasUnsavedEdits != true || confirmsDiscardingEdits() else { return .terminateCancel }
         guard queue?.hasWork != true || confirmsStoppingJobs() else { return .terminateCancel }
         watcher?.stop()
         let cleanup = model?.configuration.cleanTempOnExit == true
@@ -67,4 +85,20 @@ import DoviRemuxerCore
         }
         return .terminateLater
     }
+}
+
+/// Closing the only window quits the app, so ask before the window and its unsaved state disappear.
+final class WindowCloseGuard: NSObject, NSWindowDelegate {
+    // AppKit calls the delegate only on the main thread.
+    private nonisolated(unsafe) weak var original: (any NSWindowDelegate)?
+
+    init(wrapping original: (any NSWindowDelegate)?) { self.original = original }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        NSApp.terminate(nil)
+        return false
+    }
+    nonisolated override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || original?.responds(to: selector) == true
+    }
+    nonisolated override func forwardingTarget(for selector: Selector!) -> Any? { original }
 }
