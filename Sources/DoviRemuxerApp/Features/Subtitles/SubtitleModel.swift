@@ -441,7 +441,8 @@ import DoviRemuxerCore
             } catch is CancellationError { }
             catch {
                 guard let self, !Task.isCancelled, generation == token else { return }
-                difference = nil; self.error = error.localizedDescription; busy = false
+                // Keep the last preview while a shift or FPS is only partly typed.
+                self.error = error.localizedDescription; busy = false
             }
         }
     }
@@ -696,6 +697,7 @@ import DoviRemuxerCore
         guard !replacesSource else { throw DoviRemuxerError(localized("Export must not replace a source file.")) }
         let shift = try Self.parseShift(source.shift)
         let prepared = try document.prepared(inputFPS: SRTDocument.frameRate(source.fps), targetFPS: SRTDocument.frameRate(targetFPS), shift: shift, normalization: normalization)
+        guard !prepared.cues.isEmpty else { throw DoviRemuxerError(localized("No subtitles to export after applying the shift and edits.")) }
         let output = Data(prepared.srt.utf8)
         if replacingExisting {
             try output.write(to: url, options: .atomic)

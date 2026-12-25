@@ -315,10 +315,17 @@ extension DoviRemuxerAppChecks {
         model.setShift("-", for: a)
         try await waitUntil { !model.busy }
         try expect(model.error != nil && model.offset(for: c) == "0", "An invalid target shift leaves explicit zero offsets intact")
+        try expect(model.left.first?.start == 10500, "A partly typed shift keeps the last preview")
         model.setShift("800", for: a)
         try await waitUntil { !model.busy }
         try expect(model.offset(for: b) == "-2200" && model.offset(for: c) == "300" && model.error == nil,
                    "Correcting a shift uses the last valid value and moves explicitly zero offsets for inactive references")
+        let empty = root.appendingPathComponent("Nothing left.srt")
+        model.setShift("-20000", for: a)
+        do { try model.export(a, to: empty); throw DoviRemuxerError("Exported an empty SRT") }
+        catch { try expect(error.localizedDescription.hasPrefix("No subtitles to export") && !FileManager.default.fileExists(atPath: empty.path),
+                           "A shift that removes every cue does not save an empty file") }
+        model.setShift("800", for: a)
         model.setShift(String(Int64.min), for: a)
         try expect(a.shift == "800" && model.offset(for: b) == "-2200" && model.offset(for: c) == "300" && model.error != nil,
                    "An out-of-range offset rejects the shift without partially moving the pair offsets")

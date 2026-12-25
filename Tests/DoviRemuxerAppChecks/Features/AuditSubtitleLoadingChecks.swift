@@ -175,11 +175,11 @@ extension DoviRemuxerAppChecks {
         let original = target.cues
         subtitles.setOffset("invalid", for: reference)
         try await waitUntil { !subtitles.busy }
-        try expect(subtitles.difference == nil && subtitles.error != nil && target.cues == original,
-                   "Failed comparison clears the obsolete preview without discarding editable subtitles")
+        try expect(subtitles.difference != nil && subtitles.error != nil && target.cues == original,
+                   "An invalid offset reports an error and keeps the last preview")
         subtitles.setOffset("0", for: reference)
         try await waitUntil { !subtitles.busy }
-        try expect(subtitles.difference != nil && subtitles.error == nil, "Corrected comparison settings restore the preview")
+        try expect(subtitles.difference != nil && subtitles.error == nil, "Correcting the offset clears the error")
 
         subtitles.setShift("1000", for: target)
         try expect(subtitles.busy && subtitles.difference != nil, "A pending timing edit retains the old preview only while recomputing")

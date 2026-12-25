@@ -41,6 +41,13 @@ public struct SRTDocument: Equatable, Sendable {
             return lines[next].contains("-->")
                 || Int(lines[next].trimmingCharacters(in: .whitespaces)) != nil && next + 1 < lines.count && lines[next + 1].contains("-->")
         }
+        func isTiming(_ index: Int) -> Bool {
+            lines.indices.contains(index) && timing.firstMatch(in: lines[index], range: NSRange(lines[index].startIndex..., in: lines[index])) != nil
+        }
+        // Some files omit the blank line between cues.
+        func startsCue(at index: Int) -> Bool {
+            isTiming(index) || Int(lines[index].trimmingCharacters(in: .whitespaces)) != nil && isTiming(index + 1)
+        }
         var index = 0, result: [SRTCue] = []
         while index < lines.count {
             if isBlank(index) { index += 1; continue }
@@ -59,7 +66,7 @@ public struct SRTDocument: Equatable, Sendable {
             guard end >= start else { throw DoviRemuxerError(localized("SRT end precedes start at line \(index + 1).")) }
             index += 1
             var content: [String] = []
-            while index < lines.count, !isBlank(index) || !endsCue(at: index) {
+            while index < lines.count, isBlank(index) ? !endsCue(at: index) : !startsCue(at: index) {
                 if !isBlank(index) { content.append(lines[index]) }
                 index += 1
             }

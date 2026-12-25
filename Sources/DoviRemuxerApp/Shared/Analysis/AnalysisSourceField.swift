@@ -68,7 +68,7 @@ struct AnalysisSourceField: View {
         .dropDestination(for: URL.self) { urls, _ in acceptDrop(urls) }
     }
     private var sourceLabel: some View {
-        VStack(alignment: .leading, spacing: issue == nil ? 4 : 2) {
+        VStack(alignment: .leading, spacing: 4) {
             if showsTitle, title.count > 1, url == nil { Text(title).inlineFont(.caption1, weight: .semibold).foregroundStyle(.secondary) }
             if compact, let url {
                 HStack(spacing: 12) {
@@ -80,8 +80,9 @@ struct AnalysisSourceField: View {
             } else {
                 Text(url?.lastPathComponent ?? localized("Add / drop file")).inlineFont(.callout, weight: .medium).lineLimit(1).truncationMode(.middle)
             }
-            if !compact, let url { Text(url.deletingLastPathComponent().path).inlineFont(.caption1).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
-            if let issue { Text(issue).inlineFont(.caption1).foregroundStyle(.red).lineLimit(1).help(issue) }
+            if let issue {
+                Text(issue).inlineFont(.caption1).foregroundStyle(.red).lineLimit(1).help(issue)
+            } else if !compact, let url { Text(url.deletingLastPathComponent().path).inlineFont(.caption1).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
     private var history: [SourceSession.Source] {

@@ -31,6 +31,8 @@ func checkSubtitleWorkshop() throws {
     try expect(literal.text("One–two…") != literal.text("One-two..."), "Punctuation filters can be turned off")
     let gaps = try SRTDocument("1\n00:00:01,000 --> 00:00:02,000\nOne\n\n 2\n\n\n2\n00:00:03,000 --> 00:00:04,000\n\nThree\n\n00:00:05,000 --> 00:00:06,000\nFour\n\n")
     try expect(gaps.cues.map(\.text) == ["One\n 2", "Three", "Four"], "A blank line inside a cue keeps the text after it: \(gaps.cues.map(\.text))")
+    let joined = try SRTDocument("1\n00:00:01,000 --> 00:00:02,000\nOne\n1984\n2\n00:00:03,000 --> 00:00:04,000\nTwo\n00:00:05,000 --> 00:00:06,000\nThree\n")
+    try expect(joined.cues.map(\.text) == ["One\n1984", "Two", "Three"], "Cues without a blank line between them stay separate: \(joined.cues.map(\.text))")
     for bad in ["{123}{456}Not SRT", "Ordinary text", "1\n00:00:01,000 --> 00:00:02,000\nOne\n\n2\n0:0:3 --> 0:0:4\nMalformed", "1\n٠٠:٠٠:٠١,٠٠٠ --> ٠٠:٠٠:٠٢,٠٠٠\nUnsupported digits", "1\n00:90:00,000 --> 00:91:00,000\nInvalid", "1\n00:00:02,000 --> 00:00:01,000\nBackwards"] {
         do { _ = try SRTDocument(bad); throw DoviRemuxerError("Accepted invalid SRT") }
         catch let failure as DoviRemuxerError { try expect(failure.message != "Accepted invalid SRT", "Invalid input has format diagnostics") }

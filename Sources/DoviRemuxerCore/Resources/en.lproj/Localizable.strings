@@ -1081,6 +1081,7 @@
 "No outputs to export." = "No outputs to export.";
 "No overlapping frames after trimming %lld from the start and %lld from the end. Reduce trimming." = "No overlapping frames after trimming %lld from the start and %lld from the end. Reduce trimming.";
 "No required languages configured." = "No required languages configured.";
+"No subtitles to export after applying the shift and edits." = "No subtitles to export after applying the shift and edits.";
 "No supported inputs found." = "No supported inputs found.";
 "No tone mapping" = "No tone mapping";
 "No top-alignment tags {\\an8} — check whether they are needed." = "No top-alignment tags {\\an8} — check whether they are needed.";
