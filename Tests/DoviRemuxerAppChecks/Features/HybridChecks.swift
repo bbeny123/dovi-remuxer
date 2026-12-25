@@ -5,8 +5,6 @@ import DoviRemuxerCore
 extension DoviRemuxerAppChecks {
     @MainActor static func checkHybrid(_ hybrid: HybridModel, context: RemuxModel, queue: JobQueue, root: URL,
                                       window: NSWindow, navigation: CheckNavigation) async throws {
-        try expect(hybrid.automaticKey == hybrid.automaticKey,
-                   "An unchanged form has one stable automatic-analysis identity")
         guard CommandLine.arguments.count > 2 else { print("SKIP: the Hybrid media journey requires --sample with a DV7 MKV"); return }
         guard let tools = context.tools else { throw DoviRemuxerError("Hybrid media checks require tools") }
         let source = URL(fileURLWithPath: CommandLine.arguments[2])

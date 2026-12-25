@@ -2,14 +2,22 @@ import Foundation
 import DoviRemuxerCore
 
 extension HybridModel {
-    var diskAllocations: [DiskAllocation] {
-        var reused = Set(workingCandidates.keys)
-        if generationPrepared?.prores != nil { reused.insert(.prores) }
-        let video = (workingCandidates[.muxMKV] ?? workingCandidates[.hybridHEVC])?.files.first
-        let files = operation.generates
-            ? try? generatePlan.get().diskAllocations(reused: reused, cachedVideo: video, renderingFEL: generationPrepared?.fel == true && generationOptions.reconstructFEL)
-            : try? plan.get().diskAllocations(reused: reused, cachedVideo: video, losesEL: prepared?.losesEL)
-        if let files { return files }
+    private var reusedKinds: Set<WorkingFileKind> {
+        Set(workingCandidates.keys).union(generationPrepared?.prores == nil ? [] : [.prores])
+    }
+    private var cachedVideo: FileStamp? {
+        (workingCandidates[.muxMKV] ?? workingCandidates[.hybridHEVC])?.files.first
+    }
+    func plannedAllocations(_ plan: GeneratePlan) -> [DiskAllocation]? {
+        try? plan.diskAllocations(reused: reusedKinds, cachedVideo: cachedVideo,
+                                  renderingFEL: generationPrepared?.fel == true && generationOptions.reconstructFEL)
+    }
+    func plannedAllocations(_ plan: HybridPlan) -> [DiskAllocation]? {
+        try? plan.diskAllocations(reused: reusedKinds, cachedVideo: cachedVideo, losesEL: prepared?.losesEL)
+    }
+    /// Used while the draft cannot form a plan yet.
+    var draftAllocations: [DiskAllocation] {
+        let reused = reusedKinds
         guard let base else { return [] }
         let temp = try? directories.workingDirectory
         let output = rpuOutputDirectory ?? base.deletingLastPathComponent()

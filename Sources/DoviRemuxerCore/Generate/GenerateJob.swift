@@ -99,6 +99,8 @@ public struct GenerateJob: Sendable {
         }
         try plan.validateProResSelection()
         var snapshot = try GenerateSnapshot(plan, configuration: service.configuration)
+        // FFmpeg only warns about a truncated Matroska input, so analysis would cover just a part of the movie.
+        try snapshot.inputs.forEach(RemuxMux.checkMatroskaLength)
         if try resume(snapshot) != nil { return try plan.outputFiles() }
         try GenerateDependencies.requireAnalysis(tools: tools)
         try plan.validateSources()

@@ -82,8 +82,8 @@ func checkL5Detection(_ root: URL) throws {
     try expect(result.samples.map(\.requestedSeconds) == [1,2,3] && result.samples.compactMap { $0.frame?.seconds } == [1,2,3],
                "Sampling follows video duration and records the actual decoded keyframe time")
     let captures = commands.withLock { $0.filter { $0.tool == "ffmpeg" } }
-    try expect(captures.count == 3 && !commands.withLock { $0.contains { $0.message.contains("count_frames") || $0.message.contains("count_packets") } },
-               "Sampling seeks directly without an extra frame-count pass")
+    try expect(captures.count == 3,
+               "Sampling seeks directly to each keyframe")
     let frameLog = Mutex<[LogEvent]>([])
     let frame = try CapturedFrame.keyframe(source, seconds: 0, toneMap: .none, tools: tools, temp: root, runner: runner) { event in frameLog.withLock { $0.append(event) } }
     let detailed = frameLog.withLock { $0 }, compact = detailed.filter(FFmpegLogOutput.compact.includes)

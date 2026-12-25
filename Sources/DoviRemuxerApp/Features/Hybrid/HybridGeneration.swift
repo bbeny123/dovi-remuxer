@@ -43,7 +43,8 @@ extension HybridModel {
         directories.outputDirectory ?? base?.deletingLastPathComponent()
     }
     var rpuOutputDirectory: URL? {
-        (try? outputFiles.get().first?.deletingLastPathComponent()) ?? outputBaseDirectory
+        let subfolder = outputSubfolder
+        return subfolder.isEmpty ? outputBaseDirectory : outputBaseDirectory?.appendingPathComponent(subfolder, isDirectory: true)
     }
     private func planRemux() throws -> RemuxOptions {
         guard let output = outputBaseDirectory else { throw DoviRemuxerError(localized("Choose Base.")) }
@@ -279,7 +280,7 @@ extension HybridModel {
     }
     func prepareGenerate(context: RemuxModel) {
         guard sourceIssues.isEmpty, let tools = context.tools, !busy, !analyzing else { return }
-        generationPrepared = nil; l5PreparationError = nil
+        generationPrepared = nil; l5PreparationError = nil; previewCancelled = false
         guard let plan = try? generatePlan.get() else { lastAutomaticKey = nil; return }
         let token = generation, key = automaticKey, revision = context.rpuRevision, cleanup = context.tempCleanupGeneration
         let shiftInputs = shiftSources
@@ -293,7 +294,7 @@ extension HybridModel {
             inputs = try discovery.inputFiles(); stamps = try inputs.map(FileStamp.init)
         } catch { self.error = error.localizedDescription; return }
         let runner = ToolRunner(timeout: 90), id = UUID()
-        self.runner = runner; analyzing = true; error = nil
+        self.runner = runner; previewRunner = runner; analyzing = true; error = nil
         context.lightRunners[id] = runner; context.lightInputs[id] = inputs
         Task {
             defer { if self.runner === runner { analyzing = false; self.runner = nil }; context.lightRunners.removeValue(forKey: id); context.lightInputs.removeValue(forKey: id) }
@@ -335,7 +336,7 @@ extension HybridModel {
                     status = value.mastering == nil ? localized("Choose an MDL preset before Generate.") : localized("Ready for Generate")
                 case .failure(let failure):
                     donorMetadataShiftRequired = (failure as? DonorShiftRequired)?.usesDonorMetadata == true
-                    if let failure = failure as? L5ResolutionError { l5PreparationError = failure }
+                    if let failure = failure as? L5ResolutionError { l5PreparationError = failure; status = "" }
                     else if failure is RPUExtractionRequired { status = failure.localizedDescription }
                     else if !(failure is CancellationError), !canResume { error = failure.localizedDescription }
                 }

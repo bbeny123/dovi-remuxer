@@ -420,7 +420,7 @@ private func checkDonorMuxTiming(_ root: URL, tools: Tools, runner: ToolRunner) 
 }
 
 private func checkMatroskaDonorChapters(_ root: URL, base: MediaAsset, tools: Tools, runner: ToolRunner) throws {
-    guard let extractor = tools.paths["mkvextract"] else { return }
+    guard let extractor = tools.paths["mkvextract"] else { print("SKIP: multilingual Donor chapters require mkvextract"); return }
     let xml = root.appendingPathComponent("multilingual.xml"), donor = root.appendingPathComponent("Multilingual.mkv")
     try """
         <?xml version="1.0" encoding="UTF-8"?>

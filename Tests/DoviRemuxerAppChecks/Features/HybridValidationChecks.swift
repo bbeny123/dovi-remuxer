@@ -37,8 +37,12 @@ extension DoviRemuxerAppChecks {
         try expect(hybrid.generationOptions.cuts == .file(nil)
                    && hybrid.validationError?.contains("Choose a cuts file") == true && !hybrid.canRun(context: context),
                    "Confirmed HDR10 switches to TXT / EDL and requires an explicit file before Run")
+        hybrid.createSubfolder = true; hybrid.options.remux.title = "Movie title"
+        let draftFolder = hybrid.rpuOutputDirectory
         hybrid.generationOptions.cuts = .file(cuts)
         try expect(hybrid.validationError == nil, "HDR10 can use an explicit cuts file")
+        try expect(try draftFolder?.lastPathComponent == "Movie title" && draftFolder?.path == hybrid.outputFiles.get()[0].deletingLastPathComponent().path,
+                   "Extraction from an incomplete draft uses the same title subfolder as the finished plan")
         hybrid.generationOptions.cuts = .donor
         try expect(hybrid.validationError?.contains("Donor has no RPU cuts") == true, "Missing Donor cannot supply cuts")
         try checkRPUSourceValidation(configuration: context.configuration, source: source, context: context)

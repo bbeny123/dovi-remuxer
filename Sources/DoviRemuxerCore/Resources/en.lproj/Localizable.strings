@@ -114,6 +114,7 @@
 "Analysis cancelled" = "Analysis cancelled";
 "Analysis cancelled. Retry to read metadata." = "Analysis cancelled. Retry to read metadata.";
 "Analysis failed" = "Analysis failed";
+"Analysis in progress. Run again when it finishes." = "Analysis in progress. Run again when it finishes.";
 "Analysis requires PQ/HDR10. DV Profile 5 and HLG need a different color conversion." = "Analysis requires PQ/HDR10. DV Profile 5 and HLG need a different color conversion.";
 "Analysis requires PQ/HDR10. The selected source declares a different transfer function." = "Analysis requires PQ/HDR10. The selected source declares a different transfer function.";
 "Analysis timed out." = "Analysis timed out.";

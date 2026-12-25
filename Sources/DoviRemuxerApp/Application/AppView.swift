@@ -351,7 +351,8 @@ struct AppView: View {
     }
     private func footer(_ display: RemuxWorkspace.DisplayPlanning?) -> some View {
         let actions = cancellationActions
-        let validationError = validationError(display)
+        let planning = section == .hybrid ? hybrid.displayPlanning : nil
+        let validationError = validationError(display, hybrid: planning)
         let currentFeedback = feedback(validationError)
         return HStack(spacing: 12) {
             CancellationControls(actions: actions)
@@ -373,11 +374,14 @@ struct AppView: View {
                             Label(activeInfo.visibleWarnings.map(\.withoutFinalPeriod).joined(separator: " · "), systemImage: "exclamationmark.triangle.fill")
                                 .foregroundStyle(.orange).help(activeInfo.visibleWarnings.joined(separator: "\n"))
                         } else if !currentFeedback.status.isEmpty { Text(currentFeedback.status.withoutFinalPeriod) }
+                        if section == .hybrid, hybrid.previewCancelled, !hybrid.canResume {
+                            Button(localized("Retry")) { Task { await hybrid.retryPreview(context: model, queue: queue) } }.controlSize(.small)
+                        }
                     }.font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             if !actions.isEmpty, queue.active == nil { ActivityIndicator(active: true) }
-            footerControls(display)
+            footerControls(display, hybrid: planning)
             queueButton.fixedSize()
         }.frame(height: 40).padding(.horizontal, 16).padding(.vertical, 10)
     }
@@ -456,7 +460,7 @@ struct AppView: View {
         case .hybrid:
             if hybrid.base != nil && hybrid.rpuSource == nil { (localized("Choose an RPU source"), hybrid.error) }
             else if hybrid.canResume && queue.active == nil { (localized("Ready to resume from a working file"), hybrid.error) }
-            else { (hybrid.status, hybrid.error) }
+            else { (hybrid.previewCancelled ? localized("Analysis cancelled") : hybrid.status, hybrid.error) }
         case .watcher: (watcher.status, watcher.error)
         case .settings: (model.settingsNotice ?? queueStatus, nil)
         case .queue: (queueStatus, nil)
@@ -466,13 +470,13 @@ struct AppView: View {
         return (cleanupStatus ?? (shared ? model.analysis.status : status), current.error ?? validationError)
     }
     private var queueStatus: String { localized("Jobs: \(queue.jobs.count) · Waiting: \(queue.waitingCount)") }
-    private func validationError(_ display: RemuxWorkspace.DisplayPlanning?) -> String? {
+    private func validationError(_ display: RemuxWorkspace.DisplayPlanning?, hybrid planning: HybridModel.DisplayPlanning?) -> String? {
         let toolError = model.tools == nil ? model.toolError ?? localized("Check the tool paths in Settings.") : nil
         return switch section {
         case .remux: display?.settingsError?.localizedDescription ?? toolError
         case .export: export.currentPlanning?.settingsError?.localizedDescription ?? toolError
         case .hybrid:
-            hybrid.dualTrackIssue ?? (hybrid.rpuSource == nil ? nil : hybrid.validationError) ?? toolError
+            hybrid.dualTrackIssue ?? (hybrid.rpuSource == nil ? nil : planning?.validationError) ?? toolError
         default: nil
         }
     }
@@ -486,7 +490,7 @@ struct AppView: View {
         case .info, .comparison, .queue, .settings: break
         }
     }
-    @ViewBuilder private func footerControls(_ display: RemuxWorkspace.DisplayPlanning?) -> some View {
+    @ViewBuilder private func footerControls(_ display: RemuxWorkspace.DisplayPlanning?, hybrid planning: HybridModel.DisplayPlanning?) -> some View {
         switch section {
         case .remux:
             if let display {
@@ -498,7 +502,9 @@ struct AppView: View {
                 export.submit(context: model, queue: queue)
             }
         case .hybrid:
-            submissionButton(enabled: hybrid.canRun(context: model), allocations: hybrid.diskAllocations, warning: hybrid.workingWarning) { hybrid.submit(context: model, queue: queue) }
+            if let planning {
+                submissionButton(enabled: hybrid.canRun(context: model, planning: planning), allocations: planning.allocations, warning: hybrid.workingWarning) { hybrid.submit(context: model, queue: queue) }
+            }
         case .info, .comparison, .subtitles, .watcher, .queue, .settings: EmptyView()
         }
     }

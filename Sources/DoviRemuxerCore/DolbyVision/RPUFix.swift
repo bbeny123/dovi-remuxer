@@ -59,6 +59,11 @@ public struct RPUFixOptions: Sendable, Codable, Equatable {
         case clearCuts = "clear_cuts"
         case editorFile = "editor_file"
     }
+    /// Constant starts from the detected margins.
+    public mutating func selectL5Mode(_ mode: L5Mode) {
+        if l5Mode == .detection, mode == .manual, let detectionArea { area = detectionArea }
+        l5Mode = mode
+    }
     public static var example: Data { Data(#"{"active_area":{"presets":[{"id":0,"top":276,"bottom":276,"left":0,"right":0}],"edits":{"all":0}},"level6":{"min_display_mastering_luminance":1,"max_display_mastering_luminance":1000,"max_content_light_level":1000,"max_frame_average_light_level":400},"scene_cuts":{"0-0":true}}"#.utf8) }
     public func validate() throws {
         if let editorFile { try EditorJSON.validate(editorFile) }

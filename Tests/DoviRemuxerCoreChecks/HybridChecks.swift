@@ -5,12 +5,6 @@ import Synchronization
 func checkHybrid(_ root: URL, source: URL, rpu: URL, service: RPUService, runner: ToolRunner) throws {
     let log: LogSink = { event in if ProcessInfo.processInfo.environment["DOVI_REMUXER_VERBOSE_CHECKS"] == "1" { FileHandle.standardError.write(Data((event.text + "\n").utf8)) } }
     let tools = service.tools, count = try service.summary(rpu, runner: runner, log: log).frames
-    let l6 = try RPUL6(values: [L6Metadata(minimum: 1, maximum: 1000, cll: 1200, fall: 400), L6Metadata(minimum: 1, maximum: 1000, cll: 1000, fall: 500)])
-    try expect(l6.value.max_content_light_level == 1200 && l6.value.max_frame_average_light_level == 500 && l6.variable, "L6 takes independent maxima, not one selected frame")
-    let cuts = try SceneCuts([0, 1, 2, 3, 20, 21, 22, count - 3, count - 2, count - 1])
-    var cutOptions = RPUFixOptions(); cutOptions.lastCut = false
-    let edits = try cutOptions.cutEdits(cuts, frames: count)
-    try expect(edits["1-1"] == false && edits["2-2"] == false && edits["\(count - 2)-\(count - 2)"] == false && edits["21-21"] == nil, "only the middle of edge cut runs is cleared")
     let zero = try service.edit(rpu, json: Data(#"{"active_area":{"presets":[{"id":0,"top":0,"bottom":0,"left":0,"right":0}],"edits":{"all":0}}}"#.utf8), runner: runner, log: log)
     let letterboxed = try service.edit(rpu, json: Data(#"{"active_area":{"presets":[{"id":0,"top":276,"bottom":276,"left":0,"right":0}],"edits":{"all":0}}}"#.utf8), runner: runner, log: log)
     let fallback = try service.fixed(zero, base: zero, donor: letterboxed, options: RPUFixOptions(), runner: runner, log: log)

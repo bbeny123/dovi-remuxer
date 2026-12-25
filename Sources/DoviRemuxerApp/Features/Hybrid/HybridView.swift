@@ -10,10 +10,11 @@ struct HybridView: View {
         let availability = hybrid.rpuAvailabilityRequest(context)
         let requests = availability?.scope.sources ?? []
         let states = hybrid.visibleRPUAvailability(availability, queue: queue)
-        let allocations = hybrid.diskAllocations
+        let planning = hybrid.displayPlanning
+        let allocations = planning.allocations
         let kinds = hybrid.workingKinds
         let workingDirectory = try? hybrid.directories.workingDirectory
-        let outputDirectory = try? hybrid.outputFiles.get().first?.deletingLastPathComponent()
+        let outputDirectory = try? planning.files.get().first?.deletingLastPathComponent()
         VStack(spacing: 0) {
             HStack {
                 source(localized("Base"), url: hybrid.base, side: 0, request: requests.first { $0.source == hybrid.base }, state: hybrid.base.flatMap { states[$0] })
@@ -39,7 +40,7 @@ struct HybridView: View {
                     }
                     RPUFixView(options: $hybrid.options.fix, prepared: hybrid.prepared,
                                baseRPUAvailable: hybrid.baseRPUAvailable, donorRPUAvailable: hybrid.donorRPUAvailable,
-                               chooseJSON: { hybrid.chooseJSON(l5: $0) }, saveJSON: { hybrid.saveJSON($0, name: $1) }, inspectL5: { inspectL5(false) }, detectL5: { hybrid.detectL5(analysis: false, context: context) }, detectL5Disabled: hybrid.analyzing, l5Error: hybrid.l5Error(analysis: false), resolvedL5: hybrid.generationPrepared?.outputL5, resolvedL5Source: hybrid.generationPrepared?.outputL5Source,
+                               chooseJSON: { hybrid.chooseJSON(l5: $0) }, saveJSON: { hybrid.saveJSON($0, name: $1) }, inspectL5: { inspectL5(false) }, detectL5: { hybrid.detectL5(analysis: false, context: context) }, detectL5Disabled: hybrid.analyzing || hybrid.base == nil, inspectL5Disabled: hybrid.base == nil, l5Error: hybrid.l5Error(analysis: false), resolvedL5: hybrid.generationPrepared?.outputL5, resolvedL5Source: hybrid.generationPrepared?.outputL5Source,
                                resolvedL5Warning: hybrid.generationPrepared?.outputL5Warning,
                                sourceCount: [hybrid.base, hybrid.donor].compactMap { $0 }.count).disabled(hybrid.rpuSource == nil)
                 }.padding([.horizontal, .bottom], 20).padding(.top, 8).disabled(hybrid.busy) }.frame(width: 340)
@@ -80,7 +81,7 @@ struct HybridView: View {
                     }.frame(minHeight: 24)
                     OutputLocationView(options: $hybrid.options.remux, outputPath: $hybrid.outputPath, tempPath: $hybrid.tempPath,
                         chooseDirectory: { hybrid.chooseDirectory(temp: $0) }, outputDirectory: outputDirectory, workingDirectory: workingDirectory,
-                        derivedName: derivedName, allocations: allocations)
+                        derivedName: derivedName(planning), allocations: allocations)
                     if let base = hybrid.base, !kinds.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 8) {
@@ -96,14 +97,14 @@ struct HybridView: View {
                     }
                     DisclosureSection(localized("Output files")) {
                         if hybrid.base != nil {
-                            switch hybrid.outputFiles {
+                            switch planning.files {
                             case .success(let files): ForEach(files, id: \.self) { Text($0.path).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                             case .failure(let error): Text(error.localizedDescription).font(.caption).foregroundStyle(.red).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
                     }
                     DisclosureSection(localized("Commands")) {
-                        if let error = hybrid.validationError {
+                        if let error = planning.validationError {
                             Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         } else {
                             Text(localized("The log shows the exact dovi_tool and muxing commands once RPU is prepared. Select Extract RPUs to preview metadata first."))
@@ -115,7 +116,7 @@ struct HybridView: View {
             }
         }.onAppear { hybrid.inherit(context) }
         .task(id: availability) { await hybrid.refreshRPUAvailability(availability, context: context) }
-        .task(id: [hybrid.refreshKey(context), hybrid.outputSubfolder]) {
+        .task(id: hybrid.refreshIdentity(context)) {
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
             await hybrid.refresh(context: context, queue: queue)
         }
@@ -289,8 +290,8 @@ struct HybridView: View {
             }
         }
     }
-    private var derivedName: String? {
+    private func derivedName(_ planning: HybridModel.DisplayPlanning) -> String? {
         guard ![.mkv, .mp4].contains(hybrid.resolvedOutput) else { return nil }
-        return try? hybrid.outputFiles.get().first?.lastPathComponent
+        return try? planning.files.get().first?.lastPathComponent
     }
 }

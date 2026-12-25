@@ -129,6 +129,16 @@ extension DoviRemuxerAppChecks {
             await hybrid.refresh(context: context, queue: queue)
             try expect(!hybrid.analyzing && hybrid.prepared == nil && hybrid.generationPrepared == nil && hybrid.error == nil,
                        "Cancelled preparation does not restart after its JSON changed: \(hybrid.error ?? hybrid.status)")
+            try expect(hybrid.previewCancelled, "A cancelled preparation offers Retry")
+            await hybrid.retryPreview(context: context, queue: queue)
+            try await waitUntil { !hybrid.analyzing }
+            try expect(!hybrid.previewCancelled && (generating ? hybrid.generationPrepared != nil : hybrid.prepared != nil),
+                       "Retry completes the cancelled preparation: \(hybrid.error ?? hybrid.status)")
+            if generating, change == .l5 {
+                hybrid.generationOptions.mastering = .p3_1000
+                try await checkCorrectedJSON(hybrid, json: json, context: context, queue: queue)
+                try await checkEditedSubmission(hybrid, context: context, queue: queue)
+            }
             return
         }
         try expect(hybrid.prepared == nil && hybrid.generationPrepared == nil && (changesPolicy ? hybrid.error == nil : hybrid.error?.contains("changed") == true),
@@ -149,6 +159,34 @@ extension DoviRemuxerAppChecks {
             try expect(try l5?.segments(frames: frames ?? 0).first?.area.top == (changesPolicy ? 2 : 4) && hybrid.error == nil,
                        "Retry previews the replacement L5: \(hybrid.error ?? hybrid.status)")
         }
+    }
+
+    @MainActor private static func checkCorrectedJSON(_ hybrid: HybridModel, json: URL, context: RemuxModel, queue: JobQueue) async throws {
+        try Data("{".utf8).write(to: json, options: .atomic)
+        hybrid.loadJSON(json, l5: true)
+        await hybrid.refresh(context: context, queue: queue)
+        try await waitUntil { !hybrid.analyzing }
+        try expect(hybrid.generationPrepared == nil && !hybrid.canRun(context: context), "An invalid L5 file blocks Generate")
+        try L5Configuration(area: ActiveArea(top: 6)).data().write(to: json, options: .atomic)
+        let identity = hybrid.refreshIdentity(context)
+        hybrid.loadJSON(json, l5: true)
+        try expect(hybrid.refreshIdentity(context) != identity, "Choosing the corrected file at the same path asks the view to refresh")
+        await hybrid.refresh(context: context, queue: queue)
+        try await waitUntil { !hybrid.analyzing }
+        try expect(try hybrid.generationPrepared?.outputL5.segments(frames: 6).first?.area.top == 6 && hybrid.error == nil,
+                   "The corrected L5 file replaces the failed preparation: \(hybrid.error ?? hybrid.status)")
+    }
+
+    /// Mirrors ⌘Return in a field whose value is committed by the submission itself.
+    @MainActor private static func checkEditedSubmission(_ hybrid: HybridModel, context: RemuxModel, queue: JobQueue) async throws {
+        try expect(hybrid.canRun(context: context), "Generate is ready before the edit")
+        let count = queue.jobs.count
+        hybrid.options.fix.addCuts = "3"
+        hybrid.submit(context: context, queue: queue)
+        try expect(queue.jobs.count == count && hybrid.status.contains("Run again"), "Run explains that the edit restarted analysis: \(hybrid.status)")
+        await hybrid.refresh(context: context, queue: queue)
+        try await waitUntil { !hybrid.analyzing }
+        try expect(hybrid.canRun(context: context) && !hybrid.status.contains("Run again"), "The message disappears once analysis finishes: \(hybrid.status)")
     }
 
     @MainActor private static func checkEmptyBaseProbe(_ hybrid: HybridModel, context: RemuxModel, queue: JobQueue) throws {

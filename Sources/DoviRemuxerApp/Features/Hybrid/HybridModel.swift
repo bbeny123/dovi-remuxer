@@ -147,8 +147,13 @@ private extension HybridOptions {
     func invalidate() {
         prepared = nil; generationPrepared = nil; l5PreparationError = nil; donorMetadataShiftRequired = false
         workingCandidates = [:]; workingFolder = nil; previewInputs = nil
-        lastWorkingKey = nil; lastAutomaticKey = nil
+        lastWorkingKey = nil; lastAutomaticKey = nil; previewCancelled = false
+        previewRevision += 1
     }
+    /// Changes when the same path must be read again, which no setting in the key shows.
+    private var previewRevision = 0
+    var previewCancelled = false
+    @ObservationIgnored weak var previewRunner: ToolRunner?
     var levelsText = HybridOptions.standardLevels.map(String.init).joined(separator: ", ") { didSet { prepared = nil } }
     var directories: WorkspaceDirectories
     var outputPath: String { get { directories.outputPath } set { directories.outputPath = newValue; invalidate() } }
@@ -236,7 +241,6 @@ private extension HybridOptions {
         let chapters = effectiveChapters == .donor && chapterSourceAvailable(.donor)
         return (output, chapters || selected.contains { $0.selected && $0.kind != .video && donorSources.contains($0.source) })
     }
-    var outputFiles: Result<[URL], Error> { Result { operation.generates ? try generatePlan.get().outputFiles() : try plan.get().outputFiles() } }
     func outputFrameCount(_ count: Int) -> String {
         let container = base.map { !["hevc", "bin", "rpu"].contains($0.pathExtension.lowercased()) } ?? false
         if options.remux.sampleSeconds != nil {
@@ -248,11 +252,30 @@ private extension HybridOptions {
     var dualTrackIssue: String? {
         asset?.dualTrackDV7 != nil || donorAsset?.dualTrackDV7 != nil ? DualTrackDV7.hybridMessage : nil
     }
-    var validationError: String? {
+    struct DisplayPlanning {
+        let files: Result<[URL], Error>
+        let allocations: [DiskAllocation]
+        let validationError: String?
+    }
+    /// Builds the plan once for everything shown in a single render.
+    var displayPlanning: DisplayPlanning {
+        let files: Result<[URL], Error>, allocations: [DiskAllocation]?
+        if operation.generates {
+            let plan = generatePlan
+            files = plan.flatMap { plan in Result { try plan.outputFiles() } }
+            allocations = (try? plan.get()).flatMap(plannedAllocations)
+        } else {
+            let plan = plan
+            files = plan.flatMap { plan in Result { try plan.outputFiles() } }
+            allocations = (try? plan.get()).flatMap(plannedAllocations)
+        }
+        return DisplayPlanning(files: files, allocations: allocations ?? draftAllocations, validationError: validationError(files))
+    }
+    private func validationError(_ planned: Result<[URL], Error>) -> String? {
         guard base != nil else { return nil }
         if let dualTrackIssue { return dualTrackIssue }
         do {
-            let files = try outputFiles.get()
+            let files = try planned.get()
             if [.mkv, .mp4].contains(resolvedOutput), !chapterSourceAvailable(effectiveChapters) {
                 return localized("Selected chapter source is unavailable. Retry metadata or choose another.")
             }
@@ -276,12 +299,12 @@ private extension HybridOptions {
             return nil
         } catch { return error.localizedDescription }
     }
-    func canRun(context: RemuxModel) -> Bool {
+    func canRun(context: RemuxModel, planning: DisplayPlanning) -> Bool {
         guard context.tools != nil, rpuSource != nil, !busy, !analyzing, !folderChanged, sourceIssues.isEmpty, base != nil,
-              validationError == nil, l5Error(analysis: false) == nil, l5Error(analysis: true) == nil,
+              planning.validationError == nil, l5Error(analysis: false) == nil, l5Error(analysis: true) == nil,
               operationAvailable(operation, context: context) else { return false }
         if operation.generates { return canResume || generationPrepared?.mastering != nil && generationIssue(context: context) == nil }
-        return (try? plan.get()) != nil
+        return true
     }
     private func resolveBase(in session: SourceSession) -> URL? {
         let source = baseChoice.resolve(in: session.inputs, types: Self.inputTypes)
@@ -649,7 +672,7 @@ private extension HybridOptions {
     func stopAnalysis() {
         runner?.cancel(); runner = nil
         if readingMetadata { readingMetadata = false; busy = false }
-        analyzing = false; generation += 1; lastAutomaticKey = nil
+        analyzing = false; generation += 1; lastAutomaticKey = nil; previewCancelled = false
     }
     private func clearL5Detection() {
         l5Detection = nil; l5DetectionStamp = nil
@@ -660,16 +683,21 @@ private extension HybridOptions {
     func applyL5DetectionSettings(_ settings: L5DetectionSettings) {
         guard options.fix.detection != settings || generationOptions.analysisL5.detection != settings else { return }
         clearL5Detection()
-        options.fix.detection = settings; generationOptions.fix.detection = settings
+        options.fix.detection = settings
         generationOptions.analysisL5.detection = settings
         invalidate()
     }
     func chooseJSON(l5: Bool) {
         let panel = NSOpenPanel(); panel.message = l5 ? localized("Variable L5 presets and edits (JSON)") : localized("dovi_tool editor configuration")
         if panel.runModal() == .OK, let url = panel.url {
-            if l5 { options.fix.l5File = url; options.fix.l5Mode = .file }
-            else { options.fix.editorFile = url }
+            loadJSON(url, l5: l5)
         }
+    }
+    func loadJSON(_ url: URL, l5: Bool) {
+        if l5 { options.fix.l5File = url; options.fix.l5Mode = .file }
+        else { options.fix.editorFile = url }
+        // The same path can hold corrected data.
+        invalidate()
     }
     func saveJSON(_ data: Data, name: String) {
         let panel = NSSavePanel(); panel.nameFieldStringValue = base.map { $0.lastPathComponent + "." + name } ?? name; panel.canCreateDirectories = true
@@ -694,6 +722,9 @@ private extension HybridOptions {
     func refreshKey(_ context: RemuxModel) -> String {
         automaticKey + "|\(context.rpuRevision)|\(context.tempCleanupGeneration)|\(String(describing: context.configuration.l5Settings))"
     }
+    func refreshIdentity(_ context: RemuxModel) -> [String] {
+        [refreshKey(context), outputSubfolder, String(previewRevision)]
+    }
     func refresh(context: RemuxModel, queue: JobQueue) async {
         applyL5DetectionSettings(context.configuration.l5Settings)
         guard rpuSource != nil, dualTrackIssue == nil, !busy, !analyzing, !reportChangedSources(), !needsDetection else { return }
@@ -708,7 +739,6 @@ private extension HybridOptions {
         if sameAnalysis, previous != nil, previous == previewInputs, prepared != nil || generationPrepared != nil { return }
         if canResume { return }
         refreshFullShift(context: context)
-        if operation.generates { prepareGenerate(context: context); return }
         prepare(context: context, queue: queue)
     }
     func rpuExtractions() throws -> [RPUExtractionRequest] {
@@ -749,7 +779,7 @@ private extension HybridOptions {
         if operation.generates { prepareGenerate(context: context); return }
         do {
             guard let tools = context.tools, !busy, !analyzing else { return }
-            prepared = nil; l5PreparationError = nil
+            prepared = nil; l5PreparationError = nil; previewCancelled = false
             guard let plan = try? plan.get() else { lastAutomaticKey = nil; return }
             let snapshot = automaticKey, token = generation
             let revision = context.rpuRevision, cleanup = context.tempCleanupGeneration
@@ -757,7 +787,7 @@ private extension HybridOptions {
             let inputs = try plan.inputFiles(), shiftInputs = shiftSources
             let stamps = try inputs.map(FileStamp.init)
             let id = UUID(), runner = ToolRunner(timeout: 30)
-            analyzing = true; error = nil; self.runner = runner
+            analyzing = true; error = nil; self.runner = runner; previewRunner = runner
             context.lightRunners[id] = runner; context.lightInputs[id] = inputs
             Task {
                 let result = await Task.detached { Result { try plan.preview(service: service, runner: runner) { event in Task { @MainActor in context.append(event) } } } }.value
@@ -797,12 +827,26 @@ private extension HybridOptions {
     }
 
     func cancel(context: RemuxModel) {
-        if analyzing { lastAutomaticKey = refreshKey(context) }
+        // Stopping L5 Detect must not mark the current settings as already previewed.
+        if analyzing, let runner, runner === previewRunner, prepared == nil, generationPrepared == nil {
+            lastAutomaticKey = refreshKey(context); previewCancelled = true
+        }
         runner?.cancel()
+    }
+    func retryPreview(context: RemuxModel, queue: JobQueue) async {
+        previewCancelled = false; lastAutomaticKey = nil
+        await refresh(context: context, queue: queue)
     }
     func submit(context: RemuxModel, queue: JobQueue) {
         do {
-            guard canRun(context: context), let tools = context.tools else { return }
+            let planning = displayPlanning
+            guard canRun(context: context, planning: planning), let tools = context.tools else {
+                // Committing the edited field restarts the analysis that Run waits for.
+                if operation.generates, generationPrepared == nil, !canResume, !previewCancelled, planning.validationError == nil {
+                    status = localized("Analysis in progress. Run again when it finishes.")
+                }
+                return
+            }
             let service = context.rpuServiceFor(tools, temp: try directories.workingDirectory)
             let entries: [QueuedJob]
             if operation.generates {

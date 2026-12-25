@@ -25,8 +25,13 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { l5Picker(window.contentView!)?.title == "Detection" }
         try expect(["L5 not detected", "Extract RPU to preview L6 values."].allSatisfy { controlElement(window.contentView!, title: $0) == nil },
                    "Hybrid without sources shows no L5 warning or L6 extraction hint")
-        hybrid.setBase(source, context: context)
         hybrid.setOperation(.generateInject)
+        try await waitUntil {
+            ["Detect", "Inspect L5"].allSatisfy { title in
+                controlElement(window.contentView!, title: title, role: .button).flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == false
+            }
+        }
+        hybrid.setBase(source, context: context)
         func l5Picker(_ view: NSView) -> NSPopUpButton? {
             if let picker = view as? NSPopUpButton, picker.accessibilityLabel() == "L5 source" { return picker }
             return view.subviews.lazy.compactMap(l5Picker).first
@@ -128,6 +133,17 @@ extension DoviRemuxerAppChecks {
             try await checkL5PreviewLayout(frame: frame, source: source)
         }
         try await waitUntil { l5Picker(window.contentView!)?.title == "Detected" }
+        hybrid.options.fix.area = ActiveArea()
+        guard let picker = l5Picker(window.contentView!) else { throw DoviRemuxerError("Missing L5 source picker") }
+        picker.selectItem(withTitle: "Constant"); NSApp.sendAction(picker.action!, to: picker.target, from: picker)
+        try expect(hybrid.options.fix.l5Mode == .manual && hybrid.options.fix.area == area,
+                   "Choosing Constant after Detect starts from the detected margins")
+        hybrid.detectL5(analysis: false, context: context)
+        hybrid.generationOptions.mastering = .p3_1000
+        hybrid.cancel(context: context)
+        try expect(!hybrid.previewCancelled && hybrid.lastAutomaticKey == nil,
+                   "Stopping L5 Detect does not mark newly edited settings as already analyzed")
+        try await waitUntil { !hybrid.analyzing }
         hybrid.detectL5(analysis: true, context: context)
         try await waitUntil { !hybrid.analyzing }
         hybrid.setOperation(.generateInject)

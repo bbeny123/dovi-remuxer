@@ -100,6 +100,34 @@ func checkGenerateCutSources(_ root: URL, source: URL, rpu: URL, tools: Tools) t
     print("✓ Generate cut-source preparation avoids unused Base exports and preserves Base/Donor/Auto results.")
 }
 
+/// FFmpeg reads what is left of a truncated Matroska and still succeeds.
+func checkTruncatedVideoInputs(_ root: URL, source: URL, cuts: URL, rpu: URL, tools: Tools) throws {
+    let directory = root.appendingPathComponent("truncated-inputs"), runner = ToolRunner(timeout: 30)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let complete = directory.appendingPathComponent("Complete.mkv"), truncated = directory.appendingPathComponent("Truncated.mkv")
+    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", complete.path, "--default-duration", "0:24fps", source.path]), job: "Truncated input", stage: "Fixture")
+    let bytes = try Data(contentsOf: complete)
+    try bytes.prefix(bytes.count * 2 / 3).write(to: truncated)
+    var configuration = Configuration(); configuration.tempDirectory = directory.appendingPathComponent("temp").path
+    let service = RPUService(tools: tools, temp: configuration.tempURL, configuration: configuration)
+    var generate = GenerateOptions(input: truncated, configuration: configuration)
+    generate.output = .rpu; generate.cuts = .file(cuts); generate.fix.l5Mode = .manual; generate.mastering = .p3_1000
+    var hybrid = HybridOptions(input: truncated, configuration: configuration)
+    hybrid.output = .hevc; hybrid.wholeRPU = true; hybrid.sync = .manual; hybrid.fix.l5Mode = .manual
+    let tasks = try [
+        GeneratePlan(source: truncated, options: generate).task(tools: tools, service: service, configuration: configuration),
+        HybridPlan(base: truncated, donor: rpu, options: hybrid).task(tools: tools, service: service)
+    ]
+    for task in tasks {
+        let commands = Mutex(0)
+        let result = Result { try task.run(runner) { event in if event.level == .command { commands.withLock { $0 += 1 } } } }
+        guard case .failure(let error) = result else { throw DoviRemuxerError("\(task.kind) accepted a truncated movie") }
+        try expect(error.localizedDescription.contains("before its declared segment size") && commands.withLock { $0 } == 0,
+                   "\(task.kind) rejects a truncated Matroska before any work: \(error.localizedDescription)")
+    }
+    print("✓ Generate and Hybrid reject a truncated Matroska before rendering or copying.")
+}
+
 func checkGenerateL5Sources(_ root: URL, source: URL, rpu: URL, tools: Tools) throws {
     let manager = FileManager.default, directory = root.appendingPathComponent("generate-l5-sources"), runner = ToolRunner(timeout: 30)
     try manager.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -142,6 +170,15 @@ func checkGenerateL5Sources(_ root: URL, source: URL, rpu: URL, tools: Tools) th
         try expect(baseExports.isEmpty == ![L5Mode.base, .auto].contains(mode),
                    "Cold Generate reads Base L5 only for Base/Auto, preserving zero-Base Auto fallback to Donor")
     }
+    let misplaced = directory.appendingPathComponent("misplaced.txt"), input = directory.appendingPathComponent("Misplaced cuts.hevc")
+    try "0\n6\n12\n".write(to: misplaced, atomically: true, encoding: .utf8)
+    try service.inject(rpu, into: source, output: input, source: source, runner: runner)
+    var options = GenerateOptions(input: input, configuration: Configuration())
+    options.mastering = .p3_1000; options.cuts = .file(misplaced); options.fix.l5Mode = .base
+    options.remux.tempDirectory = directory
+    let preparation = Result { try GeneratePlan(source: input, options: options).prepare(service: service, runner: runner) }
+    guard case .failure(let error) = preparation else { throw DoviRemuxerError("Generate accepted an L5 change inside a scene") }
+    try expect(error.localizedDescription.contains("must coincide with a scene boundary"), "Analysis L5 can change only at a scene cut: \(error.localizedDescription)")
     try expect(try FileChecksum.sha256(rpu) == originalHash && FileChecksum.sha256(donor) == donorHash,
                "L5 preparation preserves both original RPU streams byte for byte")
     print("✓ Generate resolves every L5 source and independent analysis without exporting unused Base L5.")

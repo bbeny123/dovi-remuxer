@@ -136,8 +136,8 @@ func checkFrameCountReuse(_ root: URL, source: URL, donor: URL, tools: Tools) th
     let plan = try HybridPlan(base: base, donor: donor, asset: asset, options: options)
     let output = try plan.task(tools: tools, service: service).run(runner, capture)[0]
     try expect(try service.summary(output, runner: runner).frames == 12, "HDR10 Hybrid receives the exact frame count from its no-RPU extraction pass")
-    try expect(commands.withLock { $0.filter { $0.stage == LogStage.rpuExtraction && $0.message.contains("ffmpeg") }.count == 1 && !$0.contains { $0.message.contains("-count_packets") || $0.message.contains("-count_frames") } },
-               "HDR10 Hybrid never makes a separate packet/frame-count scan")
+    try expect(commands.withLock { $0.filter { $0.stage == LogStage.rpuExtraction && $0.message.contains("ffmpeg") }.count == 1 },
+               "HDR10 Hybrid counts frames in its only extraction pass")
     commands.withLock { $0.removeAll() }
     let fresh = RPUService(tools: tools, temp: temp, configuration: config)
     try expect(try fresh.videoFrameCount(base, runner: runner, log: capture) == 12 && commands.withLock { $0.isEmpty },

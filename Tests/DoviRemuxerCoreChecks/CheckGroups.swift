@@ -5,9 +5,8 @@ import Synchronization
 /// Media checks that own their fixtures. Each runs in its own process with separate App data, several at a time.
 /// The longest come first so that they do not extend the end of the run.
 private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL, URL?) throws -> Void)] = [
-    ("remux-rpu", false, { try checkRemuxRPU(fixtureDirectory(in: $0.path, prefix: "remux-rpu-"), felMovie: $1) }),
     ("hybrid-generate", false, { folder, _ in try checkHybridGenerate(fixtureDirectory(in: folder.path, prefix: "hybrid-generate-")) }),
-    ("generate", false, { folder, _ in try checkGenerate(folder) }),
+    ("remux-rpu", false, { try checkRemuxRPU(fixtureDirectory(in: $0.path, prefix: "remux-rpu-"), felMovie: $1) }),
     ("fel", true, { folder, sample in
         try TemporaryStorage.prepare(folder)
         try checkGenerateFEL(folder, source: sample!, service: sampleService(folder))
@@ -15,18 +14,6 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
     ("exports", true, { folder, sample in
         let service = try sampleService(folder), runner = ToolRunner()
         try checkExports(folder, source: sample!, referenceRPU: service.extract(sample!, sampleSeconds: 2, runner: runner), service: service, runner: runner)
-    }),
-    ("rpu", true, { try checkRPUService($0, source: $1!) }),
-    ("remux", false, { folder, _ in
-        try checkRemuxMetadata(folder)
-        try checkRemuxSampleAudio(folder)
-        try checkRemuxMP4ColorRecord(folder)
-        try checkRemuxSubtitleRules(folder)
-        try checkRemuxTruncatedSource(folder)
-    }),
-    ("runner", false, { _, _ in
-        try checkToolDeadlines()
-        try checkLogs()
     }),
     ("workspace", false, { folder, _ in
         try checkTemporaryStorage(folder)
@@ -42,7 +29,50 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkTrackDescriptions(fixtureDirectory(in: folder.path, prefix: "descriptions-"))
         try checkWorkingFiles(fixtureDirectory(in: folder.path, prefix: "working-files-"))
         try checkSubtitleMedia(fixtureDirectory(in: folder.path, prefix: "subtitle-media-"))
-    })
+    }),
+    ("generate-reuse", false, { folder, _ in
+        let runner = ToolRunner(timeout: 45), tools = try Tools(configuration: Configuration())
+        let source = try generateSource(folder, tools: tools, runner: runner), cuts = try generateCuts(folder)
+        let rpu = try generateRPU(service: RPUService(tools: tools, temp: folder), runner: runner)
+        try checkProResLocations(folder, source: source, cuts: cuts, tools: tools)
+        try checkProResReuse(folder, source: source, cuts: cuts, tools: tools)
+        try checkGenerateCancellation(folder, source: source, tools: tools)
+        try checkGenerateChangingMuxInputs(folder, source: source, tools: tools)
+        try checkGenerateChangingRenderInputs(folder, source: source, tools: tools)
+        try checkGenerateDestinations(folder, source: source, donorRPU: rpu, tools: tools)
+        try checkGenerateCutSources(folder, source: source, rpu: rpu, tools: tools)
+        try checkGenerateL5Sources(folder, source: source, rpu: rpu, tools: tools)
+        try checkTruncatedVideoInputs(folder, source: source, cuts: cuts, rpu: rpu, tools: tools)
+    }),
+    ("generate", false, { folder, _ in try checkGenerate(folder) }),
+    ("remux", false, { folder, _ in
+        try checkRemuxMetadata(folder)
+        try checkRemuxSampleAudio(folder)
+        try checkRemuxMP4ColorRecord(folder)
+        try checkRemuxSubtitleRules(folder)
+        try checkRemuxTruncatedSource(folder)
+    }),
+    ("runner", false, { _, _ in
+        try checkToolDeadlines()
+        try checkLogs()
+    }),
+    ("generate-timing", false, { folder, _ in
+        let runner = ToolRunner(timeout: 45), tools = try Tools(configuration: Configuration())
+        let source = try generateSource(folder, tools: tools, runner: runner), cuts = try generateCuts(folder)
+        try checkGenerateGeometry(folder, cuts: cuts, tools: tools)
+        try checkExplicitFPSArguments(folder, source: source, cuts: cuts, tools: tools)
+        try checkGeneratedVariableTiming(folder, source: source, cuts: cuts, tools: tools)
+    }),
+    ("rpu-storage", false, { folder, _ in
+        let runner = ToolRunner(timeout: 45), tools = try Tools(configuration: Configuration())
+        let source = try generateSource(folder, tools: tools, runner: runner)
+        let rpu = try generateRPU(service: RPUService(tools: tools, temp: folder), runner: runner)
+        try checkRPUAbsence(folder, source: source, tools: tools)
+        try checkOriginalRPUStorage(folder, video: source, referenceRPU: rpu, tools: tools)
+        try checkRPUSummaryCache(folder, tools: tools, rpu: rpu)
+        try checkFrameCountReuse(folder, source: source, donor: rpu, tools: tools)
+    }),
+    ("rpu", true, { try checkRPUService($0, source: $1!) })
 ]
 
 private func sampleService(_ folder: URL) throws -> RPUService {
@@ -63,7 +93,7 @@ func runCheckGroup(_ name: String, path: String, sample: URL?) throws {
 func runCheckGroups(path: String, sample: URL?) throws {
     let groups = checkGroups.filter { sample != nil || !$0.needsSample }.map(\.name)
     let failures = Mutex<[String]>([]), printing = Mutex(())
-    let queue = OperationQueue(); queue.maxConcurrentOperationCount = 4
+    let queue = OperationQueue(); queue.maxConcurrentOperationCount = 6
     for name in groups {
         queue.addOperation {
             let start = Date(), process = Process(), output = Pipe()

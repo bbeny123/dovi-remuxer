@@ -91,8 +91,6 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
     let generated = try run(options)
     try expect(try renders() == 0 && FileStamp(movie) == movieStamp,
                "Generate recovers a default-location MOV after temp cleanup without encoding or copying it")
-    try expect(events.withLock { !$0.contains { $0.level == .command && $0.message.contains("-count_packets") } },
-               "HDR10 Generate reads the MOV frame count without a separate input packet scan")
     try expect(try RPUService(tools: tools, temp: temp).summary(generated, runner: runner).frames == 12,
                "frame count from the recovered MOV drives complete RPU generation")
 

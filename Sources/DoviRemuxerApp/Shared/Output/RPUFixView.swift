@@ -12,6 +12,7 @@ struct RPUFixView: View {
     var analysisEnabled: Binding<Bool>? = nil
     var detectL5: (() -> Void)? = nil
     var detectL5Disabled = false
+    var inspectL5Disabled = false
     var l5Error: String? = nil
     var resolvedL5: L5Configuration? = nil
     var resolvedL5Source: String? = nil
@@ -34,7 +35,7 @@ struct RPUFixView: View {
                 Spacer(minLength: 0)
                 if enabled {
                     if let detectL5 { Button(localized("Detect"), action: detectL5).disabled(detectL5Disabled) }
-                    Button(localized("Inspect L5"), action: inspectL5)
+                    Button(localized("Inspect L5"), action: inspectL5).disabled(inspectL5Disabled)
                 }
             }.frame(minHeight: 24)
             if enabled { l5Controls }
@@ -96,11 +97,14 @@ struct RPUFixView: View {
             editorJSON = (identity, error)
         }
     }
+    private var l5Mode: Binding<L5Mode> {
+        Binding(get: { options.l5Mode }, set: { options.selectL5Mode($0) })
+    }
     @ViewBuilder private var l5Controls: some View {
         HStack(spacing: 8) {
             Text(localized("Source")).frame(width: 75, alignment: .leading)
             HStack(spacing: 4) {
-                PopUpPicker(title: localized("L5 source"), selection: $options.l5Mode,
+                PopUpPicker(title: localized("L5 source"), selection: l5Mode,
                             labels: { $0 == .detection && previewL5 != nil ? localized("Detected") : $0.title },
                             values: L5Mode.allCases.filter { $0 != .keep && ($0 != .detection || options.l5Mode == .detection) && (!analysisOnly || ![.base, .donor, .auto].contains($0)) },
                             disabled: [.detection] + (baseRPUAvailable ? [] : [.base]) + (donorRPUAvailable ? [] : [.donor]))
@@ -112,8 +116,8 @@ struct RPUFixView: View {
                         if let data = try? L5Configuration.example.data() { saveJSON(data, "variable-L5.json") }
                     })
                 } else if options.l5Mode != .manual {
-                    if options.l5Mode == .detection, let area = options.detectionArea {
-                        Button(localized("Edit")) { options.area = area; options.l5Mode = .manual }.fixedSize()
+                    if options.l5Mode == .detection, options.detectionArea != nil {
+                        Button(localized("Edit")) { options.selectL5Mode(.manual) }.fixedSize()
                     }
                     HStack(spacing: 0) {
                         Button {
