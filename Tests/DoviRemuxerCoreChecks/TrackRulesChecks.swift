@@ -111,6 +111,13 @@ func checkTrackDescriptions(_ root: URL) throws {
                "Automatic names keep commentary titles: \(audio.map(\.title))")
     var rules = BatchRules(configuration: config); rules.audioAllLanguages = true; rules.format = .mkv
     rules.outputDirectory = root.appendingPathComponent("descriptions-out")
+    let tags = ["pt-BR", "zh-Hant", "pl-PL", "pt-PT", "en", "de-AT"].map { Subtitles.track(at: root.appendingPathComponent("Commentary." + $0 + ".srt")) }
+    var copies = rules.request(for: asset, subtitles: tags)
+    copies.options.copyExternalSRT = true; copies.options.sampleSeconds = nil
+    copies.tracks[copies.tracks.count - 1].languageOverride = "eng"
+    let copied = try copies.plan().subtitles.map { $0.destination.lastPathComponent.components(separatedBy: ".").dropFirst().joined(separator: ".") }
+    try expect(copied == ["pt-BR.srt", "zh-Hant.srt", "pl.srt", "pt.srt", "en.srt", "en.2.srt"],
+               "Copies keep a meaningful region or script, and an edited language replaces it: \(copied)")
     for sample in [nil, 0.5] {
         rules.sampleSeconds = sample
         var request = rules.request(for: asset, subtitles: names.map { Subtitles.track(at: root.appendingPathComponent("Commentary." + $0 + ".srt")) })

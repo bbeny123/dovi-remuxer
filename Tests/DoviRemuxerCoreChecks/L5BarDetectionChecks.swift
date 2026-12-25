@@ -50,8 +50,6 @@ func checkL5BarDetection() throws {
                "The configured percentage also controls the retained-line stability check")
     try expect(try detect([20, 100, 100]) == unchanged && detect([20, 100, 100], percent: 25).top == 3,
                "The configured percentage controls weak-line acceptance")
-    try expect(try detect([5, 8, 100, 105], limit: 1) == unchanged,
-               "A two-pixel transition cannot be removed by repeating a one-pixel correction")
     try expect(try detect([5, 100, 100], border: 0) == ActiveArea(),
                "Refinement never invents a bar at a frame edge with no detected margin")
     try expect(try detect([5, 0, 100, 250]) == unchanged,

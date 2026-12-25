@@ -83,5 +83,12 @@ func checkAnalysis() throws {
         do { _ = try L5Configuration(data: Data(data.utf8)); throw DoviRemuxerError("Invalid L5 accepted") }
         catch let error as DoviRemuxerError { try expect(error.message != "Invalid L5 accepted", "variable L5 rejects missing presets and overlapping ranges") }
     }
+    let gap = try L5Configuration(data: Data(#"{"presets":[{"id":0,"top":0,"bottom":0,"left":0,"right":0}],"edits":{"0-9":0,"20-29":0}}"#.utf8))
+    do { _ = try gap.segments(frames: 30); throw DoviRemuxerError("L5 gap accepted") }
+    catch let error as DoviRemuxerError { try expect(error.message.contains("frame 10"), "Ranges without a default preset must cover every frame: \(error.message)") }
+    for (prefix, expected) in [(true, "L5: Top + Bottom must be < 96"), (false, "Top + Bottom must be < 96")] {
+        do { try ActiveArea(top: 48, bottom: 48).validate(width: 128, height: 96, includeL5Prefix: prefix); throw NSError(domain: "Invalid L5 area accepted", code: 1) }
+        catch let error as DoviRemuxerError { try expect(error.message == expected, "L5-only previews omit the redundant prefix while other contexts retain it") }
+    }
     print("✓ Cuts/EDL round trips, content alignment, Unicode diff and SRT comparison passed.")
 }

@@ -101,6 +101,11 @@ func checkMediaRules() throws {
                "Title requirements are independent for episodes and movies")
     try expect(finding(.filename, URL(fileURLWithPath: "/Troy.2004.mkv")).status == .warning
                && CheckFacts.cleanStem(URL(fileURLWithPath: "/Troy.Original.bin")) == "Troy.Original", "Naming uses exporter cleanup and preserves artifact suffixes")
+    for (name, suggested) in [("Troy.pt-BR.srt", nil), ("Troy.zh-Hant.sdh.srt", nil), ("Troy.pl.srt", nil), ("Troy.pl-PL.srt", "Troy.pl.srt")] as [(String, String?)] {
+        facts.subtitles = [CheckedSubtitle(track: Subtitles.track(at: URL(fileURLWithPath: "/" + name)), data: Data(plain.utf8))]
+        let result = finding(.filename, URL(fileURLWithPath: "/Troy.mkv"))
+        try expect(suggested.map { result.detail.hasSuffix("→ " + $0) } ?? (result.status == .ok), "Subtitle name \(name): \(result.detail)")
+    }
     facts.asset?.tracks = [ac3]
     try expect(finding(.lossless).status == .info, "Absence of lossless is informational")
     let raw = URL(fileURLWithPath: "/Movie.bin")

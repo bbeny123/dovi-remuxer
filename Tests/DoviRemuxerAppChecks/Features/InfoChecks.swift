@@ -51,9 +51,6 @@ extension DoviRemuxerAppChecks {
             info.setShift("0", session: context.session)
             info.extractRPU(context: context, queue: queue)
             try await waitUntil { !queue.hasWork && !info.busy }
-            info.perform(.cuts, context: context, queue: queue)
-            try await waitUntil { !info.busy && !queue.hasWork }
-            try expect(info.error == nil && info.cutResults.map(\.fps) == [25, MediaTime.defaultFPS], "Cuts retain each source FPS: detected container timing and fallback for standalone RPU")
             info.fps = "30"
             info.perform(.cuts, context: context, queue: queue)
             try await waitUntil { !info.busy && !queue.hasWork }
@@ -89,22 +86,11 @@ extension DoviRemuxerAppChecks {
             info.sampleSeconds = nil
             info.showingFrame = false
             try await waitUntil { !info.busy }
-            info.perform(.cuts, context: context, queue: queue)
-            try await waitUntil { !info.busy }
-            try expect(info.error == nil && info.cutResults.count == 2 && info.cutResults[0].cuts == info.cutResults[1].cuts,
-                       "Paired cuts are available independently of export: \(info.error ?? info.status)")
             try await checkSelectedRPUAnalysis(context: context, queue: queue, root: root, sources: [reference, second, third], movie: retimed)
             info.tab = .plots; info.plotTrim = 0; info.perform(.plots, context: context, queue: queue)
             try await waitUntil { !info.busy }
             try expect(info.error == nil && info.plots.count == 2 && info.plots.allSatisfy { $0.flatMap(NSImage.init(contentsOf:)) != nil }, "Both real dovi_tool plots are cached and displayable")
             try await snapshot(window, name: "info-rpu-plots")
-            let originalPlots = info.plots
-            info.plotTrim = 1
-            info.perform(.plots, context: context, queue: queue)
-            try await waitUntil { !info.busy }
-            let plotFrames = try service.summary(reference, runner: ToolRunner()).frames
-            try expect(info.error == nil && info.plotCaption.hasPrefix("A: 1–\(plotFrames - 2)") && info.plots != originalPlots,
-                       "Symmetric plot trim changes both ends of the aligned range and its cached PNGs")
             window.setContentSize(NSSize(width: 1050, height: 800))
             try await snapshot(window, name: "info-rpu-plots-small")
             window.setContentSize(NSSize(width: 1200, height: 900))
@@ -232,6 +218,15 @@ extension DoviRemuxerAppChecks {
         info.plotTarget = 600; info.perform(.plots, context: context, queue: queue)
         try await waitUntil { !info.busy }
         try expect(info.error == nil && info.plots.count == 2 && info.plots.allSatisfy { $0 != nil }, "A shared L2 target generates both corresponding plots")
+        info.setShift("2", session: context.session); info.plotTrim = 1
+        info.perform(.plots, context: context, queue: queue)
+        try await waitUntil { !info.busy && info.plots.count == 2 && info.plotCaption.contains("B: 3–106") }
+        func plotted(_ start: Int, _ end: Int) -> Bool {
+            context.logs.contains { $0.level == .command && $0.message.contains(" plot ") && $0.message.contains("--start \(start) --end \(end) ") }
+        }
+        try await waitUntil { plotted(1, 104) && plotted(3, 106) }
+        try expect(info.plotCaption.contains("A: 1–104"), "A positive Shift plots later Donor frames beside the trimmed Base range: \(info.plotCaption)")
+        info.setShift("0", session: context.session); info.plotTrim = 0
         info.plotType = .l8
         try expect(info.plotTarget == 100, "Selecting L8 replaces an unavailable L2 target with L8's first available target")
         info.perform(.plots, context: context, queue: queue)

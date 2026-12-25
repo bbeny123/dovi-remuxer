@@ -451,6 +451,24 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !info.busy }
         try expect(info.captureError == nil && info.l5Detection?.samples.count == 3 && info.captured != nil,
                    "The first detection publishes samples and preview even when shared metadata arrives during capture")
+        info.invalidateTemporaryResults()
+        try expect(info.captured == nil && info.captureDuration == 4, "Cleaning working files drops the preview but keeps the position slider usable")
+
+        let (switching, switchGate) = try gatedModel(configured, tool: "ffmpeg", root: root.appendingPathComponent("l5-source-switch"))
+        defer { switchGate.release(); switching.analysis.cancel() }
+        let next = root.appendingPathComponent("l5-bars.mkv"), switched = InfoModel()
+        switched.setCaptureInput(source, session: switching.session)
+        switched.captureIndex = 3
+        switched.prepareL5Preview(context: switching)
+        switched.perform(.detectL5, context: switching, queue: JobQueue())
+        try await waitUntil { FileManager.default.fileExists(atPath: switchGate.entered.path) }
+        switched.setCaptureInput(next, session: switching.session)
+        _ = try await switching.analysis.read(next, context: switching)
+        switched.prepareL5Preview(context: switching)
+        switchGate.release()
+        try await waitUntil { !switched.busy }
+        try expect(switched.captureSource == next && switched.captureDuration == 4 && switched.captureIndex == 10 && switched.captured == nil,
+                   "A source chosen during detection starts at its own middle frame: \(switched.captureIndex)")
 
         let (shared, sharedGate) = try gatedModel(configured, tool: "ffprobe", root: root.appendingPathComponent("l5-shared-preview"))
         defer { sharedGate.release(); shared.analysis.cancel() }

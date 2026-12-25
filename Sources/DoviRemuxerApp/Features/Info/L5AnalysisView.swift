@@ -30,7 +30,7 @@ struct L5AnalysisView: View {
             if let result = info.l5Detection { samples(result) }
             HStack(spacing: 8) {
                 Text(localized("Frame ≈")).foregroundStyle(.secondary)
-                AnalysisTextField("1000", value: $info.captureIndex) { info.perform(.capture, context: context, queue: queue) }.frame(width: 85).accessibilityLabel(localized("L5 frame number"))
+                AnalysisTextField("1000", value: $info.captureIndex) { info.perform(.capture, context: context, queue: queue) }.frame(width: 85).disabled(info.busy).accessibilityLabel(localized("L5 frame number"))
                 Slider(value: Binding(get: { max(0, min(Double(info.captureIndex), info.captureSliderMaximum)) }, set: { info.captureIndex = Int($0) }),
                        in: 0...info.captureSliderMaximum, onEditingChanged: { editing in
                     if !editing { info.perform(.capture, context: context, queue: queue) }

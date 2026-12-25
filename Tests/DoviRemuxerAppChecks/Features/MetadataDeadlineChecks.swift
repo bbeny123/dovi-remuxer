@@ -15,7 +15,7 @@ extension DoviRemuxerAppChecks {
             let filename = String(decoding: try JSONSerialization.data(withJSONObject: [b.path]), as: UTF8.self)
             var script = try String(contentsOf: gate.wrapper, encoding: .utf8)
             script = script.replacingOccurrences(of: "os.execv(tool, [tool, *sys.argv[1:]])",
-                with: "if sys.argv[-1] == \(filename)[0]:\n    time.sleep(3)\nos.execv(tool, [tool, *sys.argv[1:]])")
+                with: "if sys.argv[-1] == \(filename)[0]:\n    time.sleep(2.2)\nos.execv(tool, [tool, *sys.argv[1:]])")
             try script.write(to: gate.wrapper, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: gate.wrapper.path)
             context.session.add([a, b])

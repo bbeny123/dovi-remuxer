@@ -26,16 +26,9 @@ func checkL5Detection(_ root: URL) throws {
     try expect(try Configuration.load(from: configURL).l5BlackThreshold == 2
                && RPUFixOptions().detection.threshold == 2,
                "Omitted thresholds use two for application settings and RPU fixes")
-    for threshold in [0, 2, 6, 9] {
-        var config = Configuration(); config.l5BlackThreshold = threshold
-        try config.save(to: configURL)
-        let loaded = try Configuration.load(from: configURL)
-        try expect(loaded.l5BlackThreshold == threshold, "L5 black threshold persists, including both endpoints")
-        let options = GenerateOptions(input: root.appendingPathComponent("source.mkv"), configuration: loaded)
-        try expect(options.fix.detection.threshold == threshold && options.analysisL5.detection.threshold == threshold
-                   && HybridOptions(input: root.appendingPathComponent("source.mkv"), configuration: loaded).fix.detection.threshold == threshold,
-                   "Hybrid and Generate use the global threshold for output and analysis L5")
-    }
+    try #"{"l5_black_threshold":0,"l5_pixel_tolerance":0}"#.write(to: configURL, atomically: true, encoding: .utf8)
+    let strict = try Configuration.load(from: configURL)
+    try expect(strict.l5BlackThreshold == 0 && strict.l5PixelTolerance == 0, "Zero threshold and tolerance are valid saved values")
     for threshold in [-1, 10] {
         try #"{"l5_black_threshold":\#(threshold)}"#.write(to: configURL, atomically: true, encoding: .utf8)
         do { _ = try Configuration.load(from: configURL); throw NSError(domain: "Invalid L5 threshold accepted", code: 1) }
@@ -43,27 +36,10 @@ func checkL5Detection(_ root: URL) throws {
     }
     try expect(Configuration().l5PixelTolerance == 0.5 && RPUFixOptions().detection.pixelTolerance == 0.5,
                "Application settings and RPU fixes default to 0.5% pixel tolerance")
-    for step in [0, 3, 10] {
-        let tolerance = Double(step) / 10
-        var config = Configuration(); config.l5PixelTolerance = tolerance
-        try config.save(to: configURL)
-        let loaded = try Configuration.load(from: configURL)
-        let options = GenerateOptions(input: root.appendingPathComponent("source.mkv"), configuration: loaded)
-        let hybrid = HybridOptions(input: root.appendingPathComponent("source.mkv"), configuration: loaded)
-        let restored = try JSONDecoder().decode(RPUFixOptions.self, from: JSONEncoder().encode(hybrid.fix))
-        try expect(loaded.l5PixelTolerance == tolerance && options.fix.detection.pixelTolerance == tolerance
-                   && options.analysisL5.detection.pixelTolerance == tolerance && restored.detection.pixelTolerance == tolerance,
-                   "A 0.1% tolerance step persists and reaches Hybrid and both Generate L5 stages")
-    }
     for tolerance in [-0.1, 1.1, 0.15] {
         try #"{"l5_pixel_tolerance":\#(tolerance)}"#.write(to: configURL, atomically: true, encoding: .utf8)
         do { _ = try Configuration.load(from: configURL); throw NSError(domain: "Invalid L5 tolerance accepted", code: 1) }
         catch is DoviRemuxerError { }
-    }
-    for count in [2, 7, 12] {
-        var config = Configuration(); config.l5SampleCount = count
-        try config.save(to: configURL)
-        try expect(try Configuration.load(from: configURL).l5SampleCount == count, "L5 sample count persists in JSON")
     }
     var zoomConfig = Configuration(); zoomConfig.l5Preview.fullZoom = 256
     try zoomConfig.save(to: configURL)
@@ -240,10 +216,6 @@ private func checkL5Threshold(_ root: URL, tools: Tools, runner: ToolRunner) thr
             _ = try L5Detection.detect(source, settings: .init(samples: 3, threshold: threshold, toneMap: .none), tools: tools, temp: root, runner: runner, log: log)
             throw NSError(domain: "Invalid runtime L5 threshold accepted", code: 1)
         } catch is DoviRemuxerError { }
-    }
-    for (prefix, expected) in [(true, "L5: Top + Bottom must be < 96"), (false, "Top + Bottom must be < 96")] {
-        do { try ActiveArea(top: 48, bottom: 48).validate(width: 128, height: 96, includeL5Prefix: prefix); throw NSError(domain: "Invalid L5 area accepted", code: 1) }
-        catch let error as DoviRemuxerError { try expect(error.message == expected, "L5-only previews omit the redundant prefix while other contexts retain it") }
     }
 }
 

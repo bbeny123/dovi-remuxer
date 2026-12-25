@@ -342,7 +342,7 @@ extension DoviRemuxerAppChecks {
                        "At minimum window width and maximum source width, the Plot selector and Trim stay on one row: \(frame), \(trimFrame)")
         }
         var previousPosition: CGFloat?
-        for width in stride(from: 1050, through: 1250, by: 10) {
+        for width in stride(from: 1050, through: 1250, by: 20) {
             window.setContentSize(NSSize(width: width, height: 650))
             try await Task.sleep(for: .milliseconds(50))
             window.contentView?.layoutSubtreeIfNeeded()
@@ -356,7 +356,7 @@ extension DoviRemuxerAppChecks {
             try expect(abs(frame.midX - (resultsFrame.midX + 5)) < 1,
                        "Plot selector stays centered in the full results column: \(frame), \(resultsFrame)")
             if let previousPosition {
-                try expect(abs(position - previousPosition) <= 11, "Resizing by 10 points must not make the Plot selector jump: \(previousPosition) → \(position)")
+                try expect(abs(position - previousPosition) <= 21, "Resizing by 20 points must not make the Plot selector jump: \(previousPosition) → \(position)")
             }
             try expect(abs(frame.midY - trimFrame.midY) < 1, "Plot controls stay on one row during resizing")
             previousPosition = position

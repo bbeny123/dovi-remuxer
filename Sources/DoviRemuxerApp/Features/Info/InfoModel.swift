@@ -570,7 +570,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
         plotSummaries = []
         processedComparison = []
         originalComparison = []
-        clearL5()
+        clearL5(keepingVideoDetails: true)
     }
     private func invalidatePlots() {
         generation += 1
@@ -973,8 +973,13 @@ struct InfoRPUAvailabilityRequest: Equatable {
         let capture = capturing
         busy = false; capturing = false; operationID = nil
         guard token == (capture ? captureGeneration : generation) else {
-            status = localized("Settings changed — read again")
+            if !comparisonSources.isEmpty || captureSource != nil { status = localized("Settings changed — read again") }
             if !capture { lastAutomaticKey = nil }
+            else if request.inputs.first != captureSource {
+                // The new source could not restore its preview or position during this read.
+                captureVideo = nil
+                prepareL5Preview(context: context)
+            }
             return
         }
         if capture, request.l5Settings != context.configuration.l5Settings {

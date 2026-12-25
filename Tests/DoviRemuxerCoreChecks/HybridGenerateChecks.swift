@@ -26,6 +26,12 @@ func checkHybridGenerate(_ root: URL) throws {
     try expect(try service.cuts(fixed.rpu, runner: runner).frames == [0, 2, 5, 9], "By default, the last cut is removed after edge-run cleanup; manual interior cuts survive")
     fixes.clearCuts = "5"
     do { try fixes.validate(); throw NSError(domain: "Contradictory cuts accepted", code: 1) } catch is DoviRemuxerError { }
+    for (add, clear) in [("12", ""), ("", "10-12"), ("11", "")] {
+        fixes.addCuts = add; fixes.clearCuts = clear
+        do { try fixes.validate(frames: 12); throw NSError(domain: "Cut outside the editable range accepted", code: 1) } catch is DoviRemuxerError { }
+    }
+    fixes.addCuts = "10"; fixes.clearCuts = "9,11"
+    try fixes.validate(frames: 12)
     fixes = RPUFixOptions(); fixes.l5Mode = .manual; fixes.area = ActiveArea(); fixes.fixL6 = false
     let zero = try service.resolveL5(base: nil, donor: nil, video: nil, options: fixes, runner: runner)
     try expect(zero.configuration?.hasNonzeroArea == false, "Explicit 0000 is valid for Generate")
@@ -340,16 +346,19 @@ private func checkShiftPreviewAndCancellation(_ root: URL, source: URL, baseRPU:
     let setup = ToolRunner(), service = RPUService(tools: tools, temp: root.appendingPathComponent("shift-fixture"))
     let donor = try service.edit(baseRPU, json: Data(#"{"active_area":{"presets":[{"id":0,"top":0,"bottom":0,"left":0,"right":0},{"id":1,"top":2,"bottom":2,"left":0,"right":0}],"edits":{"all":0,"3-5":1}}}"#.utf8), runner: setup)
     var previewOptions = options
-    previewOptions.fix.l5Mode = .donor; previewOptions.donorShift = 1
+    previewOptions.fix.l5Mode = .donor
     previewOptions.separateAnalysisL5 = true; previewOptions.analysisL5.l5Mode = .manual
-    let previewPlan = try GeneratePlan(source: source, options: previewOptions, donor: donor)
-    _ = try previewPlan.extractRPU(service: service, runner: setup)
-    let edited = Mutex(false)
-    let preview = try previewPlan.preview(service: service, runner: setup) { event in
-        if event.level == .command, event.message.contains(" editor ") { edited.withLock { $0 = true } }
+    for (shift, frames) in [(1, [0...1, 2...5]), (-1, [0...3, 4...5])] {
+        previewOptions.donorShift = shift
+        let previewPlan = try GeneratePlan(source: source, options: previewOptions, donor: donor)
+        _ = try previewPlan.extractRPU(service: service, runner: setup)
+        let edited = Mutex(false)
+        let preview = try previewPlan.preview(service: service, runner: setup) { event in
+            if event.level == .command, event.message.contains(" editor ") { edited.withLock { $0 = true } }
+        }
+        try expect(try !edited.withLock { $0 } && preview.outputL5.segments(frames: 6).map(\.frames) == frames,
+                   "Generate previews Donor L5 at shift \(shift) with edge padding without editing an RPU")
     }
-    try expect(try !edited.withLock { $0 } && preview.outputL5.segments(frames: 6).map(\.frames) == [0...1, 2...5],
-               "Generate previews shifted Donor L5 with edge padding without editing an RPU")
     for generating in [false, true] {
         let runner = ToolRunner(), sawCuts = Mutex(false)
         let service = RPUService(tools: tools, temp: root.appendingPathComponent(generating ? "cancel-generate-shift" : "cancel-hybrid-shift"))

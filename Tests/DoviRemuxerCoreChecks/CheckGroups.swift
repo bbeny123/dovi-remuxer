@@ -26,6 +26,8 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkMediaRead(folder)
         try checkL5Detection(folder)
         try checkWorkspace(folder)
+        try checkRPUOperations(fixtureDirectory(in: folder.path, prefix: "rpu-operations-"))
+        try checkFrameCapture(fixtureDirectory(in: folder.path, prefix: "frame-capture-"))
         try checkPGS(folder)
         try checkHDR10Sample(folder)
         try checkSDRWatcher(folder)

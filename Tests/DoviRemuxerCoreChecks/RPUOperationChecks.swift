@@ -13,7 +13,9 @@ func reportedActiveArea(_ rpu: URL, service: RPUService, runner: ToolRunner) thr
     return try ActiveArea(top: offset("top"), bottom: offset("bottom"), left: offset("left"), right: offset("right"))
 }
 
-func checkRPUOperations(_ root: URL, service: RPUService, rpu: URL, runner: ToolRunner) throws {
+func checkRPUOperations(_ root: URL) throws {
+    let service = RPUService(tools: try Tools(configuration: Configuration()), temp: root), runner = ToolRunner(timeout: 60)
+    let rpu = try RPUFixtures.file("cmv2_9_xml_with_l5_rpu.bin")
     let original = try FileStamp(rpu)
     let count = try service.summary(rpu, runner: runner).frames
     let l5 = try service.activeArea(rpu, runner: runner)

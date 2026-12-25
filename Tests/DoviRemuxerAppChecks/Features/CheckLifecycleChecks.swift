@@ -167,6 +167,14 @@ extension DoviRemuxerAppChecks {
         missing.selected = second
         missing.refresh([first, second], context: context)
         try await waitUntil { !missing.busy && missing.outcomes[second] != nil }
-        try expect(missing.outcomes[second] != nil, "Unavailable sources have separate automatic-check identities")
+
+        let cancelled = modelCopy(configured), interrupted = CheckModel()
+        cancelled.session.add([source])
+        cancelled.analysis.synchronize(cancelled, preferred: [source], loadAllReports: false)
+        cancelled.cancelLightOperations()
+        interrupted.refresh([source], context: cancelled)
+        try await waitUntil { !interrupted.busy }
+        guard case .failure(let failure)? = interrupted.outcomes[source] else { throw DoviRemuxerError("Cancelled metadata reading leaves Check without a result") }
+        try expect(failure.message.contains("Retry"), "Check offers Retry after metadata reading was cancelled: \(failure.message)")
     }
 }

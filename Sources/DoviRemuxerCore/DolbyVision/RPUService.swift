@@ -224,7 +224,7 @@ public final class RPUService: @unchecked Sendable {
     private func rememberFrameCount(_ source: URL, stamp: FileStamp, scope: String, frames: Int?) throws {
         guard let frames, frames > 0 else { return }
         guard try FileStamp(source) == stamp else { throw DoviRemuxerError(localized("Input changed while extracting RPU.")) }
-        let lease = try TemporarySourceLease(input: source, root: temp)
+        let lease = try TemporarySourceLease(input: source, root: temp, createDirectory: false)
         defer { withExtendedLifetime(lease) {} }
         let folder = try AppDataStorage.directory(source: source, kind: "frame-count-" + scope)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -337,7 +337,7 @@ public final class RPUService: @unchecked Sendable {
         guard try FileStamp(source) == stamp else { throw DoviRemuxerError(localized("Input changed while extracting RPU.")) }
         // A sample's absence cannot establish that the rest of the film has no RPU.
         if scope == "full" {
-            let lease = try TemporarySourceLease(input: source, root: temp)
+            let lease = try TemporarySourceLease(input: source, root: temp, createDirectory: false)
             defer { withExtendedLifetime(lease) {} }
             let folder = try AppDataStorage.directory(source: source, kind: "no-rpu-v2")
             try JSONEncoder().encode(stamp).write(to: folder.appendingPathComponent("no-rpu.json"), options: .atomic)
@@ -613,7 +613,7 @@ public final class RPUService: @unchecked Sendable {
         let staging = rpu.lastPathComponent.hasPrefix(".dovi_remuxer-")
         if let memory, memory.persisted || staging { return memory.value }
         // Staging paths are transient, especially when publishing outside temp. Persist after publishing.
-        let lease = staging || validated != nil ? nil : try TemporarySourceLease(input: rpu, root: temp)
+        let lease = staging || validated != nil ? nil : try TemporarySourceLease(input: rpu, root: temp, createDirectory: false)
         defer { withExtendedLifetime(lease) {} }
         let dataLease = staging ? nil : try AppDataStorage.lease(rpu)
         defer { withExtendedLifetime(dataLease) {} }

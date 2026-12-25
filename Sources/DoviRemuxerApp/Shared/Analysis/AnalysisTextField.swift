@@ -20,7 +20,12 @@ struct AnalysisTextField: View {
         TextField(placeholder, text: $draft).focused($focused)
             .onAppear { draft = text }
             .onChange(of: text) { draft = text }
-            .onSubmit { text = draft; draft = text; submit() }
-            .onChange(of: focused) { if !focused { text = draft; draft = text } }
+            .onSubmit { commit(); submit() }
+            .onChange(of: focused) { if !focused { commit() } }
+    }
+    /// Setting an unchanged value can discard results that depend on it.
+    private func commit() {
+        if draft != text { text = draft }
+        draft = text
     }
 }

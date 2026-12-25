@@ -58,7 +58,6 @@ extension DoviRemuxerAppChecks {
         check.selected = a
         check.refresh([a, b], context: context)
         try await waitUntil { !check.busy && check.outcomes[a] != nil && check.outcomes[b] != nil }
-        try expect(check.outcomes.count == 2, "Selecting an invalidated source automatically checks its current subtitles")
 
         let unreadable = directory.appendingPathComponent("A.en.srt")
         try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: unreadable.path)

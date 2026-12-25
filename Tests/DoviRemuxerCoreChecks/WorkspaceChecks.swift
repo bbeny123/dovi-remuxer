@@ -290,8 +290,7 @@ func checkRPUService(_ root: URL, source: URL) throws {
         try expect(error.command.executable == service.tools["ffprobe"], "failed input probing is not hidden as missing DV")
     }
     print("✓ Real RPU pipeline, range cache, raw-RPU trim and frame metadata passed.")
-    try checkRPUOperations(root, service: service, rpu: rpu, runner: runner)
-    try checkFrameCapture(root, source: source, tools: service.tools)
+    try checkSourceMetadata(root, source: source, tools: service.tools)
     try checkHybrid(root, source: source, rpu: rpu, service: service, runner: runner)
     try checkWatcher(root, source: source, rpu: rpu, service: service, runner: runner)
 }

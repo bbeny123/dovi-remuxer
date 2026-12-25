@@ -32,6 +32,7 @@ func checkL5HDR(_ root: URL) throws {
     do { _ = try Configuration.load(from: partial); throw NSError(domain: "Invalid stored L5 refinement accepted", code: 1) }
     catch is DoviRemuxerError { }
     configuration.l5HDRLuminance = false; configuration.l5HDRThreshold = 4.2; configuration.l5ToneMap = .hable
+    configuration.l5SampleCount = 7; configuration.l5BlackThreshold = 9; configuration.l5PixelTolerance = 0.3
     configuration.l5EdgeRefinement = 1; configuration.l5EdgeThreshold = 17
     configuration.l5SubBlackRefinement = false; configuration.l5StableRefinement = false
     configuration.l5ProtectBrightDetails = false; configuration.l5BrightRun = 24; configuration.l5BrightThreshold = 7
@@ -42,7 +43,7 @@ func checkL5HDR(_ root: URL) throws {
     let generate = GenerateOptions(input: root.appendingPathComponent("source.mkv"), configuration: loaded)
     try expect(loaded.l5Settings == configuration.l5Settings && hybrid.fix.detection == loaded.l5Settings
                && generate.fix.detection == loaded.l5Settings && generate.analysisL5.detection == loaded.l5Settings,
-               "Global HDR and tone-mapping choices survive restart and reach both processing paths")
+               "Every global L5 detection setting survives restart and reaches both processing paths")
     let queued = try JSONDecoder().decode(RPUFixOptions.self, from: JSONEncoder().encode(generate.fix))
     try expect(queued.detection == loaded.l5Settings, "Queued processing retains the complete detector settings snapshot")
     for threshold in [-0.1, 9.1, 0.15, .nan, .infinity] {

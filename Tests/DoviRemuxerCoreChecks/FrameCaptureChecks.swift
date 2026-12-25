@@ -2,8 +2,8 @@ import Foundation
 import Synchronization
 import DoviRemuxerCore
 
-func checkFrameCapture(_ root: URL, source: URL, tools: Tools) throws {
-    let runner = ToolRunner(timeout: 30)
+func checkFrameCapture(_ root: URL) throws {
+    let tools = try Tools(configuration: Configuration()), runner = ToolRunner(timeout: 30)
     let mkv = root.appendingPathComponent("bars.mkv"), ts = root.appendingPathComponent("bars.ts")
     func run(_ args: [String]) throws {
         _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin"] + args), job: "L5 fixture", stage: "fixture")
@@ -64,25 +64,6 @@ func checkFrameCapture(_ root: URL, source: URL, tools: Tools) throws {
         _ = try RPUService(tools: tools, temp: root).extract(mkv, sampleSeconds: 1, runner: runner)
         throw DoviRemuxerError("AVC input should report no HEVC RPU")
     } catch is NoRPUMetadata { }
-    let metadataCommands = Mutex<[String]>([])
-    let report = try MediaReport.read(source, tools: Tools(configuration: Configuration()), runner: runner) { event in
-        if event.level == .command { metadataCommands.withLock { $0.append(event.tool ?? "") } }
-    }
-    try expect(metadataCommands.withLock { $0 == ["mediainfo"] }, "Structured video and audio metadata use one MediaInfo pass")
-    let template = "%MasteringDisplay_ColorPrimaries%|%MasteringDisplay_Luminance%|%MaxCLL%|%MaxFALL%"
-    let fields = try runner.run(ToolCommand(tools["mediainfo"], [source.path, "--Inform=Video;" + template]), job: "reference", stage: "MediaInfo fields", capture: true)
-    let expected = String(decoding: fields, as: UTF8.self).components(separatedBy: .newlines)[0].replacingOccurrences(of: "cd/m2", with: "nits").components(separatedBy: "|")
-    let actual = [report.primaries, report.luminance, report.maxCLL, report.maxFALL]
-    try expect(actual == expected && !report.primaries.isEmpty, "One-pass JSON reports MediaInfo video fields")
-    let full = try MediaReport.fullText(source, tools: tools, runner: runner)
-    let direct = try runner.run(ToolCommand(tools["mediainfo"], [source.path]), job: "reference", stage: "MediaInfo", capture: true)
-    try expect(full == String(decoding: direct, as: UTF8.self) && full.contains("General") && full.contains("Video"), "full MediaInfo report is exactly mediainfo <file> without extra flags")
-    let hdrFrame = try CapturedFrame.keyframe(source, seconds: 1, tools: tools, temp: root, runner: runner)
-    let dimensions = try VideoDetails.read(source, tools: tools, runner: runner)
-    let hdrPNG = try Data(contentsOf: hdrFrame.image)
-    try expect(hdrFrame.video.transfer == "smpte2084" && hdrFrame.video.width == dimensions.width && hdrFrame.video.height == dimensions.height && hdrPNG.prefix(8) == Data([137,80,78,71,13,10,26,10]),
-               "real HDR preview keeps original pixel dimensions, including ffmpeg builds without zscale")
-    try expect(hdrFrame.previewWarning == nil, "real HDR preview uses tone mapping without requiring zscale")
     let hdr = root.appendingPathComponent("hdr-bars.mkv"), rawHDR = root.appendingPathComponent("hdr-bars-raw.mkv")
     // Neutral gray isolates bar geometry from chroma interpolation at colored edges.
     try run(["-f", "lavfi", "-i", "color=0x9a9a9a:size=96x64:rate=5", "-vf", "pad=128:96:12:8:black", "-t", "0.4",
@@ -94,15 +75,6 @@ func checkFrameCapture(_ root: URL, source: URL, tools: Tools) throws {
         try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", image.path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]), job: "pixels", stage: "reference", capture: true)
     }
     let hdrAsset = try Inspector(tools: tools, temp: root).inspect(hdr, runner: runner)
-    let metadataService = RPUService(tools: tools, temp: root)
-    _ = try metadataService.mediaReport(hdr, runner: runner)
-    let validationRPU = try metadataService.extract(source, sampleSeconds: 2, runner: runner)
-    let emptyL6 = try metadataService.edit(validationRPU, json: Data(#"{"level6":{"min_display_mastering_luminance":0,"max_display_mastering_luminance":0,"max_content_light_level":0,"max_frame_average_light_level":0}}"#.utf8), runner: runner)
-    var fixes = RPUFixOptions(); fixes.l5Mode = .keep; fixes.firstCut = false; fixes.edgeCuts = false
-    let fallbackCommands = Mutex<[LogEvent]>([])
-    let fixed = try metadataService.fixed(emptyL6, base: nil, donor: nil, baseVideo: hdr, options: fixes, runner: runner) { event in if event.level == .command { fallbackCommands.withLock { $0.append(event) } } }
-    try expect(try metadataService.level6(fixed.rpu, runner: runner).value == L6Metadata(minimum: 1, maximum: 4000, cll: 2000, fall: 600)
-               && !fallbackCommands.withLock { $0.contains { $0.tool == "mediainfo" } }, "L6 fallback reuses structured MediaInfo and preserves all four known mastering/content-light values")
     var pngs = Set<Data>()
     for map in HDRToneMap.allCases {
         let frame = try CapturedFrame.keyframe(hdr, seconds: 0, toneMap: map, tools: tools, temp: root, runner: runner)
@@ -130,5 +102,30 @@ func checkFrameCapture(_ root: URL, source: URL, tools: Tools) throws {
         }
     }
     try expect(pngs.count > 2, "Changing HDR filters produces different images instead of reusing a stale cached capture")
-    print("✓ Keyframe capture/PTS, TS EOF fallback, pixel-exact L5 corners, HDR preview, MediaInfo and non-DV AVC passed.")
+    print("✓ Keyframe capture/PTS, TS EOF fallback, pixel-exact L5 corners, HDR preview and non-DV AVC passed.")
+}
+
+/// Compares metadata and a preview of a real film with independent readings.
+func checkSourceMetadata(_ root: URL, source: URL, tools: Tools) throws {
+    let runner = ToolRunner(timeout: 30)
+    let metadataCommands = Mutex<[String]>([])
+    let report = try MediaReport.read(source, tools: Tools(configuration: Configuration()), runner: runner) { event in
+        if event.level == .command { metadataCommands.withLock { $0.append(event.tool ?? "") } }
+    }
+    try expect(metadataCommands.withLock { $0 == ["mediainfo"] }, "Structured video and audio metadata use one MediaInfo pass")
+    let template = "%MasteringDisplay_ColorPrimaries%|%MasteringDisplay_Luminance%|%MaxCLL%|%MaxFALL%"
+    let fields = try runner.run(ToolCommand(tools["mediainfo"], [source.path, "--Inform=Video;" + template]), job: "reference", stage: "MediaInfo fields", capture: true)
+    let expected = String(decoding: fields, as: UTF8.self).components(separatedBy: .newlines)[0].replacingOccurrences(of: "cd/m2", with: "nits").components(separatedBy: "|")
+    let actual = [report.primaries, report.luminance, report.maxCLL, report.maxFALL]
+    try expect(actual == expected && !report.primaries.isEmpty, "One-pass JSON reports MediaInfo video fields")
+    let full = try MediaReport.fullText(source, tools: tools, runner: runner)
+    let direct = try runner.run(ToolCommand(tools["mediainfo"], [source.path]), job: "reference", stage: "MediaInfo", capture: true)
+    try expect(full == String(decoding: direct, as: UTF8.self) && full.contains("General") && full.contains("Video"), "full MediaInfo report is exactly mediainfo <file> without extra flags")
+    let hdrFrame = try CapturedFrame.keyframe(source, seconds: 1, tools: tools, temp: root, runner: runner)
+    let dimensions = try VideoDetails.read(source, tools: tools, runner: runner)
+    let hdrPNG = try Data(contentsOf: hdrFrame.image)
+    try expect(hdrFrame.video.transfer == "smpte2084" && hdrFrame.video.width == dimensions.width && hdrFrame.video.height == dimensions.height && hdrPNG.prefix(8) == Data([137,80,78,71,13,10,26,10]),
+               "real HDR preview keeps original pixel dimensions, including ffmpeg builds without zscale")
+    try expect(hdrFrame.previewWarning == nil, "real HDR preview uses tone mapping without requiring zscale")
+    print("✓ Real film MediaInfo and HDR preview passed.")
 }

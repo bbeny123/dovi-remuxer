@@ -91,6 +91,12 @@ public struct Track: Identifiable, Codable, Hashable, Sendable {
     var isCommentaryTrack: Bool {
         isCommentary == true || sourceTitle?.localizedCaseInsensitiveContains("commentary") == true
     }
+    /// Keeps a region or script that the language alone does not imply: pt-BR stays, pl-PL is pl.
+    var filenameLanguage: String {
+        let code = Language.filenameCode(effectiveLanguage)
+        guard isExternal, languageOverride.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let mkvLanguageTag else { return code }
+        return mkvLanguageTag.lowercased() == code + "-" + code ? code : mkvLanguageTag
+    }
     /// Flags that a subtitle copy keeps in its filename.
     var filenameFlags: String {
         (forced ? ".forced" : "") + (hearingImpaired ? ".sdh" : "") + (isCommentary == true ? ".commentary" : "")

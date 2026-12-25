@@ -167,7 +167,7 @@ for (source, title) in [("Blade.Runner.2049.2017.2160p.mkv", "Blade Runner 2049"
     try expect(MediaName(URL(fileURLWithPath: "/" + source)).title == title, "clean title for \(source)")
 }
 try expect(MediaName(URL(fileURLWithPath: "/Series.S01E02.2160p.mkv")).episode == "S01E02", "episode folder token")
-for (file, title) in [("Blade.Runner.2049.2017.2160p", "Blade Runner 2049"), ("Blade.Runner.2049.2160p", "Blade Runner"), ("Dune.2021.2160p", "Dune"),
+for (file, title) in [("Blade.Runner.2049.2160p", "Blade Runner"), ("Dune.2021.2160p", "Dune"),
                       ("Blade Runner 2049", "Blade Runner 2049"), ("Wonder Woman 1984", "Wonder Woman 1984")] {
     try expect(MediaName(URL(fileURLWithPath: "/\(file).mkv")).title == title, "title of \(file)")
 }

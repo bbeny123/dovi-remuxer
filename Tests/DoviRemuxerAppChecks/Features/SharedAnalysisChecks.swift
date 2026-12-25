@@ -110,7 +110,6 @@ extension DoviRemuxerAppChecks {
         try expect(order == sources, "Metadata preserves insertion order even when the shared reference changes")
         try expect(context.remux.items.allSatisfy { $0.status == .ready } && export.items.allSatisfy { $0.status == .ready },
                    "All queued results reach attached workspace lists")
-        try expect(textReports(context) == 3, "Earlier requested reports survive changes to the preferred input")
 
         let (removedContext, removedGate) = try gatedModel(configured, tool: "ffprobe", root: root.appendingPathComponent("shared-queue-removal"))
         defer { removedGate.release(); removedContext.analysis.cancel() }

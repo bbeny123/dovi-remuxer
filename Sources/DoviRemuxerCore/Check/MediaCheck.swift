@@ -272,7 +272,7 @@ public struct CheckFacts: Sendable {
                 var wrong = source.deletingPathExtension().lastPathComponent == expected ? [] : ["\(source.lastPathComponent) → \(expected).\(source.pathExtension)"]
                 for subtitle in subtitles {
                     let track = subtitle.track, name = track.source.lastPathComponent
-                    let clean = expected + "." + Language.filenameCode(track.language) + track.filenameFlags
+                    let clean = expected + "." + track.filenameLanguage + track.filenameFlags
                     let stem = track.source.deletingPathExtension().lastPathComponent
                     // Numbered duplicates are produced by our subtitle-copy planner.
                     let number = stem.hasPrefix(clean + ".") ? Int(stem.dropFirst(clean.count + 1)) : nil

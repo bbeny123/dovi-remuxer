@@ -286,7 +286,10 @@ enum CheckOutcome: Sendable {
                         }
                     } catch is CancellationError {
                         if !Task.isCancelled, !sources.contains(source) || tools !== context.tools { continue }
-                        throw CancellationError()
+                        // Shared metadata reading was cancelled, not this check.
+                        guard !Task.isCancelled, (try? runner.checkCancellation()) != nil,
+                              let issue = context.analysis.issue(source) else { throw CancellationError() }
+                        outcome = .failure(CheckReadFailure(issue))
                     }
                     catch {
                         outcome = .failure((error as? CheckReadFailure) ?? CheckReadFailure(error.localizedDescription))
