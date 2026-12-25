@@ -133,7 +133,6 @@ extension DoviRemuxerAppChecks {
         try await checkL5Presentation(info, context: context, window: window)
         context.configuration.l5ToneMap = .none
         try await waitUntil { info.captured == nil }
-        try expect(context.session.history.contains { $0.url.lastPathComponent == "generic-job-copy.mkv" }, "Queue results are available in session source menus")
         try await select(.remux, window: window, navigation: navigation)
     }
     @MainActor private static func checkCutsShiftEditing(_ info: InfoModel, context: RemuxModel, queue: JobQueue, root: URL, window: NSWindow) async throws {

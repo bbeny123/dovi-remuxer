@@ -42,8 +42,21 @@ private func checkSlowFFmpeg() throws {
     }
 }
 
+private func checkStubbornTool() throws {
+    let runner = ToolRunner(timeout: 20), start = Date()
+    do {
+        _ = try runner.run(ToolCommand(URL(fileURLWithPath: "/bin/sh"), ["-c", "trap '' INT TERM; echo ready; while :; do /bin/sleep 0.1; done"]),
+                           job: "Stubborn tool", stage: "Wait") { event in
+            if event.level == .tool, event.message == "ready" { runner.cancel() }
+        }
+        throw DoviRemuxerError("A tool that ignores Stop ended by itself")
+    } catch is CancellationError {}
+    try expect(Date().timeIntervalSince(start) < 10, "Stop kills a tool that ignores the first signals")
+}
+
 func checkToolDeadlines() throws {
     try checkToolLifetime()
+    try checkStubbornTool()
     try checkSlowFFmpeg()
     do {
         _ = try ToolRunner(timeout: 5).pipeline([ToolCommand(URL(fileURLWithPath: "/usr/bin/yes"), []), ToolCommand(URL(fileURLWithPath: "/usr/bin/false"), [])],

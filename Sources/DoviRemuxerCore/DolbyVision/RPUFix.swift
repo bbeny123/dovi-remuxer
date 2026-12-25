@@ -59,42 +59,6 @@ public struct RPUFixOptions: Sendable, Codable, Equatable {
         case clearCuts = "clear_cuts"
         case editorFile = "editor_file"
     }
-    public init(from decoder: Decoder) throws {
-        try self.init(from: decoder, defaultL5Mode: .auto)
-    }
-    init(from decoder: Decoder, defaultL5Mode: L5Mode) throws {
-        self.init(l5Mode: defaultL5Mode)
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        try c.read(&l5Mode, .l5Mode)
-        area = try c.decodeIfPresent(ActiveArea.Defaults.self, forKey: .area)?.value ?? area
-        detectionArea = try c.decodeIfPresent(ActiveArea.self, forKey: .detectionArea)
-        try c.read(&detectionWarning, .detectionWarning)
-        try c.read(&detection, .detection)
-        l5File = try c.decodeIfPresent(URL.self, forKey: .l5File)
-        try c.read(&fixL6, .fixL6)
-        try c.read(&l6Mode, .l6Mode)
-        if c.contains(.l6), try !c.decodeNil(forKey: .l6) {
-            enum L6Keys: String, CodingKey {
-                case minimum = "min_display_mastering_luminance", maximum = "max_display_mastering_luminance"
-                case cll = "max_content_light_level", fall = "max_frame_average_light_level"
-            }
-            let values = try c.nestedContainer(keyedBy: L6Keys.self, forKey: .l6)
-            if values.contains(.minimum) {
-                l6.min_display_mastering_luminance = try values.decode(Int.self, forKey: .minimum)
-            }
-            if values.contains(.maximum) {
-                l6.max_display_mastering_luminance = try values.decode(Int.self, forKey: .maximum)
-            }
-            if values.contains(.cll) { l6.max_content_light_level = try values.decode(Int.self, forKey: .cll) }
-            if values.contains(.fall) { l6.max_frame_average_light_level = try values.decode(Int.self, forKey: .fall) }
-        }
-        try c.read(&firstCut, .firstCut)
-        try c.read(&edgeCuts, .edgeCuts)
-        try c.read(&lastCut, .lastCut)
-        try c.read(&addCuts, .addCuts)
-        try c.read(&clearCuts, .clearCuts)
-        editorFile = try c.decodeIfPresent(URL.self, forKey: .editorFile)
-    }
     public static var example: Data { Data(#"{"active_area":{"presets":[{"id":0,"top":276,"bottom":276,"left":0,"right":0}],"edits":{"all":0}},"level6":{"min_display_mastering_luminance":1,"max_display_mastering_luminance":1000,"max_content_light_level":1000,"max_frame_average_light_level":400},"scene_cuts":{"0-0":true}}"#.utf8) }
     public func validate() throws {
         if let editorFile { try EditorJSON.validate(editorFile) }

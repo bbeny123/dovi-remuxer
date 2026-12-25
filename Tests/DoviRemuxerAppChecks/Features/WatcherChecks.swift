@@ -223,6 +223,9 @@ extension DoviRemuxerAppChecks {
         let directory = root.appendingPathComponent("watcher-refresh")
         let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
         defer { gate.release() }
+        // Watcher keeps nothing, so it needs no working directory.
+        context.configuration.tempDirectories = []
+        context.directories = DirectorySession(configuration: context.configuration)
         try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: directory.appendingPathComponent("Movie.mkv"))
         let watcher = WatcherModel(configuration: context.configuration)
         watcher.folderPath = directory.path; watcher.options.interval = 0.05; watcher.options.timeout = 30

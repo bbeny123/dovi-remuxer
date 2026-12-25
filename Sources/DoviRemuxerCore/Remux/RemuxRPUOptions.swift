@@ -31,20 +31,6 @@ public struct RemuxRPUOptions: Hashable, Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case enabled, offset, l5, area, l5File = "l5_file", fixL6 = "fix_l6", firstCut = "first_cut", edgeCuts = "edge_cuts", lastCut = "last_cut", saveRPU = "save_rpu"
     }
-    public init(from decoder: Decoder) throws {
-        self.init()
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        try c.read(&enabled, .enabled)
-        offset = try c.decodeIfPresent(Int.self, forKey: .offset)
-        try c.read(&l5, .l5)
-        area = try c.decodeIfPresent(ActiveArea.Defaults.self, forKey: .area)?.value ?? area
-        l5File = try c.decodeIfPresent(URL.self, forKey: .l5File)
-        try c.read(&fixL6, .fixL6)
-        try c.read(&firstCut, .firstCut)
-        try c.read(&edgeCuts, .edgeCuts)
-        try c.read(&lastCut, .lastCut)
-        try c.read(&saveRPU, .saveRPU)
-    }
     public var active: Bool { enabled && ((offset ?? 0) != 0 || l5 != .keep || fixL6 || firstCut || edgeCuts || lastCut) }
     public func applies(to track: Track) -> Bool {
         active && track.codec == "hevc" && track.dualTrackDV7 == nil && (track.dvProfile != nil || track.dvUncertain)

@@ -23,23 +23,6 @@ public struct ExportDefaults: Codable, Equatable, Sendable {
         case maximumY = "maximum_y", automaticPictures = "automatic_pictures", pictureTimes = "picture_times"
         case toneMap = "tone_map"
     }
-    public init(from decoder: Decoder) throws {
-        self.init()
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        try c.read(&kinds, .kinds)
-        try c.read(&layers, .layers)
-        try c.read(&audioLanguages, .audioLanguages)
-        try c.read(&srtLanguages, .srtLanguages)
-        try c.read(&pgsLanguages, .pgsLanguages)
-        try c.read(&audioAllLanguages, .audioAllLanguages)
-        try c.read(&srtAllLanguages, .srtAllLanguages)
-        try c.read(&pgsAllLanguages, .pgsAllLanguages)
-        try c.read(&maximumY, .maximumY)
-        try c.read(&automaticPictures, .automaticPictures)
-        try c.read(&pictureTimes, .pictureTimes)
-        try c.read(&toneMap, .toneMap)
-        try c.read(&fps, .fps)
-    }
     public func validate() throws {
         guard maximumY >= 0 else { throw DoviRemuxerError(localized("Topsubs Y threshold must not be negative.")) }
         _ = try MediaTime.fps(fps)

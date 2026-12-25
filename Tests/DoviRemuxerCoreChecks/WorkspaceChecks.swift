@@ -3,7 +3,25 @@ import DoviRemuxerCore
 import Synchronization
 import Darwin
 
+/// Copies inherit the Locked flag from Finder.
+private func checkLockedInput(_ root: URL) throws {
+    let manager = FileManager.default
+    let input = root.appendingPathComponent("locked.txt"), output = root.appendingPathComponent("locked-copy.txt"), exported = root.appendingPathComponent("locked-export.txt")
+    try Data("input".utf8).write(to: input)
+    try manager.setAttributes([.immutable: true], ofItemAtPath: input.path)
+    defer { try? manager.setAttributes([.immutable: false], ofItemAtPath: input.path) }
+    let workspace = try TaskWorkspace(input: input, kind: "locked", root: root, runner: ToolRunner(), log: { _ in })
+    try workspace.stage("copy", inputs: [input], outputs: [output]) { try manager.copyItem(at: input, to: $0[0]) }
+    try workspace.stageFiles("export", inputs: [input], outputs: [exported]) { try manager.copyItem(at: input, to: $1[0]) }
+    for file in [output, exported] {
+        try expect(try Data(contentsOf: file) == Data("input".utf8), "A copy of a locked source is published")
+        try manager.removeItem(at: file)
+    }
+    try expect(try manager.attributesOfItem(atPath: input.path)[.immutable] as? Bool == true, "The source stays locked")
+}
+
 func checkWorkspace(_ root: URL) throws {
+    try checkLockedInput(root)
     let input = root.appendingPathComponent("stage-input.txt"), output = root.appendingPathComponent("stage-output.txt")
     try Data("input".utf8).write(to: input)
     let original = try FileStamp(input)

@@ -205,6 +205,26 @@ extension DoviRemuxerAppChecks {
         print("PASS: real extraction scheduling, invocation grouping, deduplication, waiting cancellation and badge recovery")
     }
 
+    @MainActor static func checkQueueLifecycle(context: RemuxModel, root: URL, source: URL) async throws {
+        let local = RemuxModel(), queue = JobQueue(), navigation = CheckNavigation()
+        local.configuration = context.configuration; local.tools = context.tools
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1050, height: 800), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close(); queue.stopAll() }
+        window.contentView = NSHostingView(rootView: AppView(model: local, queue: queue,
+            section: Binding(get: { navigation.section }, set: { navigation.section = $0 })))
+        window.orderBack(nil)
+        try await drop(local, [source])
+        local.remux.format = .mkv; local.remux.createSubfolder = false
+        local.remux.outputPath = root.appendingPathComponent("queue-seed-output").path
+        try await queue.enqueue(local.submissions(), tools: local.tools!, temp: local.configuration.tempURL,
+                          service: local.rpuServiceFor(local.tools!, temp: local.configuration.tempURL))
+        try await waitUntil { !queue.hasWork }
+        try expect(queue.jobs.last?.status == .done, "A real mux seeds the queue lifecycle checks")
+        try await checkQueue(model: local, queue: queue, root: root, a: source, window: window) { navigation.section = $0 }
+        print("PASS: real mux FIFO, immutable snapshots, process-exit ordering, Stop all, Resume and failure continuation")
+    }
+
     @MainActor static func checkCancellationInterface(context: RemuxModel, root: URL, source: URL) async throws {
         let local = RemuxModel(), queue = JobQueue(), navigation = CheckNavigation()
         local.configuration = context.configuration; local.tools = context.tools
@@ -284,15 +304,6 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { job.status == .stopped }
         try expect(controlElement(window.contentView!, title: source.path) != nil, "The embedded Stop button does not toggle the disclosure")
         print("PASS: native Queue card/header clicks, global Stop across workspaces and scoped multi-operation menu")
-        try await drop(local, [source])
-        local.remux.format = .mkv; local.remux.createSubfolder = false
-        local.remux.outputPath = root.appendingPathComponent("queue-seed-output").path
-        try await queue.enqueue(local.submissions(), tools: local.tools!, temp: local.configuration.tempURL,
-                          service: local.rpuServiceFor(local.tools!, temp: local.configuration.tempURL))
-        try await waitUntil { !queue.hasWork }
-        try expect(queue.jobs.last?.status == .done, "A real mux seeds the queue lifecycle checks")
-        try await checkQueue(model: local, queue: queue, root: root, a: source, window: window) { navigation.section = $0 }
-        print("PASS: real mux FIFO, immutable snapshots, process-exit ordering, Stop all, Resume and failure continuation")
     }
 
     @MainActor static func checkCancelledRPUProcessing(context: RemuxModel, root: URL, source: URL) async throws {

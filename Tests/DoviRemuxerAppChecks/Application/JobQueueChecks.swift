@@ -131,6 +131,7 @@ extension DoviRemuxerAppChecks {
         try queue.enqueue([task], tools: tools)
         try await waitUntil { !queue.hasWork }
         try expect(queue.jobs.last?.status == .done && queue.jobs.last?.results == [copy] && fm.contentsEqual(atPath: a.path, andPath: copy.path), "Queue executes and records results of non-remux tasks")
+        try expect(model.session.history.contains { $0.url.lastPathComponent == copy.lastPathComponent }, "Queue results are available in session source menus")
         let snapshot = try JobTask(kind: "Export", input: copy, sources: [copy], outputs: [], temp: root) { _, _ in [] }
         let stamp = try FileStamp(copy), bytes = try Data(contentsOf: copy)
         try bytes.write(to: copy, options: .atomic)
@@ -145,6 +146,7 @@ extension DoviRemuxerAppChecks {
         try await checkResumeWithUnavailableTemp(root: root, source: a, tools: tools)
         try await checkFailedLogWrite(root: root, source: a, tools: tools)
         try await checkQuitConfirmation(root: root, source: a, tools: tools)
+        try await checkSharedDestinationRemoval(root: root, configuration: configuration)
     }
     @MainActor private static func checkQuitConfirmation(root: URL, source: URL, tools: Tools) async throws {
         let queue = JobQueue(), delegate = AppDelegate()
@@ -166,6 +168,61 @@ extension DoviRemuxerAppChecks {
         RunLoop.main.add(answer, forMode: .modalPanel)
         try expect(delegate.applicationShouldTerminate(NSApp) == .terminateCancel && asked && job.status == .running,
                    "Cancelling the quit confirmation keeps the queue running")
+
+        let model = RemuxModel()
+        model.configuration.tempDirectory = root.appendingPathComponent("quit-storage").path
+        model.configuration.cleanTempOnExit = true
+        model.directories = DirectorySession(configuration: model.configuration)
+        delegate.model = model
+        let owner = try TemporarySourceLease(input: source, root: model.directories.workingDirectory).folder
+        let confirm = Timer(timeInterval: 0.3, repeats: false) { _ in
+            MainActor.assumeIsolated { NSApp.stopModal(withCode: .alertFirstButtonReturn) }
+        }
+        RunLoop.main.add(confirm, forMode: .modalPanel)
+        try expect(delegate.applicationShouldTerminate(NSApp) == .terminateLater, "Quitting waits for the running tool")
+        try expect(FileManager.default.fileExists(atPath: owner.path), "Working files stay until the tool ends")
+        try await waitUntil { !FileManager.default.fileExists(atPath: owner.path) }
+        try expect(job.status == .stopped && FileManager.default.fileExists(atPath: source.path),
+                   "Quitting stops the job, then cleans working files and keeps the source")
+    }
+    /// Raw HEVC for MP4 keeps a prepared MKV that every entry with the same destination can resume from.
+    @MainActor private static func checkSharedDestinationRemoval(root: URL, configuration original: Configuration) async throws {
+        var configuration = original
+        configuration.tools.removeValue(forKey: "mkvmerge")
+        configuration.tempDirectory = root.appendingPathComponent("shared-destination").path
+        let tools = try Tools(configuration: configuration), rules = BatchRules(configuration: configuration)
+        let source = root.appendingPathComponent("replacement.HEVC"), output = root.appendingPathComponent("shared-destination-output")
+        let (plan, prepared) = try await Task.detached {
+            var request = rules.request(for: try Inspector(tools: tools, temp: rules.tempDirectory).inspect(source, runner: ToolRunner(timeout: 20)), subtitles: [])
+            request.options.format = .mp4; request.options.outputDirectory = output
+            let interrupted = ToolRunner(timeout: 20)
+            do {
+                _ = try RemuxJob(tools: tools, runner: interrupted).run(request) { event in
+                    if event.stage == LogStage.mux && event.level == .command { interrupted.cancel() }
+                }
+                throw DoviRemuxerError("Expected interruption before MP4 mux")
+            } catch is CancellationError {}
+            guard let file = try request.cachedWorkingFiles(tools: tools)[.muxMKV] else { throw DoviRemuxerError("Missing prepared MKV") }
+            return (try request.plan(), URL(fileURLWithPath: file.path))
+        }.value
+        let queue = JobQueue()
+        defer { queue.stopAll() }
+        let blocker = try JobTask(kind: "Export", input: source, sources: [source], outputs: [], temp: root) { runner, sink in
+            _ = try runner.run(ToolCommand(URL(fileURLWithPath: "/bin/sleep"), ["30"]), job: "blocker", stage: "Export", log: sink)
+            return []
+        }
+        try queue.enqueue([blocker], tools: tools)
+        let entries = try (0..<2).map { _ in
+            let job = try queue.enqueue([JobTask(input: source, plan: .success(plan), tools: tools, temp: configuration.tempURL)], tools: tools)[0]
+            queue.stop(job)
+            return job
+        }
+        queue.remove(entries[0])
+        await queue.pendingRemuxCleanup?.value
+        try expect(FileManager.default.fileExists(atPath: prepared.path), "Removing one entry keeps the files that another entry can resume from")
+        queue.remove(entries[1])
+        await queue.pendingRemuxCleanup?.value
+        try expect(!FileManager.default.fileExists(atPath: prepared.path), "Removing the last entry deletes its prepared video")
         queue.stopAll()
         try await waitUntil { !queue.hasWork }
     }
@@ -189,7 +246,7 @@ extension DoviRemuxerAppChecks {
                    && !archive.contains { $0.message == "Not archived" } && archive.last?.level == .warning,
                    "A failed log write leaves a warning and a readable archive without failing the finished job")
     }
-    @MainActor static func checkResumeWithUnavailableTemp(root: URL, source: URL, tools: Tools) async throws {
+    @MainActor private static func checkResumeWithUnavailableTemp(root: URL, source: URL, tools: Tools) async throws {
         let fm = FileManager.default, queue = JobQueue()
         let temp = root.appendingPathComponent("resume-storage"), saved = root.appendingPathComponent("resume-storage-saved")
         let allowed = root.appendingPathComponent("resume-allowed")

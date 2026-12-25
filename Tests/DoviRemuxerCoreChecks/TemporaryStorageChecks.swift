@@ -70,9 +70,16 @@ func checkTemporaryStorage(_ root: URL) throws {
     try manager.createDirectory(at: blocked, withIntermediateDirectories: true)
     try Data().write(to: blocked.appendingPathComponent("file"))
     try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: blocked.path)
+    // Directory order is not defined, so owners on both sides of the blocked one must go.
+    let others = try (0..<4).map { index in
+        let other = base.appendingPathComponent("Other \(index).txt")
+        try Data("other \(index)".utf8).write(to: other)
+        return try TemporarySourceLease(input: other, root: active).folder
+    }
     let interrupted = Result { try TemporaryStorage.clean(active) }
     try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocked.path)
     if case .success = interrupted { throw DoviRemuxerError("Cleanup ignored a file it could not remove") }
+    try expect(!others.contains { manager.fileExists(atPath: $0.path) }, "A file that cannot be removed does not keep other sources")
     try expect(manager.fileExists(atPath: owner.appendingPathComponent("source.json").path), "An interrupted cleanup leaves a directory that can be cleaned again")
     try expect(try TemporaryStorage.clean(active).removed == 1 && !manager.fileExists(atPath: owner.path), "unleased source storage can be cleaned")
     try expect(!manager.fileExists(atPath: releasedLock.path), "Manual cleanup removes an unused working lock")

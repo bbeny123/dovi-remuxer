@@ -28,7 +28,7 @@ func checkExportDefaults() throws {
                "Omitted Export fields use their defaults and an explicitly empty type selection stays empty")
     try #"{"export":{"kinds":["HEVC"],"layers":[]}}"#.write(to: file, atomically: true, encoding: .utf8)
     try expect(try Configuration.load(from: file).export.layers.isEmpty, "An empty HEVC variant selection is a valid saved default")
-    for fields in [#""maximum_y":-1"#, #""kinds":["invalid"]"#, #""fps":"0"#,
+    for fields in [#""maximum_y":-1"#, #""kinds":["invalid"]"#, #""fps":"0""#,
                    #""automatic_pictures":false,"picture_times":"""#, #""automatic_pictures":false,"picture_times":"-1""#] {
         try #"{"export":{\#(fields)}}"#.write(to: file, atomically: true, encoding: .utf8)
         do { _ = try Configuration.load(from: file); throw NSError(domain: "Invalid Export defaults accepted", code: 1) }

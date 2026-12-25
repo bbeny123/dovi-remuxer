@@ -24,7 +24,7 @@ func checkL5Detection(_ root: URL) throws {
     try expect(Configuration().l5BlackThreshold == 2, "L5 starts with a black threshold of two")
     try "{}".write(to: configURL, atomically: true, encoding: .utf8)
     try expect(try Configuration.load(from: configURL).l5BlackThreshold == 2
-               && JSONDecoder().decode(RPUFixOptions.self, from: Data("{}".utf8)).detection.threshold == 2,
+               && RPUFixOptions().detection.threshold == 2,
                "Omitted thresholds use two for application settings and RPU fixes")
     for threshold in [0, 2, 6, 9] {
         var config = Configuration(); config.l5BlackThreshold = threshold
@@ -41,8 +41,7 @@ func checkL5Detection(_ root: URL) throws {
         do { _ = try Configuration.load(from: configURL); throw NSError(domain: "Invalid L5 threshold accepted", code: 1) }
         catch is DoviRemuxerError { }
     }
-    try expect(Configuration().l5PixelTolerance == 0.5
-               && JSONDecoder().decode(RPUFixOptions.self, from: Data("{}".utf8)).detection.pixelTolerance == 0.5,
+    try expect(Configuration().l5PixelTolerance == 0.5 && RPUFixOptions().detection.pixelTolerance == 0.5,
                "Application settings and RPU fixes default to 0.5% pixel tolerance")
     for step in [0, 3, 10] {
         let tolerance = Double(step) / 10

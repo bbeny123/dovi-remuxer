@@ -139,6 +139,8 @@ public enum TemporaryStorage {
         guard (try? String(contentsOf: managed.appendingPathComponent(".owner"), encoding: .utf8)) == marker else { throw DoviRemuxerError(localized("Refusing to clean an unrelated directory: \(managed.path)")) }
         let protected = Set(try inputs.map { try sourceDirectory($0, root: root).standardizedFileURL.path })
         var removed = 0, skipped = 0
+        // One file that cannot be removed must not keep the other sources.
+        var failure: Error?
         for folder in try manager.contentsOfDirectory(at: managed, includingPropertiesForKeys: [.isSymbolicLinkKey], options: [.skipsHiddenFiles]) {
             guard (try folder.resourceValues(forKeys: [.isSymbolicLinkKey])).isSymbolicLink != true,
                   manager.fileExists(atPath: folder.appendingPathComponent("source.json").path) else { continue }
@@ -147,15 +149,18 @@ public enum TemporaryStorage {
             guard fd >= 0 else { throw DoviRemuxerError(localized("Cannot lock directory for cleanup.")) }
             defer { flock(fd, LOCK_UN); close(fd) }
             guard acquireSourceLock(fd, LOCK_EX) else { skipped += 1; continue }
-            // Remove the marker last. An interrupted cleanup must leave a directory that the next one recognizes.
-            for file in try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) where file.lastPathComponent != "source.json" {
-                try manager.removeItem(at: file)
-            }
-            try manager.removeItem(at: folder); removed += 1
+            do {
+                // Remove the marker last. An interrupted cleanup must leave a directory that the next one recognizes.
+                for file in try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) where file.lastPathComponent != "source.json" {
+                    try manager.removeItem(at: file)
+                }
+                try manager.removeItem(at: folder); removed += 1
+            } catch { failure = failure ?? error }
         }
         if removeLocks {
             pruneSourceLocks(in: managed, protecting: Set(protected.map { URL(fileURLWithPath: $0).lastPathComponent }))
         }
+        if let failure { throw failure }
         return Cleanup(removed: removed, skipped: skipped)
     }
 }

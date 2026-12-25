@@ -93,6 +93,7 @@ import DoviRemuxerCore
             try checkArchive(root, input: a, tools: model.tools!)
             try await checkScopedCancellation(context: model, root: root, sources: [a, b, c])
             try await checkExtractionCancellation(context: model, root: root, sources: [a, b, c])
+            try await checkQueueLifecycle(context: model, root: root, source: a)
             try await checkCancellationInterface(context: model, root: root, source: a)
             try await checkCancelledRPUProcessing(context: model, root: root, source: a)
             return
@@ -196,7 +197,6 @@ import DoviRemuxerCore
         try await checkUnifiedRemux(model: model, queue: queue, root: root, a: a, b: b, c: c, srt: srt, hevc: hevc, hevc2: hevc2,
                                     one: one, nested: nested, many: many, only: only, window: window, navigation: navigation)
         if remuxOnly { window.close(); return }
-        try await checkQueue(model: model, queue: queue, root: root, a: a, window: window) { navigation.section = $0 }
         try await checkInfo(info, context: model, queue: queue, root: root, a: a, b: b, window: window, navigation: navigation)
         try await checkL5(info, context: model, queue: queue, root: root, window: window, navigation: navigation)
         try await checkCheckWorkspace(info, context: model, queue: queue, root: root, a: a, b: b, window: window, navigation: navigation)
@@ -206,6 +206,6 @@ import DoviRemuxerCore
         try await checkWatcher(watcher, context: model, root: root, a: a, window: window, navigation: navigation)
         try await checkTemporaryCleanup(context: model, queue: queue, root: root, window: window, navigation: navigation)
         window.close()
-        print("PASS: native navigation and log resizing, preserved forms, smart drops, real remux, sequential queue, snapshots, concurrent inspection, stop/remove/resume and failure continuation")
+        print("PASS: native navigation and log resizing, preserved forms, smart drops, real remux and every workspace journey")
     }
 }

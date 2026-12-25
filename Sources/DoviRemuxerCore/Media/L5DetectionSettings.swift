@@ -36,24 +36,6 @@ public struct L5DetectionSettings: Codable, Hashable, Sendable {
         case samples, threshold, pixelTolerance, hdrLuminance, hdrThreshold, edgeRefinement, edgeThreshold
         case stableRefinement, subBlackRefinement, protectBrightDetails, brightRun, brightThreshold, toneMap
     }
-    public init(from decoder: Decoder) throws {
-        self.init()
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        try c.read(&samples, .samples)
-        try c.read(&threshold, .threshold)
-        try c.read(&pixelTolerance, .pixelTolerance)
-        try c.read(&hdrLuminance, .hdrLuminance)
-        try c.read(&hdrThreshold, .hdrThreshold)
-        try c.read(&edgeRefinement, .edgeRefinement)
-        try c.read(&edgeThreshold, .edgeThreshold)
-        try c.read(&subBlackRefinement, .subBlackRefinement)
-        try c.read(&stableRefinement, .stableRefinement)
-        try c.read(&protectBrightDetails, .protectBrightDetails)
-        try c.read(&brightRun, .brightRun)
-        try c.read(&brightThreshold, .brightThreshold)
-        try c.read(&toneMap, .toneMap)
-        try validate()
-    }
     public func validate() throws {
         guard Self.sampleCountRange.contains(samples) else { throw DoviRemuxerError(localized("L5 sample count must be between 2 and 12.")) }
         guard (0...9).contains(threshold) else { throw DoviRemuxerError(localized("L5 black threshold must be between 0 and 9")) }

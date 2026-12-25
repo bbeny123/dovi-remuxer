@@ -3,7 +3,9 @@ import DoviRemuxerCore
 
 func checkWorkingFiles(_ root: URL) throws {
     try checkDiskSpace()
-    let decoded = try JSONDecoder().decode(WorkingFiles.self, from: Data(#"{"prores":{"location":"Beside source"}}"#.utf8))
+    let settings = root.appendingPathComponent("working-files.json")
+    try #"{"working_files":{"prores":{"location":"Beside source"}}}"#.write(to: settings, atomically: true, encoding: .utf8)
+    let decoded = try Configuration.load(from: settings).workingFiles
     try expect(decoded.prores.location == .source && decoded.baseHEVC.location == .temp, "partial working defaults preserve unspecified roles")
     let input = root.appendingPathComponent("Movie.mkv"), output = root.appendingPathComponent("outputs"), custom = root.appendingPathComponent("custom")
     try Data("source".utf8).write(to: input)

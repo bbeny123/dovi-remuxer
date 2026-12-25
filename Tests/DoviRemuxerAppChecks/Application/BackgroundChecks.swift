@@ -30,7 +30,6 @@ extension DoviRemuxerAppChecks {
         let service = context.rpuServiceFor(context.tools!, temp: context.configuration.tempURL)
         let rpu = try await Task.detached { try service.extract(movie, sampleSeconds: 2, runner: ToolRunner()) }.value
         try await checkPreparationFailure(context: context, rpu: rpu, root: root)
-        try await checkResumeWithUnavailableTemp(root: root, source: a, tools: context.tools!)
         try await checkIndividualRPUExtraction(context: context, root: root, movie: movie, rpu: rpu)
         try await checkReplacementCancellation(context: context, root: root, rpu: rpu)
         try await checkExportWorkflow(ExportModel(configuration: context.configuration), context: context, queue: JobQueue(), root: root, a: a, b: b)

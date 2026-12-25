@@ -118,74 +118,6 @@ public struct Configuration: Codable, Equatable, Sendable {
         case subtitleInputFPS = "subtitle_input_fps"
         case subtitleTargetFPS = "subtitle_target_fps"
     }
-    public init(from decoder: Decoder) throws {
-        self.init()
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        try c.read(&copyExternalSRT, .copyExternalSRT)
-        try c.read(&clearVideoTitle, .clearVideoTitle)
-        try c.read(&skipCommentary, .skipCommentary)
-        try c.read(&confirmCleanup, .confirmCleanup)
-        try c.read(&sampleLength, .sampleLength)
-        try c.read(&subfolders, .subfolders)
-        try c.read(&searchSubfoldersIfEmpty, .searchSubfoldersIfEmpty)
-        try c.read(&folderSearchLevels, .folderSearchLevels)
-        try c.read(&remux, .remux)
-        try c.read(&export, .export)
-        try c.read(&hybrid, .hybrid)
-        try c.read(&tempDirectories, .tempDirectories)
-        try c.read(&cleanTempOnExit, .cleanTempOnExit)
-        try c.read(&rpuLocation, .rpuLocation)
-        try c.read(&findRPUInOutput, .findRPUInOutput)
-        try c.read(&findRPUAtSource, .findRPUAtSource)
-        try c.read(&generateXMLInOutput, .generateXMLInOutput)
-        try c.read(&workingFiles, .workingFiles)
-        try c.read(&storage, .storage)
-        try c.read(&createSubfolder, .createSubfolder)
-        try c.read(&rememberOutputDirectory, .rememberOutputDirectory)
-        try c.read(&comparisonAutoShiftFallback, .comparisonAutoShiftFallback)
-        try c.read(&comparisonTrim, .comparisonTrim)
-        try c.read(&plotTrim, .plotTrim)
-        try c.read(&l5SampleCount, .l5SampleCount)
-        try c.read(&l5BlackThreshold, .l5BlackThreshold)
-        try c.read(&l5PixelTolerance, .l5PixelTolerance)
-        try c.read(&l5HDRLuminance, .l5HDRLuminance)
-        try c.read(&l5HDRThreshold, .l5HDRThreshold)
-        try c.read(&l5EdgeRefinement, .l5EdgeRefinement)
-        try c.read(&l5EdgeThreshold, .l5EdgeThreshold)
-        try c.read(&l5SubBlackRefinement, .l5SubBlackRefinement)
-        try c.read(&l5StableRefinement, .l5StableRefinement)
-        try c.read(&l5ProtectBrightDetails, .l5ProtectBrightDetails)
-        try c.read(&l5BrightRun, .l5BrightRun)
-        try c.read(&l5BrightThreshold, .l5BrightThreshold)
-        try c.read(&l5ToneMap, .l5ToneMap)
-        try c.read(&l5Preview, .l5Preview)
-        try c.read(&comparisonInjectPreset, .comparisonInjectPreset)
-        try c.read(&comparisonInjectL4, .comparisonInjectL4)
-        try c.read(&comparisonInjectDefault, .comparisonInjectDefault)
-        try c.read(&comparisonCustomInjectLevels, .comparisonCustomInjectLevels)
-        try c.read(&wrapText, .wrapText)
-        try c.read(&onlyDifferences, .onlyDifferences)
-        try c.read(&diff, .diff)
-        try c.read(&subtitleNormalization, .subtitleNormalization)
-        try c.read(&subtitleComparison, .subtitleComparison)
-        try c.read(&subtitleOffsetsFollowShift, .subtitleOffsetsFollowShift)
-        if let fps = try c.decodeIfPresent(String.self, forKey: .subtitleInputFPS)?.trimmingCharacters(in: .whitespacesAndNewlines), !fps.isEmpty {
-            subtitleInputFPS = fps
-        }
-        if let fps = try c.decodeIfPresent(String.self, forKey: .subtitleTargetFPS)?.trimmingCharacters(in: .whitespacesAndNewlines), !fps.isEmpty {
-            subtitleTargetFPS = fps
-        }
-        try c.read(&logCollapsed, .logCollapsed)
-        try c.read(&logHeight, .logHeight)
-        try c.read(&pauseLogFollowOnScroll, .pauseLogFollowOnScroll)
-        try c.read(&resumeLogFollowAtBottom, .resumeLogFollowAtBottom)
-        try c.read(&ffmpegLogOutput, .ffmpegLogOutput)
-        try c.read(&tools, .tools)
-        try c.read(&watcher, .watcher)
-        try c.read(&watcherFolder, .watcherFolder)
-        try c.read(&check, .check)
-        try validate()
-    }
     private func validate() throws {
         guard folderSearchLevels >= 1 else { throw DoviRemuxerError(localized("Folder search levels must be at least 1.")) }
         guard Self.logHeightRange.contains(logHeight) else { throw DoviRemuxerError(localized("Invalid log height.")) }
@@ -217,9 +149,26 @@ public struct Configuration: Codable, Equatable, Sendable {
     }
     public static func load(from url: URL = defaultURL) throws -> Configuration {
         guard FileManager.default.fileExists(atPath: url.path) else { return Configuration() }
-        let decoder = JSONDecoder()
-        decoder.allowsJSON5 = true
-        return try decoder.decode(Configuration.self, from: Data(contentsOf: url))
+        let defaults = Configuration()
+        let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: url), options: .json5Allowed)
+        let merged = overlay(saved, on: try JSONSerialization.jsonObject(with: JSONEncoder().encode(defaults)))
+        guard JSONSerialization.isValidJSONObject(merged) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Settings must be a JSON object with finite numbers."))
+        }
+        var configuration = try JSONDecoder().decode(Configuration.self, from: JSONSerialization.data(withJSONObject: merged))
+        // An RPU offset belongs to a single source.
+        configuration.remux.rpu.offset = nil
+        for (fps, fallback) in [(\Configuration.subtitleInputFPS, defaults.subtitleInputFPS), (\.subtitleTargetFPS, defaults.subtitleTargetFPS)] {
+            let value = configuration[keyPath: fps].trimmingCharacters(in: .whitespacesAndNewlines)
+            configuration[keyPath: fps] = value.isEmpty ? fallback : value
+        }
+        try configuration.validate()
+        return configuration
+    }
+    /// Missing and null settings keep their defaults at every level.
+    private static func overlay(_ saved: Any, on defaults: Any) -> Any {
+        guard let saved = saved as? [String: Any], let defaults = defaults as? [String: Any] else { return saved }
+        return defaults.merging(saved.filter { !($0.value is NSNull) }) { overlay($1, on: $0) }
     }
     public func save(to url: URL = defaultURL) throws {
         try validate()

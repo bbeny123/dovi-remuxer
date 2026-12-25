@@ -27,7 +27,7 @@ func checkLongPrivateNames(_ root: URL, video: URL, tools: Tools, runner: ToolRu
         try expect(try fresh.existingOriginal(input, runner: runner) == full && service.summary(full, runner: runner).frames == 20,
                    "Long-name full private RPU is discoverable in a fresh service")
         var watcher = WatcherOptions(); watcher.sample = 0.2
-        let result = try Watcher.probe(input, options: watcher, temp: directory, tools: tools, runner: runner)
+        let result = try Watcher.probe(input, options: watcher, tools: tools, runner: runner)
         try expect(result.summary != nil && result.cm != nil, "Watcher supports long-name RPU sample artifacts")
     }
     let longRPU = directory.appendingPathComponent(String(repeating: "R", count: 247) + ".bin")

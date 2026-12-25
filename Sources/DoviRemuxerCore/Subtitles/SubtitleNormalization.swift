@@ -16,12 +16,6 @@ public struct SubtitleNormalization: Codable, Equatable, Sendable {
     public var ellipsis = EllipsisStyle.dots
     public var italics = SubtitleItalicsStyle.cue
     public init() {}
-    public init(from decoder: Decoder) throws {
-        self.init()
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        try values.read(&ellipsis, .ellipsis)
-        try values.read(&italics, .italics)
-    }
     enum CodingKeys: String, CodingKey { case ellipsis, italics }
     public func apply(_ value: String) -> String {
         let text: String
@@ -106,14 +100,6 @@ public struct SubtitleCompareOptions: Codable, Equatable, Sendable {
     public var ignoreDashes = true
     public var ignoreEllipsis = true
     public init() {}
-    public init(from decoder: Decoder) throws {
-        self.init()
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        try values.read(&ignoreItalics, .ignoreItalics)
-        try values.read(&ignorePosition, .ignorePosition)
-        try values.read(&ignoreDashes, .ignoreDashes)
-        try values.read(&ignoreEllipsis, .ignoreEllipsis)
-    }
     enum CodingKeys: String, CodingKey {
         case ignoreItalics = "ignore_italics", ignorePosition = "ignore_position"
         case ignoreDashes = "ignore_dashes", ignoreEllipsis = "ignore_ellipsis"

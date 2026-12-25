@@ -43,7 +43,10 @@ func checkCommentaryRules() throws {
     var edited = tracks; edited[3].title = "Commentary"
     try expect(selected(edited, all: true, CommentaryRules()) == [1, 3, 4], "Editing an output title does not change the selection")
 
-    let config = try JSONDecoder().decode(Configuration.self, from: Data(#"{"skip_commentary":{"audio":false}}"#.utf8))
+    let settings = FileManager.default.temporaryDirectory.appendingPathComponent("commentary-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: settings) }
+    try #"{"skip_commentary":{"audio":false}}"#.write(to: settings, atomically: true, encoding: .utf8)
+    let config = try Configuration.load(from: settings)
     try expect(!config.skipCommentary.audio && config.skipCommentary.subtitles, "Omitted commentary settings keep their defaults")
     var export = ExportOptions(configuration: Configuration()); export.kinds = [.mp3, .srt]
     export.audioLanguages.all = true; export.srtLanguages.all = true

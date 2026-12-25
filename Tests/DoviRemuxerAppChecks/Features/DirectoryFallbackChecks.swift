@@ -55,23 +55,6 @@ extension DoviRemuxerAppChecks {
         try expect(queue.jobs[0].status == .failed && queue.jobs[0].error == CutAlignmentError.insufficientCuts.localizedDescription,
                    "The single-frame fixture reaches alignment and reports insufficient cuts under the fallback root")
 
-        let watched = folder.appendingPathComponent("watched")
-        try fm.createDirectory(at: watched, withIntermediateDirectories: true)
-        let movie = watched.appendingPathComponent("Movie.mkv")
-        try fm.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: movie)
-        let watcher = WatcherModel(configuration: context.configuration)
-        watcher.folderPath = watched.path; watcher.options.interval = 0.05; watcher.options.sample = 0.05
-        watcher.options.timeout = 5
-        defer { watcher.stop() }
-        watcher.start(context)
-        try await waitUntil { watcher.files.first?.result != nil || watcher.error != nil || watcher.files.first?.error != nil }
-        watcher.stop()
-        try await waitUntil { context.lightRunners.isEmpty }
-        let workingSource = try TemporaryStorage.sourceDirectory(movie, root: fallback)
-        let futureSource = try TemporaryStorage.sourceDirectory(movie, root: nextLaunch)
-        try expect(watcher.files.first?.result != nil && fm.fileExists(atPath: workingSource.path) && !fm.fileExists(atPath: futureSource.path),
-                   "Watcher creates its real probe under the session root, not next-launch defaults")
-
         var artifacts: [URL] = []
         for directory in [fallback, nextLaunch] {
             var lease: TemporarySourceLease? = try TemporarySourceLease(input: source, root: directory)

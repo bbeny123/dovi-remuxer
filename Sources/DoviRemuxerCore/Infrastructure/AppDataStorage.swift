@@ -98,6 +98,7 @@ public enum AppDataStorage {
         try prepare(root)
         let protected = Set(sources.map(key))
         var result = Cleanup()
+        var failure: Error?
         for category in includeRecovery ? ["cache", "recovery"] : ["cache"] {
             let directory = root.appendingPathComponent(category)
             guard manager.fileExists(atPath: directory.path) else { continue }
@@ -116,11 +117,12 @@ public enum AppDataStorage {
                     let date = try owner.appendingPathComponent(".last-used").resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
                     guard let date, date < cutoff else { result.skipped += 1; continue }
                 }
-                try manager.removeItem(at: owner)
-                result.removed += 1
+                do { try manager.removeItem(at: owner); result.removed += 1 }
+                catch { failure = failure ?? error }
             }
         }
         if cutoff == nil { pruneSourceLocks(in: root, protecting: protected) }
+        if let failure { throw failure }
         return result
     }
 }

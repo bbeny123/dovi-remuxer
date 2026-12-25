@@ -335,6 +335,7 @@ public final class TaskWorkspace {
         defer { if !recorded { for file in staging { try? manager.removeItem(at: file) } } }
         emit(logStage ?? name, .stage, localized("Starting stage."))
         try work(staging)
+        unlock(staging)
         try runner.checkCancellation()
         try checkInputs()
         guard try inputs.map(FileStamp.init) == stamps else {
@@ -448,6 +449,10 @@ public final class TaskWorkspace {
             try removeTemporary(file)
         }
     }
+    /// A copy of a file locked in Finder is locked too, so it could not be published or removed.
+    private func unlock(_ files: [URL]) {
+        for file in files { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path) }
+    }
     private func stagingURL(for output: URL, key: String, batch: Bool = false) -> URL {
         // The workspace lock owns these names across retries; other roots never share them.
         let key = FileStamp.hash(folder.path + "\0" + key + "\0" + output.path).prefix(16)
@@ -489,6 +494,7 @@ public final class TaskWorkspace {
         for file in staging where FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
         emit(logStage ?? name, .stage, localized("Shared pass for \(pending.count) files."))
         try work(pending, staging)
+        unlock(staging)
         try runner.checkCancellation()
         guard try inputs.map(FileStamp.init) == stamps else { throw DoviRemuxerError(localized("Input changed during stage \(name).")) }
         for (index, file) in zip(pending, staging) {

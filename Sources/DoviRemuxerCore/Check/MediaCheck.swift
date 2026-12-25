@@ -82,13 +82,6 @@ public struct CheckOptions: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case disabled, subtitleLanguages = "subtitle_languages", requireMovieTitle = "require_movie_title", requireEpisodeTitle = "require_episode_title"
     }
-    public init(from decoder: Decoder) throws {
-        self.init(); let c = try decoder.container(keyedBy: CodingKeys.self)
-        try c.read(&disabled, .disabled)
-        try c.read(&subtitleLanguages, .subtitleLanguages)
-        try c.read(&requireMovieTitle, .requireMovieTitle)
-        try c.read(&requireEpisodeTitle, .requireEpisodeTitle)
-    }
 }
 
 public enum CheckStatus: Int, CaseIterable, Sendable {

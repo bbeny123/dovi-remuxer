@@ -13,15 +13,6 @@ public struct WatcherOptions: Codable, Equatable, Sendable {
         case cm40Threshold = "cm40_threshold"
         case alwaysIncludeSubfolders = "always_include_subfolders"
     }
-    public init(from decoder: Decoder) throws {
-        self.init(); let c = try decoder.container(keyedBy: CodingKeys.self)
-        try c.read(&interval, .interval)
-        try c.read(&sample, .sample)
-        try c.read(&timeout, .timeout)
-        try c.read(&minutes, .minutes)
-        try c.read(&cm40Threshold, .cm40Threshold)
-        try c.read(&alwaysIncludeSubfolders, .alwaysIncludeSubfolders)
-    }
     public func validate() throws {
         guard interval.isFinite, (0.05...3600).contains(interval), sample.isFinite, (0.01...30).contains(sample),
               timeout.isFinite, (0.05...300).contains(timeout), minutes.isFinite, (0.001...1440).contains(minutes) else {
@@ -102,12 +93,12 @@ public enum Watcher {
         if before == after { tools.metadata.remember(data, stamp: before, query: query) }
         return String(decoding: data, as: UTF8.self)
     }
-    public static func probe(_ source: URL, options: WatcherOptions, temp: URL, tools: Tools, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> WatcherResult {
+    public static func probe(_ source: URL, options: WatcherOptions, tools: Tools, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> WatcherResult {
         try options.validate()
         let before = try FileStamp(source), manager = FileManager.default
-        let lease = try TemporarySourceLease(input: source, root: temp)
+        let lease = try WorkingSourceLock.protecting(source)
         defer { withExtendedLifetime(lease) {} }
-        let folder = lease.folder.appendingPathComponent("watcher-\(UUID().uuidString)")
+        let folder = manager.temporaryDirectory.appendingPathComponent("watcher-\(UUID().uuidString)")
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? manager.removeItem(at: folder) }
         let readsLayers = DualTrackDV7.canBeSignalled(in: source)

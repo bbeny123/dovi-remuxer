@@ -11,18 +11,6 @@ public struct ActiveArea: Codable, Hashable, Sendable {
     public init(top: Int = 0, bottom: Int = 0, left: Int = 0, right: Int = 0) {
         self.top = top; self.bottom = bottom; self.left = left; self.right = right
     }
-    // Configuration tables may omit margins; external metadata must still supply all four.
-    struct Defaults: Decodable {
-        var value = ActiveArea()
-        private enum CodingKeys: String, CodingKey { case top, bottom, left, right }
-        init(from decoder: Decoder) throws {
-            let values = try decoder.container(keyedBy: CodingKeys.self)
-            if values.contains(.top) { value.top = try values.decode(Int.self, forKey: .top) }
-            if values.contains(.bottom) { value.bottom = try values.decode(Int.self, forKey: .bottom) }
-            if values.contains(.left) { value.left = try values.decode(Int.self, forKey: .left) }
-            if values.contains(.right) { value.right = try values.decode(Int.self, forKey: .right) }
-        }
-    }
     public func validate(width: Int? = nil, height: Int? = nil, includeL5Prefix: Bool = true) throws {
         guard [top, bottom, left, right].allSatisfy({ $0 >= 0 }) else {
             throw DoviRemuxerError(localized("L5 margins must be non-negative."))

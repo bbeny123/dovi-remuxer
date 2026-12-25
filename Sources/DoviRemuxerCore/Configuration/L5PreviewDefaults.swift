@@ -35,18 +35,6 @@ public struct L5PreviewDefaults: Codable, Equatable, Sendable {
         case perSource = "per_source"
         case initialView = "initial_view"
     }
-    public init(from decoder: Decoder) throws {
-        self.init()
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        try c.read(&fullZoom, .fullZoom)
-        try c.read(&cornerZoom, .cornerZoom)
-        try c.read(&shadows, .shadows)
-        try c.read(&swapBoundaryClicks, .swapBoundaryClicks)
-        try c.read(&zoomModifiers, .zoomModifiers)
-        try c.read(&perSource, .perSource)
-        try c.read(&initialView, .initialView)
-        try validate()
-    }
     func validate() throws {
         guard Self.fullZoomRange.contains(fullZoom), Self.cornerZoomRange.contains(cornerZoom),
               (0...100).contains(shadows) else {

@@ -181,11 +181,6 @@ public struct CommentaryRules: Codable, Hashable, Sendable {
     public var audio = true
     public var subtitles = true
     public init() {}
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        try c.read(&audio, .audio)
-        try c.read(&subtitles, .subtitles)
-    }
     func skips(_ track: Track) -> Bool {
         switch track.kind {
         case .video: false

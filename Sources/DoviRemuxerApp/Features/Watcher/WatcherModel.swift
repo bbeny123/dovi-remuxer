@@ -146,7 +146,7 @@ struct WatchedFile: Identifiable {
                 files = []
                 filesOutsideDepth.removeAll()
             }
-            let settings = options, token = generation + 1, temp = try context.directories.workingDirectory
+            let settings = options, token = generation + 1
             let deadline = ProcessInfo.processInfo.systemUptime + settings.minutes * 60
             generation = token; running = true; error = nil
             status = localized("Watching: sample \(settings.sample.formatted()) s · timeout \(settings.timeout.formatted()) s")
@@ -191,7 +191,7 @@ struct WatchedFile: Identifiable {
                         let url = files[i].url, attempted = files[i].stamp, probe = ToolRunner(timeout: min(settings.timeout, remaining())), probeID = UUID()
                         files[i].attempted = files[i].stamp; files[i].active = true; runner = probe; context.lightRunners[probeID] = probe; context.lightInputs[probeID] = [url]
                         do {
-                            let value = try await Task.detached { try Watcher.probe(url, options: settings, temp: temp, tools: tools, runner: probe, log: sink) }.value
+                            let value = try await Task.detached { try Watcher.probe(url, options: settings, tools: tools, runner: probe, log: sink) }.value
                             if generation == token, let index = files.firstIndex(where: { $0.id == path && $0.sampleRevision == revision }) {
                                 files[index].result = value
                                 files[index].stamp = value.stamp

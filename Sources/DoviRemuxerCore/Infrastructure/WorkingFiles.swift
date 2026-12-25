@@ -215,27 +215,10 @@ extension WorkingFiles {
         case baseHEVC = "base_hevc", hybridHEVC = "hybrid_hevc", felLayers = "fel_layers", muxMKV = "mux_mkv"
         case prores, finalRPU = "final_rpu", generatedRPU = "generated_rpu"
     }
-    public init(from decoder: Decoder) throws {
-        self.init()
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        try c.read(&baseHEVC, .baseHEVC)
-        try c.read(&hybridHEVC, .hybridHEVC)
-        try c.read(&felLayers, .felLayers)
-        try c.read(&muxMKV, .muxMKV)
-        try c.read(&prores, .prores)
-        try c.read(&finalRPU, .finalRPU)
-        try c.read(&generatedRPU, .generatedRPU)
-    }
 }
 
 extension WorkingFileDestination {
     enum CodingKeys: String, CodingKey { case location, customDirectory = "custom_directory" }
-    public init(from decoder: Decoder) throws {
-        self.init()
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        try c.read(&location, .location)
-        try c.read(&customDirectory, .customDirectory)
-    }
 }
 
 

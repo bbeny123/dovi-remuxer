@@ -87,14 +87,10 @@ private func checkPartialRPUDefaults(_ file: URL) throws {
         catch is DoviRemuxerError { }
         catch is DecodingError { }
     }
+    try #"{"wrap_text":null,"remux":{"rpu":{"area":{"top":null}}},"hybrid":{"fix":{"area":null,"l6":{"max_content_light_level":null}}}}"#
+        .write(to: file, atomically: true, encoding: .utf8)
+    try expect(try Configuration.load(from: file) == Configuration(), "Null settings keep their defaults at every level")
     let decoder = JSONDecoder()
-    let nullParents = try decoder.decode(RPUFixOptions.self, from: Data(#"{"area":null,"l6":null}"#.utf8))
-    try expect(nullParents.area == ActiveArea() && nullParents.l6.max_content_light_level == 1000,
-               "Absent optional RPU tables keep defaults")
-    for data in [Data(#"{"area":{"top":null}}"#.utf8), Data(#"{"l6":{"max_content_light_level":null}}"#.utf8)] {
-        do { _ = try decoder.decode(RPUFixOptions.self, from: data); throw NSError(domain: "Null RPU field accepted", code: 1) }
-        catch is DecodingError { }
-    }
     do { _ = try decoder.decode(ActiveArea.self, from: Data(#"{"top":1}"#.utf8)); throw NSError(domain: "Incomplete external L5 accepted", code: 1) }
     catch is DecodingError { }
     do { _ = try decoder.decode(L6Metadata.self, from: Data(#"{"max_content_light_level":1000}"#.utf8)); throw NSError(domain: "Incomplete external L6 accepted", code: 1) }
