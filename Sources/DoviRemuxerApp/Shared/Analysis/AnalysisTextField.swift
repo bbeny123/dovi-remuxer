@@ -6,7 +6,6 @@ struct AnalysisTextField: View {
     @Binding var text: String
     private let submit: () -> Void
     @State private var draft = ""
-    @FocusState private var focused: Bool
 
     init(_ placeholder: String, text: Binding<String>, onSubmit: @escaping () -> Void = {}) {
         self.placeholder = placeholder; _text = text; submit = onSubmit
@@ -17,11 +16,12 @@ struct AnalysisTextField: View {
         }), onSubmit: onSubmit)
     }
     var body: some View {
-        TextField(placeholder, text: $draft).focused($focused)
+        TextField(placeholder, text: $draft)
             .onAppear { draft = text }
             .onChange(of: text) { draft = text }
             .onSubmit { commit(); submit() }
-            .onChange(of: focused) { if !focused { commit() } }
+            // Focus changes arrive a view update later, after Command-Return has already read the settings.
+            .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidEndEditingNotification)) { _ in commit() }
     }
     /// Setting an unchanged value can discard results that depend on it.
     private func commit() {

@@ -64,6 +64,7 @@ import DoviRemuxerCore
             try await checkHybridChapterSelection(context: model, root: root)
             try await checkDonorShiftActions(context: model, root: root)
             try await checkPreparedFELFiles(context: model, queue: JobQueue(), root: root)
+            try await checkReplacementCancellation(context: model, root: root, rpu: RPUFixtures.file("profile8.bin"))
             return
         }
         if CommandLine.arguments.contains("--log-layout-only") {
@@ -177,7 +178,6 @@ import DoviRemuxerCore
         window.orderBack(nil)
         if hybridOnly {
             try await checkGenerate(hybrid, context: model, queue: queue, root: root, window: window, navigation: navigation)
-            try await checkReplacementCancellation(context: model, root: root, rpu: RPUFixtures.file("profile8.bin"))
             try await checkDonorShiftActions(context: model, root: root)
             window.close(); return
         }

@@ -25,7 +25,7 @@ struct HybridGenerateOptionsView: View {
                         PopUpPicker(title: localized("ProRes in use"), selection: Binding(get: {
                             hybrid.generationOptions.newProResID != nil ? nil : movie?.stamp ?? hybrid.generationOptions.prores
                         }, set: { hybrid.selectProRes($0) }),
-                            labels: { $0.map { URL(fileURLWithPath: $0.path).lastPathComponent } ?? localized("Render new") },
+                            labels: { $0.map(proresLabel) ?? localized("Render new") },
                             values: [nil] + proresChoices.map(Optional.some))
                         FileLoadButton(title: localized("ProRes file"), file: Binding(get: {
                             movie?.url ?? hybrid.generationOptions.prores.map { URL(fileURLWithPath: $0.path) }
@@ -138,6 +138,11 @@ struct HybridGenerateOptionsView: View {
         let files = hybrid.proresMovies.map(\.stamp)
         if let selected = hybrid.generationOptions.prores, !files.contains(selected) { return [selected] + files }
         return files
+    }
+    private func proresLabel(_ stamp: FileStamp) -> String {
+        let url = URL(fileURLWithPath: stamp.path), name = url.lastPathComponent
+        let repeated = proresChoices.contains { $0 != stamp && URL(fileURLWithPath: $0.path).lastPathComponent == name }
+        return repeated ? name + " — " + url.deletingLastPathComponent().lastPathComponent : name
     }
     private var usesCutsFile: Bool {
         if case .file = hybrid.generationOptions.cuts { return true }

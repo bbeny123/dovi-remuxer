@@ -34,7 +34,7 @@ import DoviRemuxerCore
     var fps: Double { manualFrame?.video.fps ?? result?.video.fps ?? videoDetails?.fps ?? MediaTime.defaultFPS }
     var duration: Double? { manualFrame?.video.duration ?? result?.video.duration ?? videoDetails?.duration }
     var busy: Bool { captureTask != nil }
-    var issue: String? { manualFrame == nil ? selectedSample.flatMap { result?.issue(at: $0) } ?? captureError : captureError }
+    var issue: String? { captureError ?? (manualFrame == nil ? selectedSample.flatMap { result?.issue(at: $0) } : nil) }
     var canUse: Bool { (try? validatedArea()) != nil }
     var hasPreview: Bool { frame.map { $0.isCurrent && frameNumber == Int(($0.seconds * $0.video.fps).rounded()) } ?? false }
     var sampleActions: L5SampleActions {

@@ -70,6 +70,7 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkRPUAbsence(folder, source: source, tools: tools)
         try checkOriginalRPUStorage(folder, video: source, referenceRPU: rpu, tools: tools)
         try checkRPUSummaryCache(folder, tools: tools, rpu: rpu)
+        try checkLevelComparison(service: RPUService(tools: tools, temp: folder), source: RPUFixtures.file("cmv40_full_rpu.bin"))
         try checkFrameCountReuse(folder, source: source, donor: rpu, tools: tools)
     }),
     ("rpu", true, { try checkRPUService($0, source: $1!) })

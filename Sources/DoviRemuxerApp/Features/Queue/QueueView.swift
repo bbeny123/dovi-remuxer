@@ -20,6 +20,7 @@ struct QueueView: View {
                 HStack {
                     ErrorMessage(message: error)
                     Button { self.error = nil } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).iconHover()
+                        .help(localized("Dismiss message")).accessibilityLabel(localized("Dismiss message"))
                 }
             }
             if queue.jobs.isEmpty {

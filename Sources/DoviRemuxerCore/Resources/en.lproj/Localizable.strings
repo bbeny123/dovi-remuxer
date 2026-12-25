@@ -404,6 +404,7 @@
 "Copy original RPU → %@" = "Copy original RPU → %@";
 "Copy original text" = "Copy original text";
 "Copy reference text" = "Copy reference text";
+"Copy report" = "Copy report";
 "Copy target text" = "Copy target text";
 "Copy text %@" = "Copy text %@";
 "Copy visible log (up to %@ entries)" = "Copy visible log (up to %@ entries)";

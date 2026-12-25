@@ -120,7 +120,7 @@ extension DoviRemuxerAppChecks {
             return wrapFrame.width > 0 && copyFrame.width > 0 && wrapFrame.maxX <= copyFrame.minX
                 && abs(wrapFrame.midY - copyFrame.midY) < 3 && controlElement(host, title: "Differences only") == nil
         }
-        try await waitUntil { wrapBeforeCopy("Copy text A") }
+        try await waitUntil { wrapBeforeCopy("Copy report") }
         host.rootView = TextDiffView(texts: [report, "No matching frame"], preferences: preferences, compares: false).frame(width: 1050, height: 650)
         try await waitUntil {
             guard let diff = find(host), diff.textViews.count == 2 else { return false }
@@ -151,8 +151,8 @@ extension DoviRemuxerAppChecks {
                    "Changing appearance in a hosted diff updates immediately without replacing the selected report")
         host.rootView = TextDiffView(texts: [left], preferences: preferences, appearance: appearance).frame(width: 1050, height: 650)
         try await waitUntil { find(host)?.textViews.count == 1 }
-        try expect(find(host)?.textViews.first?.baseFont.pointSize == 12, "Diff appearance never changes single-report typography")
-        print("PASS: hosted diff appearance changes immediately, preserves selection and leaves single reports unchanged")
+        try expect(find(host)?.textViews.first?.baseFont.pointSize == 24, "Single reports use the configured font size")
+        print("PASS: hosted diff appearance changes immediately, preserves selection and sizes single reports")
 
         let large = (0..<6000).map { String($0 * 47) }.joined(separator: "\n")
         let different = (0..<6000).map { (index: Int) -> String in

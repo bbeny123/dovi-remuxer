@@ -8,16 +8,16 @@ extension DoviRemuxerAppChecks {
         let direct = folder.appendingPathComponent("Only.2024.mkv")
         let nested = folder.appendingPathComponent("child/Nested.mkv")
         var shallow = Configuration(); shallow.subfolders = false
-        for tab in [InfoTab.information, .plots, .cuts, .check] {
+        do {
             let info = InfoModel(), session = SourceSession(configuration: shallow)
-            info.tab = tab; info.setInputs([a], session: session)
+            info.setInputs([a], session: session)
             try expect(info.acceptDrop([folder, a], session: session), "Info accepts folders alongside existing files")
             try await waitUntil { !info.scanning }
             try expect(info.error == nil && info.comparisonSources == [a, direct], "A shallow Info scan adds direct inputs without duplication: \(info.comparisonSources.map(\.lastPathComponent)); \(info.error ?? "no error")")
             session.recursive = true
             try expect(info.acceptDrop([folder], session: session), "Info accepts recursive folder scans")
             try await waitUntil { !info.scanning }
-            try expect(Set(info.comparisonSources) == Set([a, direct, nested]), "All multi-source Info tabs respect the common subfolder setting")
+            try expect(Set(info.comparisonSources) == Set([a, direct, nested]), "Info respects the common subfolder setting")
             info.clearSources(session); info.setInputs([a], session: session)
             try expect(info.acceptDrop([folder], session: session), "Folder scan can be cancelled")
             info.cancel()

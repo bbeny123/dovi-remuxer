@@ -91,13 +91,8 @@ func checkTemporaryStorage(_ root: URL) throws {
     do { _ = try TemporaryStorage.clean(occupied); throw DoviRemuxerError("Foreign namespace accepted") }
     catch let error as DoviRemuxerError { try expect(error.message.contains("unrelated"), "an unowned namespace is never cleaned") }
     var config = Configuration(); config.tempDirectories = [missing.path, active.path]
-    config.cleanTempOnExit = true; config.rpuLocation = .source; config.findRPUInOutput = false
-    config.workingFiles.prores.location = .output
-    let configURL = base.appendingPathComponent("settings.json")
-    try config.save(to: configURL)
-    let loaded = try Configuration.load(from: configURL)
-    try expect(loaded.tempDirectories == config.tempDirectories && loaded.tempURL.path == active.path && loaded.cleanTempOnExit && loaded.rpuLocation == .source && !loaded.findRPUInOutput && loaded.findRPUAtSource && loaded.workingFiles.prores.location == .output, "ordered roots and artifact policies survive JSON round trip")
-    print("✓ Persistent source storage, restart reuse, root fallback, leases, safe cleanup and settings passed.")
+    try expect(config.tempURL.path == active.path, "The first available working directory is used")
+    print("✓ Persistent source storage, restart reuse, root fallback, leases and safe cleanup passed.")
 }
 
 func checkOriginalRPUStorage(_ root: URL, video: URL, referenceRPU: URL, tools: Tools) throws {

@@ -95,12 +95,12 @@ def signal_mp4_dv7_layers(path, output, base_track_id, el_entry=b"dvhe", video_e
     output.write_bytes(rewrite(path.read_bytes()))
 
 
-def interrupt_mux(command):
+def interrupt(command, marker):
     process = subprocess.Popen([str(x) for x in command], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     timer = Timer(30, process.kill); timer.start()
     try:
         for line in process.stderr:
-            if b"Starting " in line:
+            if marker in line:
                 process.send_signal(signal.SIGINT); break
         _, stderr = process.communicate(timeout=15)
         assert process.returncode == 130, (process.returncode, stderr)
@@ -282,17 +282,7 @@ try:
     recovery_config.write_text(json.dumps({**settings, "tools": {"mkvpropedit": str(editor)}}))
     cancel_metadata_dir = root / "cancel-metadata"
     cancel_metadata_command = [args.binary, "remux", base, "--config", recovery_config, "--output-dir", cancel_metadata_dir, "--name", "CancelledMetadata"]
-    process = subprocess.Popen([str(x) for x in cancel_metadata_command], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    timer = Timer(30, process.kill); timer.start()
-    try:
-        for line in process.stderr:
-            if b"EDIT_COMPLETE" in line:
-                process.send_signal(signal.SIGINT); break
-        _, stderr = process.communicate(timeout=15)
-        assert process.returncode == 130, (process.returncode, stderr)
-    finally:
-        timer.cancel()
-        if process.poll() is None: process.kill(); process.communicate()
+    interrupt(cancel_metadata_command, b"EDIT_COMPLETE")
     cancelled_partial, = cancel_metadata_dir.glob(".*.partial.mkv")
     cancelled_identity = cancelled_partial.stat().st_ino
     assert not (cancel_metadata_dir / "CancelledMetadata.mkv").exists()
@@ -486,8 +476,14 @@ try:
     assert "Detecting profile from a 2 s sample." in result.stderr.decode() and (root / "sdr" / "SDR.mp4").exists()
     print("✓ Explicit MP4 uses a bounded HEVC profile sample without a full fallback scan", flush=True)
 
-    interrupt_mux([args.binary, "remux", args.sample, "--config", config, "--output-dir", root / "cancel", "--name", "Cancelled", "--subtitles", "none", "--no-auto-subtitles"])
-    assert not (root / "cancel" / "Cancelled.mkv").exists()
+    # Hold the finished tool open, so cancelling always finds a partial file to remove.
+    muxer = root / "held-mkvmerge"
+    muxer.write_text("#!/usr/bin/env python3\nimport subprocess, sys, time\ncode = subprocess.run(" + repr([shutil.which("mkvmerge")]) + " + sys.argv[1:]).returncode\nif any('.partial.mkv' in x for x in sys.argv):\n    print('MUX_COMPLETE', file=sys.stderr, flush=True)\n    time.sleep(30)\nsys.exit(code)\n")
+    muxer.chmod(0o755)
+    held_config = root / "held-mux.json"
+    held_config.write_text(json.dumps({**settings, "tools": {"mkvmerge": str(muxer)}}))
+    interrupt([args.binary, "remux", args.sample, "--config", held_config, "--output-dir", root / "cancel", "--name", "Cancelled", "--subtitles", "none", "--no-auto-subtitles"], b"MUX_COMPLETE")
+    assert not list((root / "cancel").glob("*.mkv")) and not list((root / "cancel").glob(".*.partial.mkv"))
     cli(args.sample, "--output-dir", root / "cancel", "--name", "Cancelled", "--subtitles", "none", "--no-auto-subtitles")
     print("✓ Cancellation returns 130, removes partial output and permits retry", flush=True)
 finally:

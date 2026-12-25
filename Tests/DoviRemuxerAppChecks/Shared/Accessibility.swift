@@ -46,6 +46,32 @@ extension DoviRemuxerAppChecks {
               throughApplication: throughApplication || nativeMenu)
     }
 
+    /// Opens a native menu, optionally runs one of its enabled items, and returns every item once tracking ends.
+    @MainActor @discardableResult
+    static func useMenu(choosing title: String? = nil, open: () async throws -> Void) async throws -> [(title: String, enabled: Bool)] {
+        var items: [(title: String, enabled: Bool)] = [], trackingEnded = false
+        let endObserver = NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { trackingEnded = true }
+        }
+        let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { notification in
+            MainActor.assumeIsolated {
+                guard let menu = notification.object as? NSMenu else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    items = menu.items.map { ($0.title, $0.isEnabled) }
+                    if let title, let item = menu.items.first(where: { $0.title == title && $0.isEnabled }), let action = item.action {
+                        NSApp.sendAction(action, to: item.target, from: item)
+                    }
+                    menu.cancelTracking()
+                }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer); NotificationCenter.default.removeObserver(endObserver) }
+        try await open()
+        try await waitUntil { !items.isEmpty && trackingEnded }
+        if let title { try expect(items.contains { $0.title == title && $0.enabled }, "The menu offers the enabled action \(title): \(items)") }
+        return items
+    }
+
     @MainActor static func windowControl(_ window: NSWindow, title: String? = nil, role: NSAccessibility.Role? = nil) -> NSObject? {
         if let title, let control = window.titlebarAccessoryViewControllers.lazy.compactMap({
             controlElement($0.view, title: title, role: role)

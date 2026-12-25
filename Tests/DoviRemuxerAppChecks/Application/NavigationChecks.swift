@@ -35,10 +35,6 @@ extension DoviRemuxerAppChecks {
 
     @MainActor static func checkNavigationControls(window: NSWindow, navigation: CheckNavigation, queue: JobQueue) async throws {
         NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
-        try await Task.sleep(for: .milliseconds(150))
-        guard NSApp.isActive && window.isKeyWindow else {
-            print("SKIP: navigation geometry and button interaction require an active macOS desktop"); return
-        }
         func close(_ destination: AppSection, returningTo expected: AppSection) async throws {
             try await pressControl(destination.title, in: window, role: .button)
             do { try await waitUntil { navigation.section == expected } }
@@ -47,6 +43,7 @@ extension DoviRemuxerAppChecks {
             try await Task.sleep(for: .milliseconds(50))
             window.contentView?.layoutSubtreeIfNeeded()
         }
+        let sections: [AppSection] = [.remux, .export, .hybrid, .info, .comparison, .subtitles, .watcher]
         for width in [1050.0, 1200.0] {
             window.setContentSize(NSSize(width: width, height: 900))
             try await select(.remux, window: window, navigation: navigation)
@@ -58,7 +55,6 @@ extension DoviRemuxerAppChecks {
             let queueFrame = controlFrame(queue), runFrame = controlFrame(run)
             try expect(queueFrame.width > 0 && queueFrame.minX >= runFrame.maxX && abs(queueFrame.midY - runFrame.midY) <= 2,
                        "Queue stays centered after Run at the right of the footer")
-            let sections: [AppSection] = [.remux, .export, .hybrid, .info, .comparison, .subtitles, .watcher]
             let frames = try (sections.map(\.title) + ["Subfolders", "Settings"]).map { name in
                 guard let button = windowControl(window, title: name, role: .button) else {
                     throw DoviRemuxerError("Missing title bar button: " + name)
@@ -72,20 +68,20 @@ extension DoviRemuxerAppChecks {
             try expect(zip(frames, frames.dropFirst()).allSatisfy { $0.maxX <= $1.minX }
                        && frames.last!.maxX <= window.frame.maxX && frames[4].minX - frames[3].maxX >= 24,
                        "The tabs and actions fit in order and leave room to drag the window between the groups")
-            for destination in sections { try await select(destination, window: window, navigation: navigation) }
-            try await select(.remux, window: window, navigation: navigation)
-            for destination in [AppSection.queue, .settings] {
-                try await select(destination, window: window, navigation: navigation)
-                try await close(destination, returningTo: .remux)
-            }
-            try await select(.queue, window: window, navigation: navigation)
-            try await select(.export, window: window, navigation: navigation)
-            try await select(.settings, window: window, navigation: navigation)
-            try await select(.comparison, window: window, navigation: navigation)
-            try await select(.queue, window: window, navigation: navigation)
-            try await select(.settings, window: window, navigation: navigation)
-            try await close(.settings, returningTo: .comparison)
         }
+        for destination in sections { try await select(destination, window: window, navigation: navigation) }
+        try await select(.remux, window: window, navigation: navigation)
+        for destination in [AppSection.queue, .settings] {
+            try await select(destination, window: window, navigation: navigation)
+            try await close(destination, returningTo: .remux)
+        }
+        try await select(.queue, window: window, navigation: navigation)
+        try await select(.export, window: window, navigation: navigation)
+        try await select(.settings, window: window, navigation: navigation)
+        try await select(.comparison, window: window, navigation: navigation)
+        try await select(.queue, window: window, navigation: navigation)
+        try await select(.settings, window: window, navigation: navigation)
+        try await close(.settings, returningTo: .comparison)
         window.contentView?.layoutSubtreeIfNeeded()
         let countedFrame = controlFrame(controlElement(window.contentView!, title: "Queue", role: .button)!)
         try expect(!queue.jobs.isEmpty, "Counter geometry is checked with completed job history")

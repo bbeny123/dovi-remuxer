@@ -34,25 +34,21 @@ extension DoviRemuxerAppChecks {
         try await show(SourceAddButton(sources: [], browse: { browsed += 1 }, choose: { _ in }))
         try await pressControl("Add sources", in: window, role: .button)
         try expect(browsed == 1, "Without eligible history, Add opens Browse on its first click")
-        var chosen: URL?, titles: [String] = []
+        var chosen: URL?
         try await show(SourceAddButton(sources: session.history, browse: { browsed += 1 }, choose: { chosen = $0 }))
-        let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { notification in
-            MainActor.assumeIsolated {
-                guard let menu = notification.object as? NSMenu else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                    titles = menu.items.map(\.title)
-                    if let item = menu.items.first(where: { $0.title == sources[2].lastPathComponent }), let action = item.action {
-                        NSApp.sendAction(action, to: item.target, from: item)
-                    }
-                    menu.cancelTracking()
-                }
-            }
+        let items = try await useMenu(choosing: sources[2].lastPathComponent) {
+            click(window, at: NSPoint(x: 325, y: 250), throughApplication: true)
         }
-        defer { NotificationCenter.default.removeObserver(observer) }
-        click(window, at: NSPoint(x: 325, y: 250), throughApplication: true)
-        try await waitUntil { chosen != nil }
-        try expect(browsed == 1 && chosen == sources[2] && titles.first == "Browse…",
+        try expect(browsed == 1 && chosen == sources[2] && items.first?.title == "Browse…",
                    "With eligible history, Add opens a Browse-first menu and restores the chosen source")
+
+        var picked = 0
+        try await show(PopUpPicker(title: "Copies", selection: Binding(get: { picked }, set: { picked = $0 }),
+                                   labels: { ["New", "Same", "Same", "Other"][$0] }, values: [0, 1, 2, 3]))
+        func popUp(_ view: NSView) -> NSPopUpButton? { view as? NSPopUpButton ?? view.subviews.lazy.compactMap(popUp).first }
+        guard let copies = popUp(window.contentView!) else { throw DoviRemuxerError("Missing popup") }
+        copies.selectItem(withTitle: "Other"); copies.sendAction(copies.action, to: copies.target)
+        try expect(picked == 3 && copies.numberOfItems == 4, "Choices with the same label stay separate and keep later choices selectable")
 
         let states: [URL: RPUAvailability] = [sources[0]: .missing, sources[1]: .queued, sources[2]: .available]
         try await show(InfoExtractionControls(info: info, context: context, queue: queue, availability: states, aboveList: true))

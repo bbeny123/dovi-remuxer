@@ -152,6 +152,7 @@ extension DoviRemuxerAppChecks {
         let shortcut = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
                                         context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
         NSApp.sendEvent(shortcut)
+        try expect(draft.rpu.area.top == 6, "Command-Return saves the edited value before preparing the job")
         try await waitUntil { !queue.jobs.isEmpty || model.error != nil }
         try expect(queue.jobs.first?.value?.request.options.rpu.area.top == 6,
                    "Command-Return runs with the value still being edited: \(model.error ?? "")")

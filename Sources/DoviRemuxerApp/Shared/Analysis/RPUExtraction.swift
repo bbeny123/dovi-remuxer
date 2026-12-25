@@ -1,8 +1,8 @@
 import Foundation
 import DoviRemuxerCore
 
-enum RPUAvailability: String, Sendable {
-    case available = "RPU available", missing = "Extract RPU", queued = "Queued", extracting = "Extracting…", noDV = "No DV"
+enum RPUAvailability: Sendable {
+    case available, missing, queued, extracting, noDV
 
     var title: String {
         switch self {

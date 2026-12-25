@@ -239,11 +239,6 @@ extension DoviRemuxerAppChecks {
             section: Binding(get: { navigation.section }, set: { navigation.section = $0 }), watcher: watcher))
         NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
         try await waitUntil { job.events.contains { $0.message == "cancellation gate ready" } }
-        try await Task.sleep(for: .milliseconds(100))
-        guard NSApp.isActive && window.isKeyWindow else {
-            queue.stopAll(); try await waitUntil { !queue.hasWork }
-            print("SKIP: Queue/footer clicks require an active macOS desktop"); return
-        }
         for section in [AppSection.remux, .info, .settings, .queue] {
             try await select(section, window: window, navigation: navigation)
             guard let stop = controlElement(window.contentView!, title: "Stop extraction", role: .button),
@@ -274,20 +269,7 @@ extension DoviRemuxerAppChecks {
         try expect(watcher.running && watcher.error == nil, "The independent lightweight watcher starts")
         try await select(.settings, window: window, navigation: navigation)
         // AppKit exposes this native menu by role, without its visible SwiftUI label.
-        try await waitUntil { controlElement(window.contentView!, role: .menuButton) != nil }
-        // Native menus run an event-tracking loop; schedule keyboard navigation through it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            for keyCode: UInt16 in [125, 125, 36] {
-                for type in [NSEvent.EventType.keyDown, .keyUp] {
-                    let key = keyCode == 36 ? "\r" : String(UnicodeScalar(NSDownArrowFunctionKey)!)
-                    if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: keyCode == 36 ? [] : .function, timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: keyCode) {
-                        NSApp.postEvent(event, atStart: false)
-                    }
-                }
-            }
-        }
-        try await pressControl(in: window, role: .menuButton)
+        try await useMenu(choosing: "Stop watcher · " + AppSection.watcher.title) { try await pressControl(in: window, role: .menuButton) }
         try await waitUntil { !watcher.running }
         try expect(job.status == .running, "Choosing Stop watcher from the footer menu leaves extraction running")
         try await waitUntil { controlElement(window.contentView!, title: "Stop extraction", role: .button) != nil }

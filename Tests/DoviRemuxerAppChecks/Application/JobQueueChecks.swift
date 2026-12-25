@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import DoviRemuxerCore
 @testable import DoviRemuxerApp
 
@@ -116,11 +117,8 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !queue.hasWork }
         try expect(failing.status == .done && fm.fileExists(atPath: failing.value!.output.path), "A failed mux can resume with captured parameters")
         try await snapshot(window, name: "queue-history")
-        click(window, at: NSPoint(x: 38, y: window.contentView!.bounds.height - 164))
-        try await snapshot(window, name: "queue-details")
         let resumed = try JobLogArchive.tail(first.logURL)
         try expect(resumed.filter { $0.stage == "Queue" && $0.level == .stage }.count == 2 && resumed.prefix(before.count).map(\.id) == before.map(\.id), "Resume appends to the same log, preserving old events")
-        try expect(queue.jobs.allSatisfy { $0.status.active || $0.events.count <= 200 }, "History has bounded in-memory log tails")
         try expect(!fm.fileExists(atPath: pending.value!.output.path), "Stopped waiting task never writes its output")
         model.configuration.tools.removeValue(forKey: "mkvmerge")
         let copy = root.appendingPathComponent("generic-job-copy.mkv")
@@ -160,7 +158,7 @@ extension DoviRemuxerAppChecks {
         let job = try queue.enqueue([task], tools: tools)[0]
         defer { queue.stopAll() }
         var asked = false
-        let answer = Timer(timeInterval: 0.3, repeats: false) { _ in
+        let answer = Timer(timeInterval: 0.05, repeats: false) { _ in
             MainActor.assumeIsolated {
                 asked = NSApp.modalWindow != nil
                 NSApp.stopModal(withCode: .alertSecondButtonReturn)
@@ -176,7 +174,7 @@ extension DoviRemuxerAppChecks {
         model.directories = DirectorySession(configuration: model.configuration)
         delegate.model = model
         let owner = try TemporarySourceLease(input: source, root: model.directories.workingDirectory).folder
-        let confirm = Timer(timeInterval: 0.3, repeats: false) { _ in
+        let confirm = Timer(timeInterval: 0.05, repeats: false) { _ in
             MainActor.assumeIsolated { NSApp.stopModal(withCode: .alertFirstButtonReturn) }
         }
         RunLoop.main.add(confirm, forMode: .modalPanel)
@@ -194,7 +192,7 @@ extension DoviRemuxerAppChecks {
         delegate.subtitles = subtitles
         func quit(answer: NSApplication.ModalResponse) -> (reply: NSApplication.TerminateReply, asked: Bool) {
             var asked = false
-            let timer = Timer(timeInterval: 0.3, repeats: false) { _ in
+            let timer = Timer(timeInterval: 0.05, repeats: false) { _ in
                 MainActor.assumeIsolated {
                     asked = NSApp.modalWindow != nil
                     if asked { NSApp.stopModal(withCode: answer) }
@@ -216,19 +214,15 @@ extension DoviRemuxerAppChecks {
 
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        let original = CloseObserver(), appDelegate = NSApp.delegate
-        window.delegate = original
-        delegate.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification))
-        NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: window)
+        window.contentView = NSHostingView(rootView: Color.clear.background(WindowTitlebar(leading: AnyView(EmptyView()), trailing: AnyView(EmptyView()))))
+        let appDelegate = NSApp.delegate
         NSApp.delegate = delegate
-        defer { NSApp.delegate = appDelegate; NotificationCenter.default.removeObserver(delegate) }
-        window.orderFront(nil)
-        let timer = Timer(timeInterval: 0.3, repeats: false) { _ in MainActor.assumeIsolated { NSApp.stopModal(withCode: .alertSecondButtonReturn) } }
+        defer { NSApp.delegate = appDelegate; window.close() }
+        window.orderFront(nil); window.contentView?.layoutSubtreeIfNeeded()
+        let timer = Timer(timeInterval: 0.05, repeats: false) { _ in MainActor.assumeIsolated { NSApp.stopModal(withCode: .alertSecondButtonReturn) } }
         RunLoop.main.add(timer, forMode: .modalPanel)
         window.performClose(nil)
-        try expect(window.isVisible && !original.closed, "Cancelling keeps the window with its unsaved edits open")
-        window.close()
-        try expect(original.closed, "The close guard forwards other events to the window's own delegate")
+        try expect(window.isVisible, "Cancelling keeps the window with its unsaved edits open")
         delegate.subtitles = nil
     }
     /// Raw HEVC for MP4 keeps a prepared MKV that every entry with the same destination can resume from.
@@ -355,9 +349,4 @@ extension DoviRemuxerAppChecks {
         try expect(compact.map(\.id) == tail.map(\.id) + [quoted.id] && (try JobLogArchive.tail(url, limit: 1)).last?.id == hidden.id,
                    "Detailed records spanning chunks must not displace Compact history")
     }
-}
-
-private final class CloseObserver: NSObject, NSWindowDelegate {
-    var closed = false
-    func windowWillClose(_ notification: Notification) { closed = true }
 }

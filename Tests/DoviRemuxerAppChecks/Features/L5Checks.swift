@@ -18,29 +18,8 @@ extension DoviRemuxerAppChecks {
         info.setCaptureInput(source, session: context.session); info.tab = .l5
         NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
         try await waitUntil { NSApp.isActive && window.isKeyWindow }
-        func samplesMenu(choosing title: String? = nil) async throws -> [(String, Bool)] {
-            var items: [(String, Bool)] = []
-            var trackingEnded = false
-            let endObserver = NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { trackingEnded = true }
-            }
-            let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { notification in
-                MainActor.assumeIsolated {
-                    guard let menu = notification.object as? NSMenu else { return }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                        items = menu.items.map { ($0.title, $0.isEnabled) }
-                        if let title, let item = menu.items.first(where: { $0.title == title && $0.isEnabled }), let action = item.action {
-                            NSApp.sendAction(action, to: item.target, from: item)
-                        }
-                        menu.cancelTracking()
-                    }
-                }
-            }
-            defer { NotificationCenter.default.removeObserver(observer); NotificationCenter.default.removeObserver(endObserver) }
-            try await pressControl("Auto detect", in: window)
-            try await waitUntil { !items.isEmpty && trackingEnded }
-            if let title { try expect(items.contains { $0.0 == title && $0.1 }, "The sample menu offers the enabled action \(title)") }
-            return items
+        func samplesMenu(choosing title: String? = nil) async throws -> [(title: String, enabled: Bool)] {
+            try await useMenu(choosing: title) { try await pressControl("Auto detect", in: window) }
         }
         context.configuration.l5SampleCount = 3
         _ = try await context.analysis.read(source, context: context)
@@ -243,6 +222,9 @@ extension DoviRemuxerAppChecks {
         try expect(unresolved.selectedSample == 0 && unresolved.frame == nil && unresolved.frameNumber == 5
                    && unresolved.sampleActions.removesSample,
                    "Removing a sample also selects an unresolved left neighbor and updates the requested frame position")
+        try expect(unresolved.issue == "Unavailable frame", "A sample without a frame explains its issue")
+        unresolved.captureError = "Preview failed"
+        try expect(unresolved.issue == "Preview failed", "A failed preview is shown instead of the selected sample's older issue")
         unresolved.changeSample(context: context)
         try expect(unresolved.selectedSample == 0 && unresolved.frame?.image == complete.samples[2].frame?.image,
                    "Removing the unresolved first sample selects the valid sample to its right")

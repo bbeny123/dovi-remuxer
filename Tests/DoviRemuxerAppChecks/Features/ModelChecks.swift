@@ -54,16 +54,6 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !retry.busy }
         try expect(retry.donorAsset != nil && !retry.needsDetection, "Donor metadata can be retried with a standalone RPU Base")
 
-        let watcher = WatcherModel(configuration: context.configuration)
-        let stamp = try FileStamp(movie)
-        watcher.files = [WatchedFile(stamp: stamp, attempted: stamp, error: "Previous sample failed")]
-        watcher.options.interval += 1
-        try expect(watcher.files[0].attempted == stamp && !watcher.files[0].needsProbe,
-                   "Unrelated Watcher timing changes preserve the sample attempt")
-        watcher.options.sample += 1
-        try expect(watcher.files[0].attempted == nil && watcher.files[0].error == nil && watcher.files[0].needsProbe,
-                   "A new Watcher sample length clears stale attempts and errors")
-
         try await checkDirectoryFallback(context: context, root: root, rpu: rpu)
         try await checkInfoShift(context: context, root: root, fixture: rpu)
         try await checkSubtitlePreviewCancellation(context: context, root: root)

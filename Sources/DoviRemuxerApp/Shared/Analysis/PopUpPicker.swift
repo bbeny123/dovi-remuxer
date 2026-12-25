@@ -29,7 +29,8 @@ struct PopUpPicker<Value: Equatable>: NSViewRepresentable {
         let titles = values.map(labels)
         if control.itemTitles != titles {
             control.removeAllItems()
-            control.addItems(withTitles: titles)
+            // addItems(withTitles:) drops repeated titles, which would shift the indexes.
+            for title in titles { control.menu?.addItem(withTitle: title, action: nil, keyEquivalent: "") }
         }
         control.isEnabled = isEnabled
         for (index, value) in values.enumerated() {

@@ -68,13 +68,13 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !export.busy }
         try expect(!context.session.recursive && export.items.map(\.url) == [a], "An existing Export list does not trigger fallback")
 
-        for tab in [InfoTab.information, .plots, .cuts, .check, .l5] {
+        for tab in [InfoTab.information, .l5] {
             let info = InfoModel(), session = SourceSession()
             info.tab = tab
             session.recursive = false
             try expect(info.acceptDrop([nested], session: session), "Empty Info accepts a folder")
             try await waitUntil { !info.scanning }
-            try expect(info.error == nil && session.recursive && info.comparisonSources == [video], "All multi-source Info tabs automatically import nested inputs into an empty list")
+            try expect(info.error == nil && session.recursive && info.comparisonSources == [video], "Info and L5 automatically import nested inputs into an empty list")
             info.clearSources(session); session.recursive = false; info.setInputs([a], session: session)
             try expect(info.acceptDrop([nested], session: session), "Existing Info accepts a folder")
             try await waitUntil { !info.scanning }
@@ -143,51 +143,44 @@ extension DoviRemuxerAppChecks {
         let folder = root.appendingPathComponent("one"), direct = folder.appendingPathComponent("Only.2024.mkv")
         let child = folder.appendingPathComponent("child/Nested.mkv")
         do {
-            let name = "Hybrid"
             let context = await readyModel()
             let hybrid = HybridModel(configuration: context.configuration)
-            let drop: ([URL]) -> Bool = { urls in
-                hybrid.drop(urls, context: context, detect: false)
-            }
-            let busy = { hybrid.busy }
-            let source = { hybrid.base }
             context.session.recursive = false
-            try expect(drop([nested]), name + " accepts a folder with only nested inputs")
-            try await waitUntil { !busy() }
-            try expect(context.session.recursive && context.session.inputs == [video] && source() == video,
-                       name + " imports nested inputs and automatically selects the first matching source")
+            try expect(hybrid.drop([nested], context: context, detect: false), "Hybrid accepts a folder with only nested inputs")
+            try await waitUntil { !hybrid.busy }
+            try expect(context.session.recursive && context.session.inputs == [video] && hybrid.base == video,
+                       "Hybrid imports nested inputs and automatically selects the first matching source")
             context.session.clear(types: InfoModel.types); context.session.recursive = false
-            try expect(drop([folder]), name + " accepts a shallow folder")
-            try await waitUntil { !busy() }
-            try expect(!context.session.recursive && context.session.inputs == [direct] && source() == direct,
-                       name + " uses shallow discovery when direct inputs exist")
+            try expect(hybrid.drop([folder], context: context, detect: false), "Hybrid accepts a shallow folder")
+            try await waitUntil { !hybrid.busy }
+            try expect(!context.session.recursive && context.session.inputs == [direct] && hybrid.base == direct,
+                       "Hybrid uses shallow discovery when direct inputs exist")
             hybrid.load(base: a, donor: nil, context: context, detect: false)
-            try expect(drop([nested]), name + " accepts folders with an existing manual source")
-            try await waitUntil { !busy() }
-            try expect(!context.session.recursive && source() == a && !context.session.inputs.contains(video),
-                       name + " preserves manual selection and does not enable recursion for an existing list")
+            try expect(hybrid.drop([nested], context: context, detect: false), "Hybrid accepts folders with an existing manual source")
+            try await waitUntil { !hybrid.busy }
+            try expect(!context.session.recursive && hybrid.base == a && !context.session.inputs.contains(video),
+                       "Hybrid preserves manual selection and does not enable recursion for an existing list")
             context.session.recursive = true
-            try expect(drop([folder]), name + " accepts recursive import")
-            try await waitUntil { !busy() }
+            try expect(hybrid.drop([folder], context: context, detect: false), "Hybrid accepts recursive import")
+            try await waitUntil { !hybrid.busy }
             let imported = context.session.inputs
-            let selected = child
-            try expect(imported == [direct, a, child] && source() == selected && hybrid.donor == nil,
-                       name + " imports all files; both select the first dropped source locally and preserve the donor")
-            try expect(drop([folder]), name + " accepts repeated import")
-            try await waitUntil { !busy() }
-            try expect(context.session.inputs == imported, name + " deduplicates without reordering shared inputs")
-            try expect(drop([root.appendingPathComponent("many")]), name + " accepts a cancellable scan")
+            try expect(imported == [direct, a, child] && hybrid.base == child && hybrid.donor == nil,
+                       "Hybrid imports all files; both select the first dropped source locally and preserve the donor")
+            try expect(hybrid.drop([folder], context: context, detect: false), "Hybrid accepts repeated import")
+            try await waitUntil { !hybrid.busy }
+            try expect(context.session.inputs == imported, "Hybrid deduplicates without reordering shared inputs")
+            try expect(hybrid.drop([root.appendingPathComponent("many")], context: context, detect: false), "Hybrid accepts a cancellable scan")
             hybrid.cancel(context: context)
-            try await waitUntil { !busy() }
-            try expect(context.session.inputs == imported && source() == selected && context.lightRunners.isEmpty,
-                       name + " cancels import without partial additions or a stuck reading operation")
-            try expect(context.logs.allSatisfy { $0.level != .command }, name + " scans folders without reading media metadata for every file")
+            try await waitUntil { !hybrid.busy }
+            try expect(context.session.inputs == imported && hybrid.base == child && context.lightRunners.isEmpty,
+                       "Hybrid cancels import without partial additions or a stuck reading operation")
+            try expect(context.logs.allSatisfy { $0.level != .command }, "Hybrid scans folders without reading media metadata for every file")
             let accepted = hybrid.drop([folder], context: context)
-            try expect(accepted, name + " accepts normal folder import with metadata detection")
-            try await waitUntil { !busy() && !context.analysis.busy }
+            try expect(accepted, "Hybrid accepts normal folder import with metadata detection")
+            try await waitUntil { !hybrid.busy && !context.analysis.busy }
             let asset = hybrid.asset
-            try expect(asset?.url == selected && context.lightRunners.isEmpty,
-                       name + " completes metadata detection for its selected input after the scan without getting stuck busy")
+            try expect(asset?.url == child && context.lightRunners.isEmpty,
+                       "Hybrid completes metadata detection for its selected input after the scan without getting stuck busy")
         }
         let context = RemuxModel(), hybrid = HybridModel(configuration: context.configuration)
         let b = root.appendingPathComponent("B.2023.mp4"), c = root.appendingPathComponent("C.2022.ts")

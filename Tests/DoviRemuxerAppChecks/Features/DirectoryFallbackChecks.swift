@@ -106,6 +106,6 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !context.cleaningTemp }
         try expect(!fm.fileExists(atPath: artifacts[1].path) && context.tempCleanupStatus?.hasSuffix(nextLaunch.path) == true,
                    "An explicit retry with the newly reviewed symlink target cleans only that target")
-        print("✓ Directory fallback: startup priorities, explicit overrides, Generate, shift, Watcher and cleanup.")
+        print("✓ Directory fallback: startup priorities, explicit overrides, Generate, shift and cleanup.")
     }
 }

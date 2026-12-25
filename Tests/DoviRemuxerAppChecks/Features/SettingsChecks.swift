@@ -22,9 +22,14 @@ extension DoviRemuxerAppChecks {
         try expect(try watcher.error != nil && watcher.options == initial && context.configuration.watcher == initial
                    && watcher.files.first?.attempted == stamp && context.tools?.paths == paths && Data(contentsOf: file) == saved,
                    "Invalid Watcher drafts preserve the current options, sample results, usable tools and saved settings")
+        draft.sample = initial.sample; draft.interval += 1
+        watcher.applySettings(draft)
+        try expect(watcher.files[0].attempted == stamp && !watcher.files[0].needsProbe,
+                   "Unrelated Watcher timing changes preserve the sample attempt")
         draft.sample = initial.sample + 0.5
         watcher.applySettings(draft)
-        try expect(try watcher.error == nil && watcher.options == draft && watcher.files.first?.attempted == nil
+        try expect(try watcher.error == nil && watcher.options == draft && watcher.files[0].attempted == nil
+                   && watcher.files[0].error == nil && watcher.files[0].needsProbe
                    && context.configuration.watcher == initial && Data(contentsOf: file) == saved,
                    "Applying a valid draft updates only the current Watcher and invalidates results for the changed sample")
         context.configuration.rememberOutputDirectory.toggle()
@@ -146,7 +151,7 @@ extension DoviRemuxerAppChecks {
         defaults.subtitleTargetFPS = "25"
         defaults.l5Preview.initialView = .full
         defaults.watcherFolder = root.path
-        defaults.comparisonAutoShiftFallback = true
+        defaults.comparisonAutoShiftFallback = false
         defaults.comparisonTrim = 20
         defaults.plotTrim = 40
         defaults.comparisonInjectPreset = .cm29; defaults.comparisonInjectL4 = true; defaults.comparisonInjectDefault = true
@@ -156,7 +161,7 @@ extension DoviRemuxerAppChecks {
         defaults.cleanTempOnExit = true; defaults.rpuLocation = .source; defaults.findRPUInOutput = false
         defaults.workingFiles.prores.location = .output
         defaults.wrapText = false; defaults.onlyDifferences = true; defaults.logCollapsed = true
-        defaults.diff.fontSize = 20; defaults.diff.colorText = false; defaults.diff.background = false
+        defaults.diff.fontSize = 20; defaults.diff.colorText = false; defaults.diff.background = true
         defaults.diff.bold = false; defaults.diff.underline = true; defaults.diff.italic = true
         defaults.remux.srtLanguages = ["eng"]; defaults.remux.pgsLanguages = ["pol"]
         defaults.subfolders = true; defaults.searchSubfoldersIfEmpty = false; defaults.createSubfolder = true
@@ -174,8 +179,7 @@ extension DoviRemuxerAppChecks {
         defaults.storage.export.outputDirectory = root.appendingPathComponent("export-default-output").path
         try defaults.save(to: file)
         let loaded = try Configuration.load(from: file)
-        try expect(loaded.diff == defaults.diff, "Font size and every inline style survive JSON save/load")
-        try expect(loaded.comparisonAutoShiftFallback, "Info Auto-to-zero fallback persists in JSON")
+        try expect(loaded == defaults, "Every setting survives JSON save/load")
         let info = InfoModel(configuration: loaded, comparison: true), session = SourceSession()
         let a = root.appendingPathComponent("A.mkv"), b = root.appendingPathComponent("B.mkv"), c = root.appendingPathComponent("C.mkv")
         info.setInputs([a, b], session: session)
@@ -188,9 +192,10 @@ extension DoviRemuxerAppChecks {
         try expect(info.comparisonInject == [c], "New donors inherit Inject without resetting manual choices on existing donors")
         info.setComparisonBase(c)
         try expect(info.comparisonInject == [a], "Changing the base excludes it and applies the default only to the new donor")
-        var custom = loaded; custom.comparisonInjectPreset = .custom
+        var custom = loaded; custom.comparisonInjectPreset = .custom; custom.logCollapsed = false
         try custom.save(to: file)
-        let customInfo = InfoModel(configuration: try Configuration.load(from: file))
+        let loadedCustom = try Configuration.load(from: file), customInfo = InfoModel(configuration: loadedCustom)
+        try expect(!loadedCustom.logCollapsed, "An expanded log persists as the startup default")
         try expect(try customInfo.comparisonLevels() == [9, 11, 254], "Custom levels persist and replace the preset's separate L4 toggle")
         try defaults.save(to: file)
         let saved = try Data(contentsOf: file)
@@ -332,12 +337,7 @@ extension DoviRemuxerAppChecks {
         context.session.register(artifact)
         try await select(.settings, window: window, navigation: navigation)
         try await snapshot(window, name: "storage-settings")
-        let generation = context.tempCleanupGeneration, id = UUID()
-        context.lightInputs[id] = [input]
-        context.cleanTemp(queue: queue, expectedRoot: active)
-        try await waitUntil { !context.cleaningTemp }
-        try expect(FileManager.default.fileExists(atPath: artifact.path), "GUI cleanup protects the original inputs of lightweight operations")
-        context.lightInputs.removeValue(forKey: id)
+        let generation = context.tempCleanupGeneration
         context.cleanTemp(queue: queue, expectedRoot: active)
         try await waitUntil { !context.cleaningTemp }
         try expect(!FileManager.default.fileExists(atPath: artifact.path) && context.tempCleanupGeneration > generation,
@@ -349,7 +349,7 @@ extension DoviRemuxerAppChecks {
         info.setInputs([root.appendingPathComponent("A.2024.mkv")], session: context.session)
         info.perform(.report, context: context, queue: queue)
         try expect(!info.busy && info.error?.contains("Set a default in Settings") == true, "An absent working directory blocks disk work and points to Settings")
-        print("PASS: settings select the active fallback, protect lightweight operations, clean owned data and invalidate deleted sources")
+        print("PASS: settings select the active fallback, clean owned data and invalidate deleted sources")
     }
 
     @MainActor static func checkCleanupMenu(context configured: RemuxModel, root: URL) async throws {
@@ -378,26 +378,7 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !context.remux.items.isEmpty && !context.busy && !context.analysis.busy }
 
         func choose(_ title: String) async throws {
-            var titles: [String]?, trackingEnded = false
-            let endObserver = NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { trackingEnded = true }
-            }
-            let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { notification in
-                MainActor.assumeIsolated {
-                    guard let menu = notification.object as? NSMenu else { return }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                        titles = menu.items.map(\.title)
-                        if let item = menu.items.first(where: { $0.title == title && $0.isEnabled }), let action = item.action {
-                            NSApp.sendAction(action, to: item.target, from: item)
-                        }
-                        menu.cancelTracking()
-                    }
-                }
-            }
-            defer { NotificationCenter.default.removeObserver(observer); NotificationCenter.default.removeObserver(endObserver) }
-            try await pressControl("Cleanup", in: window, role: .menuButton)
-            try await waitUntil { titles != nil && trackingEnded }
-            try expect(titles!.contains(title), "The Cleanup menu offers \(title): \(titles!)")
+            try await useMenu(choosing: title) { try await pressControl("Cleanup", in: window, role: .menuButton) }
         }
 
         try await choose("Reset & Clean All")

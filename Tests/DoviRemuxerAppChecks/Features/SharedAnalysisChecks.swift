@@ -275,7 +275,8 @@ extension DoviRemuxerAppChecks {
         let count = probes(context)
         context.analysis.synchronize(context, preferred: [source], loadAllReports: false)
         await Task.yield()
-        try expect(probes(context) == count, "Changing workspace does not restart cancelled metadata")
+        try expect(probes(context) == count && !context.analysis.busy && [source, queued].allSatisfy { context.analysis.reads[$0]?.status == .failed },
+                   "Changing workspace does not restart cancelled metadata")
         gate.release()
         context.analysis.retry(source, context: context)
         try await waitUntil { context.analysis.reads[source]?.status == .ready && !context.analysis.busy }

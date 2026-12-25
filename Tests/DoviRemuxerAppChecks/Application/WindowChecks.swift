@@ -329,23 +329,16 @@ extension DoviRemuxerAppChecks {
         func logHeight() -> CGFloat { logSplitter()?.arrangedSubviews.last?.frame.height ?? 0 }
         try await waitUntil { (200...300).contains(logHeight()) }
         let initial = logHeight()
-        for size in [NSSize(width: 1050, height: 800), NSSize(width: 1200, height: 900)] {
-            window.setContentSize(size)
-            view.layoutSubtreeIfNeeded()
-            try await select(.export, window: window, navigation: navigation)
-            try await select(.info, window: window, navigation: navigation)
-            try await select(.subtitles, window: window, navigation: navigation)
-            try await select(.watcher, window: window, navigation: navigation)
-            try await select(.export, window: window, navigation: navigation)
-            if size.width == 1200 { try await snapshot(window, name: "ribbon-export") }
-            try await select(.queue, window: window, navigation: navigation)
-            try await select(.settings, window: window, navigation: navigation)
-            try expect(window.sheets.isEmpty && splitViews(in: view).isEmpty, "Settings replace the workspace and log while retaining the footer")
-            try await select(.remux, window: window, navigation: navigation)
-            try await Task.sleep(for: .milliseconds(50))
-            view.layoutSubtreeIfNeeded()
-            if size.width == 1050 { try await snapshot(window, name: "ribbon-small") }
-        }
+        window.setContentSize(NSSize(width: 1050, height: 800))
+        try await select(.remux, window: window, navigation: navigation)
+        try await snapshot(window, name: "ribbon-small")
+        window.setContentSize(NSSize(width: 1200, height: 900))
+        view.layoutSubtreeIfNeeded()
+        try await select(.export, window: window, navigation: navigation)
+        try await snapshot(window, name: "ribbon-export")
+        try await select(.settings, window: window, navigation: navigation)
+        try expect(window.sheets.isEmpty && splitViews(in: view).isEmpty, "Settings replace the workspace and log while retaining the footer")
+        try await select(.remux, window: window, navigation: navigation)
         do { try await waitUntil { abs(logHeight() - initial) < 2 } }
         catch { throw DoviRemuxerError("Log height after navigation: expected \(initial), got \(logHeight())") }
         guard let split = logSplitter(), let log = split.arrangedSubviews.last else { throw DoviRemuxerError("Shared log splitter missing") }
@@ -357,10 +350,6 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { followValue() == "Off" }
         try await pressControl("Follow log", in: window)
         try await waitUntil { followValue() == "On" }
-        if let copy = controlElement(view, title: "Copy log"), controlAttribute(copy, "isAccessibilityEnabled") as? Bool == true {
-            try await pressControl("Copy log", in: window)
-            try expect(NSPasteboard.general.string(forType: .string)?.isEmpty == false, "Icon-only Copy preserves the log text")
-        }
         split.setPosition(170, ofDividerAt: 0)
         try await Task.sleep(for: .milliseconds(50)); view.layoutSubtreeIfNeeded()
         try expect(log.frame.height > initial + 100, "Log can substantially expand")

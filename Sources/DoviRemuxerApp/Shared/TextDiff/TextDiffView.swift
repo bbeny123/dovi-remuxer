@@ -65,13 +65,14 @@ struct TextDiffView<Leading: View>: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 ForEach(texts.indices, id: \.self) { side in
+                    let copyTitle = texts.count == 1 ? localized("Copy report") : localized("Copy text \(side == 0 ? "A" : "B")")
                     HStack(spacing: 8) {
                         Text(titles.indices.contains(side) ? titles[side] : (side == 0 ? "A" : "B")).font(.caption.weight(.semibold)).lineLimit(1)
                         Spacer()
                         if !showsDifferences, side == texts.count - 1 { TextWrapButton(wraps: $preferences.wraps) }
                         Button { NSPasteboard.copy(texts[side]) } label: { Image(systemName: "doc.on.doc") }
-                            .buttonStyle(.plain).iconHover().help(localized("Copy text \(side == 0 ? "A" : "B")"))
-                            .accessibilityLabel(localized("Copy text \(side == 0 ? "A" : "B")"))
+                            .buttonStyle(.plain).iconHover().help(copyTitle)
+                            .accessibilityLabel(copyTitle)
                     }.padding(.horizontal, 10).frame(maxWidth: .infinity)
                 }
             }.frame(height: 38)
@@ -84,7 +85,7 @@ struct TextDiffView<Leading: View>: View {
                 } else {
                     SelectableDiff(rows: showsDifferences && preferences.onlyDifferences ? current.differentRows : current.rows,
                                    columns: texts.count > 1 ? 2 : 1, wraps: preferences.wraps, navigation: navigation,
-                                   appearance: showsDifferences ? appearance : DiffAppearance())
+                                   appearance: appearance)
                 }
             } else {
                 DelayedActivity(active: true) { visible in
