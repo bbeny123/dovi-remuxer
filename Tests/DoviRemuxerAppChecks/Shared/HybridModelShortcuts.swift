@@ -4,8 +4,8 @@ import DoviRemuxerCore
 
 /// Plans the current draft for a single check.
 extension HybridModel {
-    var outputFiles: Result<[URL], Error> { displayPlanning.files }
-    var validationError: String? { displayPlanning.validationError }
-    var diskAllocations: [DiskAllocation] { displayPlanning.allocations }
-    func canRun(context: RemuxModel) -> Bool { canRun(context: context, planning: displayPlanning) }
+    var outputFiles: Result<[URL], Error> { currentPlanning().files }
+    var validationError: String? { currentPlanning().validationError }
+    var diskAllocations: [DiskAllocation] { currentPlanning().allocations }
+    func canRun(context: RemuxModel) -> Bool { canRun(context: context, planning: currentPlanning()) }
 }

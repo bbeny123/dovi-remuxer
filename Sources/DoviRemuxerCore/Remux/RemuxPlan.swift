@@ -146,7 +146,7 @@ public struct RemuxRequest: Hashable, Sendable {
     }
 }
 
-public struct SubtitleCopy: Sendable {
+public struct SubtitleCopy: Equatable, Sendable {
     private struct Sample: Hashable { let source: FileStamp; let offset: Double; let seconds: Double? }
     // Reuse tiny transformed copies across planning, validation and publication.
     private static let preparedContents = Mutex(LRUCache<Sample, Data>(capacity: 256))
@@ -173,7 +173,7 @@ public struct SubtitleCopy: Sendable {
     }
 }
 
-public struct RemuxPlan: Sendable {
+public struct RemuxPlan: Equatable, Sendable {
     public let request: RemuxRequest
     public let output: URL
     public let subtitles: [SubtitleCopy]

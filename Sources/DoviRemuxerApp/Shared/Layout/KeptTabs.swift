@@ -6,7 +6,7 @@ import SwiftUI
     func removeAll() { hosts.removeAll() }
 }
 
-/// Shows one tab and keeps the others outside the window, where they neither update nor run their tasks.
+/// Shows one tab and keeps the others outside the window, where they do not run their tasks.
 /// A returning tab appears again, so `onAppear` and `task` work as if it were new.
 struct KeptTabs<Tab: Hashable, Content: View>: NSViewRepresentable {
     let views: KeptTabViews<Tab>

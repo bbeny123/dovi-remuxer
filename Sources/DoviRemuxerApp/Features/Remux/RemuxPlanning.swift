@@ -126,8 +126,19 @@ extension RemuxWorkspace {
         return planningInput(rules: rules(working: working))
     }
 
+    /// Prepares only the sources that changed. Sources arrive one by one, and each arrival plans the whole list.
+    private func planningSources(_ items: [RemuxSource], rules: BatchRules) -> [RemuxPlanningInput.Source] {
+        let previous = plannedSources
+        plannedSources = Dictionary(uniqueKeysWithValues: items.map { item in
+            let id = ObjectIdentifier(item.inclusion)
+            if let planned = previous[id], planned.item == item, planned.rules == rules { return (id, planned) }
+            return (id, (item, rules, .init(item, rules: rules)))
+        })
+        return items.map { plannedSources[ObjectIdentifier($0.inclusion)]!.source }
+    }
+
     private func planningInput(rules: BatchRules) -> RemuxPlanningInput {
-        RemuxPlanningInput(sources: items.map { .init($0, rules: rules) }, selected: Set(items.filter(\.selected).map(\.url)), rules: rules,
+        RemuxPlanningInput(sources: planningSources(items, rules: rules), selected: Set(items.filter(\.selected).map(\.url)), rules: rules,
                                   jobs: Dictionary(uniqueKeysWithValues: (queue?.jobs ?? []).map { ($0.id, $0.status) }), revision: planningRevision)
     }
 

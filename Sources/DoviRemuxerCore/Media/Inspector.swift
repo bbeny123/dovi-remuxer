@@ -41,6 +41,11 @@ public final class Inspector: Sendable {
         try MediaReport.fullText(url, tools: tools, runner: runner, log: log)
     }
 
+    /// Starts the MediaInfo read that `inspect` needs after ffprobe, so both tools run together.
+    package func readMediaInfo(_ url: URL, runner: ToolRunner, log: @escaping LogSink) {
+        _ = try? tools.metadata.read(url.standardizedFileURL.resolvingSymlinksInPath(), query: .mediaInfo, tools: tools, runner: runner, log: log)
+    }
+
     public func inspect(_ url: URL, sampleDV: Bool = false, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> MediaAsset {
         try runner.checkCancellation()
         let url = url.standardizedFileURL.resolvingSymlinksInPath()

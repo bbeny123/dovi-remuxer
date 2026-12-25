@@ -213,6 +213,9 @@ struct RemuxSourceCard: View {
 
     private func trackGroup(_ kind: TrackKind, title: String, icon: String, request: RemuxRequest) -> some View {
         let group = request.tracks.filter { $0.kind == kind }
+        // The output folder does not affect tracks, so typing its path should not update every row.
+        var rules = rules
+        rules.outputDirectory = nil
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: icon).font(.headline)
@@ -260,7 +263,7 @@ private struct RemuxTrackRow: View, Equatable {
     /// Reads the current track. A field reads its text back right after an edit, before this row updates.
     private var current: Binding<Track> {
         Binding(get: {
-            guard var current = source.tracks.first(where: { $0.id == track.id }) else { return track }
+            guard var current = source.tracks.first(where: { $0.index == track.index && $0.source == track.source }) else { return track }
             if track.kind != .video, !source.customRules.contains(track.kind == .audio ? .audio : .subtitles) {
                 current.selected = track.selected
             }

@@ -1,6 +1,6 @@
 import Foundation
 
-public struct L5Sample: Sendable {
+public struct L5Sample: Equatable, Sendable {
     public let requestedSeconds: Double
     public let frame: CapturedFrame?
     public let area: ActiveArea?
@@ -15,7 +15,7 @@ public struct L5Sample: Sendable {
     }
 }
 
-public struct L5Detection: Sendable {
+public struct L5Detection: Equatable, Sendable {
     public enum Status: Sendable { case consistent, different, inconclusive }
     public let video: VideoDetails
     public var samples: [L5Sample]

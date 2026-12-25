@@ -21,14 +21,6 @@ struct RemuxRulesView: View {
         let pending: Int
         let revision: WorkingRevision
     }
-    private enum L5Rule { case keep, constant, detection }
-    private var l5Rule: Binding<L5Rule> {
-        Binding(get: { remux.useDetectedL5 ? .detection : remux.rpu.l5 == .constant ? .constant : .keep }, set: {
-            guard $0 != .detection else { return }
-            remux.useDetectedL5 = false
-            remux.rpu.l5 = $0 == .constant ? .constant : .keep
-        })
-    }
     var body: some View {
         let snapshot = display ?? remux.displayPlanning
         let planning = snapshot.result
@@ -43,6 +35,70 @@ struct RemuxRulesView: View {
         let revision = WorkingRevision(cleanup: cleanupGeneration, planning: remux.planningRevision,
                                        jobs: snapshot.input?.jobs ?? [:], toolPaths: tools?.paths ?? [:])
         let workingRequest = WorkingRequest(requests: requests, pending: selected.count - requests.count, revision: revision)
+        VStack(alignment: .leading, spacing: 16) {
+            RemuxRuleControls(remux: remux, customized: Set(remux.items.flatMap(\.customRules)), busy: busy,
+                canDetectL5: remux.items.contains { item in
+                    item.selected && !item.customRules.contains(.l5) && item.canDetectL5(rules: currentRules)
+                },
+                l5Detected: remux.items.contains { !$0.customRules.contains(.l5) && $0.detectedL5Area != nil }, detectL5: detectL5).equatable()
+            Divider()
+            HStack {
+                Text(localized("Output")).font(.headline)
+                Spacer()
+                Toggle(localized("Subfolder"), isOn: $remux.createSubfolder).toggleStyle(.checkbox)
+                InfoTip(text: localized("Puts the output and selected external SRT copies in a subfolder named after the movie or episode (e.g. S01E01).\n\nShared for this session across Remux, Export and Hybrid."))
+            }
+            SampleControl(seconds: $remux.sampleSeconds, sampleLength: $remux.sampleLength)
+            directory(localized("Base directory"), path: $remux.outputPath, temp: false, allocations: allocations)
+            directory(localized("Working directory"), path: $remux.tempPath, temp: true, allocations: allocations, capacityDirectory: workingDirectory)
+            if !kinds.isEmpty {
+                let locations = remux.workingLocations(plans)
+                Text(localized("Working files")).font(.headline)
+                WorkingFilesView(options: $remux.workingFiles, kinds: kinds, locations: locations,
+                    temp: workingDirectory,
+                    pendingSources: locations.count != remux.items.filter(\.selected).count, statuses: working?.result.statuses ?? [:], allocations: allocations)
+            }
+        }.textFieldStyle(.roundedBorder)
+            .task(id: workingRequest) {
+                guard let tools, !workingRequest.requests.isEmpty else { working = nil; return }
+                let previous = working?.revision == revision ? working?.result : nil
+                let result = await Self.checkWorkingFiles(selectedPlans, pending: workingRequest.pending, tools: tools, previous: previous)
+                if !Task.isCancelled { working = (revision, result) }
+            }
+    }
+    @concurrent private static func checkWorkingFiles(_ plans: [RemuxPlan], pending: Int, tools: Tools,
+                                                     previous: RemuxWorkingFileStatus?) async -> RemuxWorkingFileStatus {
+        RemuxWorkingFileStatus(plans, pendingSources: pending, previous: previous) { try $0.cachedWorkingFiles(tools: tools) }
+    }
+    private func directory(_ title: String, path: Binding<String>, temp: Bool, allocations: [DiskAllocation], capacityDirectory: URL? = nil) -> some View {
+        DirectoryPathField(title: title, path: path, allocations: allocations,
+            emptyDirectories: temp ? [] : remux.items.filter(\.selected).map { $0.url.deletingLastPathComponent() }, choose: { chooseDirectory(temp) },
+            placeholder: temp ? capacityDirectory?.path ?? localized("Choose a directory") : localized("Beside each source"), capacityDirectory: capacityDirectory)
+    }
+}
+
+/// Updates only when a rule changes. The plan and the source list change with every edit and every file read.
+private struct RemuxRuleControls: View, Equatable {
+    let remux: RemuxWorkspace
+    let customized: Set<RemuxRule>
+    let busy: Bool
+    let canDetectL5: Bool
+    let l5Detected: Bool
+    let detectL5: () -> Void
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.remux === b.remux && a.customized == b.customized && a.busy == b.busy && a.canDetectL5 == b.canDetectL5 && a.l5Detected == b.l5Detected
+    }
+    private enum L5Rule { case keep, constant, detection }
+    private var l5Rule: Binding<L5Rule> {
+        Binding(get: { remux.useDetectedL5 ? .detection : remux.rpu.l5 == .constant ? .constant : .keep }, set: {
+            guard $0 != .detection else { return }
+            remux.useDetectedL5 = false
+            remux.rpu.l5 = $0 == .constant ? .constant : .keep
+        })
+    }
+    var body: some View {
+        @Bindable var remux = remux
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text(localized("Shared rules")).font(.headline)
@@ -102,15 +158,13 @@ struct RemuxRulesView: View {
                             Text(localized("Keep")).frame(width: 70, alignment: .leading).tag(L5Rule.keep)
                             Text(localized("Constant")).frame(width: 70, alignment: .leading).tag(L5Rule.constant)
                             if remux.useDetectedL5 {
-                                Text(remux.items.contains { !$0.customRules.contains(.l5) && $0.detectedL5Area != nil } ? localized("Detected") : localized("Detection"))
+                                Text(l5Detected ? localized("Detected") : localized("Detection"))
                                     .frame(width: 70, alignment: .leading).tag(L5Rule.detection).disabled(true)
                             }
                         }.labelsHidden().frame(width: 110)
                         Button(localized("Detect"), action: detectL5).controlSize(.regular).fixedSize()
-                            .disabled(busy || !remux.items.contains { item in
-                                item.selected && !item.customRules.contains(.l5) && item.canDetectL5(rules: currentRules)
-                            }).help(localized("Analyse selected sources that use the shared L5 rule. Sources with their own L5 setting are unchanged."))
-                        detectionBadge(rules: currentRules)
+                            .disabled(busy || !canDetectL5).help(localized("Analyse selected sources that use the shared L5 rule. Sources with their own L5 setting are unchanged."))
+                        RemuxDetectionBadge(remux: remux)
                         Spacer(minLength: 0)
                     }
                     if !remux.useDetectedL5, remux.rpu.l5 == .constant { RemuxL5Fields(area: $remux.rpu.area) }
@@ -131,34 +185,7 @@ struct RemuxRulesView: View {
                     HStack { Toggle(localized("Save RPU beside output"), isOn: $remux.rpu.saveRPU); apply(.saveRPU); Spacer() }
                 }
             }
-            Divider()
-            HStack {
-                Text(localized("Output")).font(.headline)
-                Spacer()
-                Toggle(localized("Subfolder"), isOn: $remux.createSubfolder).toggleStyle(.checkbox)
-                InfoTip(text: localized("Puts the output and selected external SRT copies in a subfolder named after the movie or episode (e.g. S01E01).\n\nShared for this session across Remux, Export and Hybrid."))
-            }
-            SampleControl(seconds: $remux.sampleSeconds, sampleLength: $remux.sampleLength)
-            directory(localized("Base directory"), path: $remux.outputPath, temp: false, allocations: allocations)
-            directory(localized("Working directory"), path: $remux.tempPath, temp: true, allocations: allocations, capacityDirectory: workingDirectory)
-            if !kinds.isEmpty {
-                let locations = remux.workingLocations(plans)
-                Text(localized("Working files")).font(.headline)
-                WorkingFilesView(options: $remux.workingFiles, kinds: kinds, locations: locations,
-                    temp: workingDirectory,
-                    pendingSources: locations.count != remux.items.filter(\.selected).count, statuses: working?.result.statuses ?? [:], allocations: allocations)
-            }
-        }.textFieldStyle(.roundedBorder)
-            .task(id: workingRequest) {
-                guard let tools, !workingRequest.requests.isEmpty else { working = nil; return }
-                let previous = working?.revision == revision ? working?.result : nil
-                let result = await Self.checkWorkingFiles(selectedPlans, pending: workingRequest.pending, tools: tools, previous: previous)
-                if !Task.isCancelled { working = (revision, result) }
-            }
-    }
-    @concurrent private static func checkWorkingFiles(_ plans: [RemuxPlan], pending: Int, tools: Tools,
-                                                     previous: RemuxWorkingFileStatus?) async -> RemuxWorkingFileStatus {
-        RemuxWorkingFileStatus(plans, pendingSources: pending, previous: previous) { try $0.cachedWorkingFiles(tools: tools) }
+        }
     }
     private func languages(_ title: String, text: Binding<String>, all: Binding<Bool>) -> some View {
         HStack(spacing: 8) {
@@ -168,7 +195,34 @@ struct RemuxRulesView: View {
             Toggle(localized("All"), isOn: all).fixedSize().accessibilityLabel(localized("All languages: \(title)"))
         }.frame(minHeight: 24)
     }
-    @ViewBuilder private func detectionBadge(rules: BatchRules) -> some View {
+    private func ruleHeader(_ rule: RemuxRule) -> some View {
+        HStack {
+            Text(rule.title).font(.subheadline.weight(.semibold))
+            switch rule {
+            case .container: apply(rule, info: localized("Auto: MP4 for DV 5/8 without lossless audio, bitmap subtitles or attachments; otherwise MKV."))
+            case .audio: apply(rule, info: localized("Keeps the first audio track, plus the first same-language AC-3 or E-AC-3 for TrueHD. Additional languages keep all matching tracks. Track order follows the source unless edited."))
+            default: apply(rule)
+            }
+            Spacer()
+        }
+    }
+    /// The restore button takes the place of the row's info icon, so its help includes that text.
+    @ViewBuilder private func apply(_ rule: RemuxRule, info: String? = nil) -> some View {
+        if customized.contains(rule) {
+            Button { remux.applyToAll(rule) } label: { Image(systemName: "checkmark").frame(width: 20, height: 20).contentShape(Rectangle()) }
+                .buttonStyle(.plain).iconHover().controlSize(.small).fixedSize()
+                .help([localized("Restore this rule for every source, including unchecked sources. Other edits are preserved."), info]
+                    .compactMap { $0 }.joined(separator: "\n\n"))
+                .accessibilityLabel(localized("Apply \(rule.title) to all sources"))
+                .keepsRowHeight()
+        } else if let info { InfoTip(text: info).keepsRowHeight() }
+    }
+}
+
+private struct RemuxDetectionBadge: View {
+    let remux: RemuxWorkspace
+    var body: some View {
+        let rules = remux.rules
         let analysed = remux.items.filter { $0.selected && !$0.customRules.contains(.l5) && $0.canDetectL5(rules: rules) }
         if remux.useDetectedL5, !analysed.isEmpty {
             let usable = analysed.filter { $0.detectedL5Area != nil }.count
@@ -196,32 +250,5 @@ struct RemuxRulesView: View {
                     }
                 }.accessibilityLabel(text)
         }
-    }
-    private func ruleHeader(_ rule: RemuxRule) -> some View {
-        HStack {
-            Text(rule.title).font(.subheadline.weight(.semibold))
-            switch rule {
-            case .container: apply(rule, info: localized("Auto: MP4 for DV 5/8 without lossless audio, bitmap subtitles or attachments; otherwise MKV."))
-            case .audio: apply(rule, info: localized("Keeps the first audio track, plus the first same-language AC-3 or E-AC-3 for TrueHD. Additional languages keep all matching tracks. Track order follows the source unless edited."))
-            default: apply(rule)
-            }
-            Spacer()
-        }
-    }
-    /// The restore button takes the place of the row's info icon, so its help includes that text.
-    @ViewBuilder private func apply(_ rule: RemuxRule, info: String? = nil) -> some View {
-        if remux.items.contains(where: { $0.customRules.contains(rule) }) {
-            Button { remux.applyToAll(rule) } label: { Image(systemName: "checkmark").frame(width: 20, height: 20).contentShape(Rectangle()) }
-                .buttonStyle(.plain).iconHover().controlSize(.small).fixedSize()
-                .help([localized("Restore this rule for every source, including unchecked sources. Other edits are preserved."), info]
-                    .compactMap { $0 }.joined(separator: "\n\n"))
-                .accessibilityLabel(localized("Apply \(rule.title) to all sources"))
-                .keepsRowHeight()
-        } else if let info { InfoTip(text: info).keepsRowHeight() }
-    }
-    private func directory(_ title: String, path: Binding<String>, temp: Bool, allocations: [DiskAllocation], capacityDirectory: URL? = nil) -> some View {
-        DirectoryPathField(title: title, path: path, allocations: allocations,
-            emptyDirectories: temp ? [] : remux.items.filter(\.selected).map { $0.url.deletingLastPathComponent() }, choose: { chooseDirectory(temp) },
-            placeholder: temp ? capacityDirectory?.path ?? localized("Choose a directory") : localized("Beside each source"), capacityDirectory: capacityDirectory)
     }
 }

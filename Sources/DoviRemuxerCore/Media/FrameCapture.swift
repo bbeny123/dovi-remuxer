@@ -28,7 +28,7 @@ public struct ActiveArea: Codable, Hashable, Sendable {
     public var text: String { localized("Top \(top) · Bottom \(bottom) · Left \(left) · Right \(right)") }
 }
 
-public struct VideoDetails: Codable, Sendable {
+public struct VideoDetails: Codable, Equatable, Sendable {
     public let codec: String
     public let width: Int
     public let height: Int
@@ -114,7 +114,7 @@ public struct VideoDetails: Codable, Sendable {
     }
 }
 
-public struct CapturedFrame: Sendable {
+public struct CapturedFrame: Equatable, Sendable {
     public let image: URL
     public let seconds: Double
     public let video: VideoDetails

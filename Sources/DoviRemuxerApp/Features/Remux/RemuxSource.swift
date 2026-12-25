@@ -6,7 +6,7 @@ struct RemuxL5Error: LocalizedError, Hashable {
     var errorDescription: String? { message }
 }
 
-struct RemuxSource: Identifiable {
+struct RemuxSource: Identifiable, Equatable {
     let url: URL
     var id: URL { url }
     var inclusion = SourceInclusion()

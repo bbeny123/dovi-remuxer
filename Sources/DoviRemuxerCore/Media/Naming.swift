@@ -10,10 +10,8 @@ public struct MediaName: Sendable {
         // Release names use dots. In a name with spaces, a year is part of the title, as in Blade Runner 2049.
         let removesYear = !stem.contains(where: \.isWhitespace)
         func withoutYear(_ text: String) -> String { removesYear ? Self.withoutYear(text) : text }
-        let episodePattern = #"(?i)\bS([0-9]{1,3})E([0-9]{1,3})\b"#
         let dotted = stem.replacingOccurrences(of: ".", with: " ").replacingOccurrences(of: "_", with: " ")
-        if let regex = try? NSRegularExpression(pattern: episodePattern),
-           let match = regex.firstMatch(in: dotted, range: NSRange(dotted.startIndex..., in: dotted)),
+        if let match = Self.episodePattern?.firstMatch(in: dotted, range: NSRange(dotted.startIndex..., in: dotted)),
            let range = Range(match.range, in: dotted),
            let season = Range(match.range(at: 1), in: dotted), let number = Range(match.range(at: 2), in: dotted) {
             let token = String(format: "S%02dE%02d", Int(dotted[season])!, Int(dotted[number])!)
@@ -25,8 +23,12 @@ public struct MediaName: Sendable {
             year = title == Self.spaces(dotted) ? nil : Self.years(dotted).last.map(String.init)
         }
     }
+    private static let episodePattern = try? NSRegularExpression(pattern: #"(?i)\bS([0-9]{1,3})E([0-9]{1,3})\b"#)
     fileprivate static func years(_ text: String) -> [Substring] {
-        text.split(whereSeparator: \.isWhitespace).filter { $0.wholeMatch(of: #/(?:19|20)[0-9]{2}/#) != nil }
+        text.split(whereSeparator: \.isWhitespace).filter {
+            // Names are parsed often while drawing, where a regex is far slower.
+            $0.utf8.count == 4 && ($0.hasPrefix("19") || $0.hasPrefix("20")) && $0.utf8.allSatisfy { (48...57).contains($0) }
+        }
     }
     private static func withoutYear(_ text: String) -> String {
         guard let year = years(text).last else { return text }

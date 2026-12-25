@@ -193,9 +193,11 @@ import DoviRemuxerCore
     private func readMetadata(_ source: URL, request: Request, context: RemuxModel) async {
         guard let tools = context.tools else { return }
         let runner = ToolRunner(timeout: 30), id = UUID(), stamp = request.stamp
+        let mediaInfoRunner = ToolRunner(timeout: 30), mediaInfoID = UUID()
         request.runner = runner
         context.lightRunners[id] = runner; context.lightInputs[id] = [source]
-        defer { context.lightRunners[id] = nil; context.lightInputs[id] = nil }
+        context.lightRunners[mediaInfoID] = mediaInfoRunner
+        defer { context.lightRunners[id] = nil; context.lightInputs[id] = nil; context.lightRunners[mediaInfoID] = nil }
         let inspector = context.inspectorFor(tools, temp: FileManager.default.temporaryDirectory)
         reads[source]?.status = .reading
         revision += 1
@@ -204,13 +206,14 @@ import DoviRemuxerCore
             let lease = try WorkingSourceLock.protecting(source)
             defer { withExtendedLifetime(lease) {} }
             let video = InfoModel.videoTypes.contains(source.pathExtension.lowercased())
-            let asset = try video ? inspector.inspect(source, runner: runner) { event in
-                Task { @MainActor in context?.append(event) }
-            } : nil
+            let log: LogSink = { event in Task { @MainActor in context?.append(event) } }
+            if video, inspector.cached(source) == nil {
+                Task.detached { inspector.readMediaInfo(source, runner: mediaInfoRunner, log: log) }
+            }
+            defer { mediaInfoRunner.cancel() }
+            let asset = try video ? inspector.inspect(source, runner: runner, log: log) : nil
             // Keep the header with the shared result after the bounded raw-probe cache evicts it.
-            let details = video ? try? VideoDetails.read(source, tools: tools, runner: runner) { event in
-                Task { @MainActor in context?.append(event) }
-            } : nil
+            let details = video ? try? VideoDetails.read(source, tools: tools, runner: runner, log: log) : nil
             try runner.checkCancellation()
             guard try FileStamp(source) == stamp else { throw DoviRemuxerError(localized("File changed while reading metadata.")) }
             return Metadata(stamp: stamp, asset: asset, videoDetails: details)

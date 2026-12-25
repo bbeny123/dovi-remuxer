@@ -138,6 +138,7 @@ import DoviRemuxerCore
         }
         if CommandLine.arguments.contains("--remux-rpu-only") {
             let movie = try remuxL5Fixture(root: root, tools: model.tools!)
+            try await checkRemuxCardUpdates(context: model, root: root, movie: movie)
             try await checkRemuxRPU(model, root: root, movie: movie)
             try await checkRemuxRunL5(context: model, root: root, movie: movie)
             return

@@ -29,11 +29,14 @@ struct RemuxSourceRPUView: View {
     let saveExample: () -> Void
     var inspect: () -> Void = {}
     @State private var json: (identity: String, result: Result<L5Configuration, Error>)?
+    @State private var activation = 0
     private enum L5Selection: Hashable { case mode(RemuxL5Mode), detected }
     private var effective: RemuxRPUOptions { source.effectiveRPU(rules: rules) }
     private var jsonResult: Result<L5Configuration, Error>? { json?.identity == jsonIdentity ? json?.result : nil }
     private var jsonError: Error? { if case .failure(let error) = jsonResult { error } else { nil } }
     private var jsonIdentity: String {
+        // The file can change in another app.
+        _ = activation
         guard effective.l5 == .file, let file = effective.l5File else { return "" }
         let video = source.tracks.first { $0.kind == .video && $0.selected }
         return ((try? FileStamp(file).key) ?? file.path) + "|\(video?.width ?? 0)x\(video?.height ?? 0)"
@@ -130,6 +133,7 @@ struct RemuxSourceRPUView: View {
                 option(.saveRPU, \.saveRPU)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in activation += 1 }
         .task(id: jsonIdentity) {
             json = nil
             guard effective.l5 == .file, let file = effective.l5File else { return }

@@ -27,6 +27,11 @@ enum RemuxRule: CaseIterable, Hashable {
     private let defaultRules: BatchRules
     var detectingL5: URL?
     var items: [RemuxSource] = []
+    /// Reads a source for its card without observing the list. The list updates the card when its source changes.
+    func unobservedItem(_ source: RemuxSource, at index: Int) -> RemuxSource? {
+        if _items.indices.contains(index), _items[index].inclusion === source.inclusion { return _items[index] }
+        return _items.first { $0.inclusion === source.inclusion }
+    }
     @ObservationIgnored var session: SourceSession?
     @ObservationIgnored var deferredInheritance = Set<ObjectIdentifier>()
     var format = OutputFormat.auto
@@ -54,6 +59,7 @@ enum RemuxRule: CaseIterable, Hashable {
     var displayRevision = 0
     @ObservationIgnored var sharedDisplay: DisplayPlanning?
     @ObservationIgnored var planningRead: UUID?
+    @ObservationIgnored var plannedSources: [ObjectIdentifier: (item: RemuxSource, rules: BatchRules, source: RemuxPlanningInput.Source)] = [:]
     var planning: (input: RemuxPlanningInput, result: RemuxPlanningResult)?
 
     init(configuration: Configuration, directories: WorkspaceDirectories? = nil) {

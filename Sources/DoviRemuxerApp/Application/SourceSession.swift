@@ -144,3 +144,6 @@ import DoviRemuxerCore
     var selected = true
     nonisolated init() {}
 }
+extension SourceInclusion: Equatable {
+    nonisolated static func == (a: SourceInclusion, b: SourceInclusion) -> Bool { a === b }
+}
