@@ -5,7 +5,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkRemuxL5Identity(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured), fm = FileManager.default
+        let context = modelCopy(configured), fm = FileManager.default
         let directory = root.appendingPathComponent("remux-l5-identity")
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let source = directory.appendingPathComponent("Movie.mkv")
@@ -37,7 +37,7 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !adopted.busy }
         try expect(adopted.result == nil && adopted.frame != nil && adopted.canUse, "A fresh manual capture clears old samples and permits the replacement source")
 
-        let (gated, gate) = try gatedAuditContext(configured, tool: "ffmpeg", root: directory.appendingPathComponent("during-capture"))
+        let (gated, gate) = try gatedModel(configured, tool: "ffmpeg", root: directory.appendingPathComponent("during-capture"))
         defer { gate.release() }
         let changing = gate.entered.deletingLastPathComponent().appendingPathComponent("Movie.mkv")
         try fm.copyItem(at: root.appendingPathComponent("l5-bars.mkv"), to: changing)
@@ -66,7 +66,7 @@ extension DoviRemuxerAppChecks {
 
     @MainActor private static func checkInspectionSlider(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default
-        let (context, gate) = try gatedAuditContext(configured, tool: "ffmpeg", root: root.appendingPathComponent("inspect-slider"))
+        let (context, gate) = try gatedModel(configured, tool: "ffmpeg", root: root.appendingPathComponent("inspect-slider"))
         defer { gate.release() }
         let wrapper = try String(contentsOf: gate.wrapper, encoding: .utf8)
         try wrapper.replacingOccurrences(of: "os.execv(tool, [tool, *sys.argv[1:]])", with: "raise SystemExit('Capture failed by fixture')")
@@ -104,7 +104,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkRemuxL5Controls(context: RemuxModel, source: URL) async throws {
-        let draft = auditContext(context).remux
+        let draft = modelCopy(context).remux
         draft.items = [RemuxSource(url: source)]; draft.rpu.enabled = true
         let binding = Binding(get: { draft.items[0] }, set: { draft.items[0] = $0 })
         var removed = false

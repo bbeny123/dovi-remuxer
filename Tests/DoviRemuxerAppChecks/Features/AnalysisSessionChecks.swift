@@ -8,7 +8,7 @@ extension DoviRemuxerAppChecks {
         for workspace in ["remux", "remux-drop", "export", "hybrid"] {
             for failing in [false, true] {
                 let directory = root.appendingPathComponent("metadata-session-\(workspace)-\(failing)")
-                let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+                let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
                 defer { gate.release() }
                 let source = directory.appendingPathComponent("Movie.mkv")
                 if failing { try Data("Invalid movie".utf8).write(to: source) }
@@ -61,7 +61,7 @@ extension DoviRemuxerAppChecks {
         for running in [false, true] {
             for change in ["tools", "count"] {
                 let directory = root.appendingPathComponent("remux-l5-session-\(running)-\(change)")
-                let (context, gate) = try gatedAuditContext(configured, tool: "ffmpeg", root: directory)
+                let (context, gate) = try gatedModel(configured, tool: "ffmpeg", root: directory)
                 defer { gate.release() }
                 let source = directory.appendingPathComponent("Movie.mkv")
                 try fm.copyItem(at: movie, to: source)

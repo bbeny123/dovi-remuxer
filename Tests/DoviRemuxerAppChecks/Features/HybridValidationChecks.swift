@@ -58,7 +58,7 @@ extension DoviRemuxerAppChecks {
                    "Input Retry and RPU buttons have matching heights: \(retry.fittingSize.height) / \(rpu.fittingSize.height)")
     }
     @MainActor private static func checkRequiredHybridTools(context configured: RemuxModel, source: URL) throws {
-        let context = auditContext(configured), hybrid = HybridModel(configuration: context.configuration)
+        let context = modelCopy(configured), hybrid = HybridModel(configuration: context.configuration)
         hybrid.load(base: source, donor: nil, context: context, detect: false)
         hybrid.baseRPUState = .present
         hybrid.options.output = .rpu

@@ -5,7 +5,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkSourceControls(context configured: RemuxModel, sources: [URL]) async throws {
-        let context = auditContext(configured), info = InfoModel(), queue = JobQueue()
+        let context = modelCopy(configured), info = InfoModel(), queue = JobQueue()
         let session = context.session
         info.tab = .cuts; info.setInputs(sources, session: session)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 650, height: 500), styleMask: [.titled], backing: .buffered, defer: false)

@@ -34,7 +34,7 @@ extension DoviRemuxerAppChecks {
         try expect(pendingSummary.fittingSize.width == 0, "An incomplete clean source has no misleading OK or redundant unchecked summary")
         try await checkCheckLifecycle(context: context, root: root)
 
-        let (gated, gate) = try gatedAuditContext(context, tool: "dovi_tool", root: root.appendingPathComponent("check-progress"))
+        let (gated, gate) = try gatedModel(context, tool: "dovi_tool", root: root.appendingPathComponent("check-progress"))
         defer { gate.release() }
         let fixture = try RPUFixtures.file("cmv2_9_xml_with_l5_rpu.bin")
         let inputs = ["Active.bin", "Waiting.bin"].map { gate.wrapper.deletingLastPathComponent().appendingPathComponent($0) }

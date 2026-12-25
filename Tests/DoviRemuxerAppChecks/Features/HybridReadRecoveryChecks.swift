@@ -5,7 +5,7 @@ import DoviRemuxerCore
 extension DoviRemuxerAppChecks {
     @MainActor static func checkHybridReadRecovery(context configured: RemuxModel, root: URL) async throws {
         try await checkHybridMetadataDrops(context: configured, root: root)
-        let context = auditContext(configured), fm = FileManager.default
+        let context = modelCopy(configured), fm = FileManager.default
         let directory = root.appendingPathComponent("hybrid-read-recovery")
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let base = directory.appendingPathComponent("Base.mkv"), donor = directory.appendingPathComponent("Donor.mkv")

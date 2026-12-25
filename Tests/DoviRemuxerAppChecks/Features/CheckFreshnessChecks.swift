@@ -3,31 +3,8 @@ import DoviRemuxerCore
 @testable import DoviRemuxerApp
 
 extension DoviRemuxerAppChecks {
-    @MainActor static func checkClippedSubtitleAnchors(context: RemuxModel, root: URL) async throws {
-        let target = root.appendingPathComponent("Clipped target.srt"), reference = root.appendingPathComponent("Clipped reference.srt")
-        try "1\n00:00:00,500 --> 00:00:02,000\nTarget\n".write(to: target, atomically: true, encoding: .utf8)
-        try "1\n00:00:05,000 --> 00:00:05,200\nReference\n".write(to: reference, atomically: true, encoding: .utf8)
-        let model = SubtitleModel()
-        _ = model.acceptDrop([target, reference], session: context.session)
-        try await waitUntil { !model.anyLoading && !model.busy }
-        let a = model.target!, b = model.reference!
-        model.setShift("-1000", for: a)
-        try await waitUntil { !model.busy }
-        model.setAnchor(model.left[0], source: a); model.setAnchor(model.right[0], source: b)
-        model.alignAnchors(.reference)
-        try await waitUntil { !model.busy }
-        try expect(model.offset(for: b) == "-5000" && model.left.first?.start == 0 && model.right.first?.start == 0,
-                   "Reference alignment uses the visible clipped target time without dropping the selected cue")
-        model.setOffset("-5100", for: b)
-        try await waitUntil { !model.busy }
-        model.alignAnchors(.target)
-        try await waitUntil { !model.busy }
-        try expect(a.shift == "-500" && model.left.first?.start == 0 && model.right.first?.start == 0,
-                   "Target alignment uses the visible clipped reference time")
-    }
-
     @MainActor static func checkCheckAvailabilityScope(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured)
+        let context = modelCopy(configured)
         guard let tools = context.tools else { throw DoviRemuxerError("Missing fixture tools") }
         let source = root.appendingPathComponent("Check scope.hevc")
         try FileManager.default.copyItem(at: root.appendingPathComponent("replacement2.hevc"), to: source)
@@ -81,21 +58,9 @@ extension DoviRemuxerAppChecks {
                    "The list drops removed sources from RPU counts before the next scan")
     }
 
-    @MainActor static func checkComparisonShiftRestoration(context: RemuxModel, root: URL) throws {
-        let a = root.appendingPathComponent("A.2024.mkv"), b = root.appendingPathComponent("B.2023.mp4")
-        let info = InfoModel(comparison: true), session = info.localSession
-        session.rememberShift(7, a: a, b: b)
-        info.setInputs([a, b], session: session)
-        info.setComparisonBase(b); info.setComparisonBase(a)
-        try expect(info.comparisonShifts[b] == nil, "Returning to a comparison Base preserves Auto for calculated timing")
-        info.setComparisonShift("9", source: b)
-        info.setComparisonBase(b); info.setComparisonBase(a)
-        try expect(info.comparisonShifts[b] == "9", "Returning to a comparison Base restores an explicit manual shift")
-    }
-
     @MainActor static func checkCheckFreshness(context configured: RemuxModel, root: URL) async throws {
         let directory = root.appendingPathComponent("check-freshness")
-        let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+        let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
         defer { gate.release() }
         let a = directory.appendingPathComponent("A.mkv"), b = directory.appendingPathComponent("B.mkv")
         for file in [a, b] { try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: file) }
@@ -144,7 +109,7 @@ extension DoviRemuxerAppChecks {
     @MainActor static func checkCancelledCheckScope(context configured: RemuxModel, root: URL) async throws {
         guard let tools = configured.tools else { throw DoviRemuxerError("Missing fixture tools") }
         let directory = root.appendingPathComponent("check-cancel-scope")
-        let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+        let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
         defer { gate.release() }
         let a = directory.appendingPathComponent("A.mkv"), b = directory.appendingPathComponent("B.mkv")
         for file in [a, b] { try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: file) }

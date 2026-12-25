@@ -54,7 +54,7 @@ extension DoviRemuxerAppChecks {
 
         for (samePaths, cancelled) in [(false, false), (false, true), (true, false), (true, true)] {
             let folder = directory.appendingPathComponent("in-flight-\(samePaths)-\(cancelled)")
-            let (gated, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: folder)
+            let (gated, gate) = try gatedModel(configured, tool: "ffprobe", root: folder)
             defer { gate.release() }
             let input = folder.appendingPathComponent("Movie.mkv")
             try fm.copyItem(at: source, to: input)

@@ -40,12 +40,7 @@ func fixtureDirectory(in path: String, prefix: String) throws -> URL {
     return directory
 }
 
-if CommandLine.arguments.dropFirst().first == "--interrupt-stage" {
-    try interruptStage(input: URL(fileURLWithPath: CommandLine.arguments[2]), root: URL(fileURLWithPath: CommandLine.arguments[3]),
-                       output: URL(fileURLWithPath: CommandLine.arguments[4]), grouped: CommandLine.arguments[5] == "true")
-}
-
-if try runFocusedChecks(CommandLine.arguments) { exit(0) }
+if try runHelperCommand(CommandLine.arguments) { exit(0) }
 
 let timeoutStart = Date()
 do {
@@ -64,7 +59,6 @@ func expect(_ value: @autoclosure () throws -> Bool, _ message: String, line: In
 
 try checkAppDataStorage(FileManager.default.temporaryDirectory)
 try checkCaches()
-try checkToolDeadlines()
 try checkAnalysis()
 try checkSubtitleWorkshop()
 try checkMediaRules()
@@ -75,7 +69,6 @@ do {
     defer { try? FileManager.default.removeItem(at: folder) }
     try checkDerivedNames(folder)
 }
-try checkLogs()
 try checkSubtitleFilenameTags()
 try checkCommentaryRules()
 try expect(Language.filenameCode("../../outside") == "und", "invalid language metadata cannot become an output path")

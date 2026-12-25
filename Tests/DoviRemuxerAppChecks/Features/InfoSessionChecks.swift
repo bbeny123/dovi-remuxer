@@ -59,7 +59,7 @@ extension DoviRemuxerAppChecks {
 
     @MainActor static func checkInfoStoragePolicy(context configured: RemuxModel, root: URL) async throws {
         let folder = root.appendingPathComponent("info-storage-policy"), fm = FileManager.default
-        let (context, gate) = try gatedAuditContext(configured, tool: "dovi_tool", root: folder)
+        let (context, gate) = try gatedModel(configured, tool: "dovi_tool", root: folder)
         defer { gate.release() }
         let source = folder.appendingPathComponent("Original.bin")
         try fm.copyItem(at: RPUFixtures.file("profile8.bin"), to: source)
@@ -80,7 +80,7 @@ extension DoviRemuxerAppChecks {
 
     @MainActor static func checkInfoToolSession(context configured: RemuxModel, root: URL) async throws {
         let folder = root.appendingPathComponent("info-tool-session"), fm = FileManager.default
-        let (context, gate) = try gatedAuditContext(configured, tool: "mediainfo", root: folder)
+        let (context, gate) = try gatedModel(configured, tool: "mediainfo", root: folder)
         defer { gate.release() }
         let source = folder.appendingPathComponent("Movie.mkv")
         try fm.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: source)
@@ -103,7 +103,7 @@ extension DoviRemuxerAppChecks {
     @MainActor static func checkInfoSourceIdentity(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default
         let directory = root.appendingPathComponent("info-replacement")
-        let (context, gate) = try gatedAuditContext(configured, tool: "mediainfo", root: directory)
+        let (context, gate) = try gatedModel(configured, tool: "mediainfo", root: directory)
         defer { gate.release() }
         let a = directory.appendingPathComponent("A.bin"), b = directory.appendingPathComponent("B.mkv")
         try fm.copyItem(at: RPUFixtures.file("profile8.bin"), to: a)
@@ -119,7 +119,7 @@ extension DoviRemuxerAppChecks {
                    "Whole-report publication rejects replacement of an earlier source and clears the old visible report")
 
         let l5Directory = root.appendingPathComponent("info-l5-replacement")
-        let (l5Context, captureGate) = try gatedAuditContext(configured, tool: "ffmpeg", root: l5Directory, pauseAt: 2)
+        let (l5Context, captureGate) = try gatedModel(configured, tool: "ffmpeg", root: l5Directory, pauseAt: 2)
         defer { captureGate.release() }
         let source = l5Directory.appendingPathComponent("Video.mkv"), fixture = root.appendingPathComponent("l5-bars.mkv")
         try fm.copyItem(at: fixture, to: source)

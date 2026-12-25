@@ -10,7 +10,7 @@ extension DoviRemuxerAppChecks {
             for mutation in mutations {
                 let directory = root.appendingPathComponent("submission-\(exporting)-\(mutation)")
                 let late = mutation == "identification"
-                let (context, gate) = try gatedAuditContext(configured, tool: late ? "mkvmerge" : "ffprobe", root: directory, pauseAt: late ? 1 : 2)
+                let (context, gate) = try gatedModel(configured, tool: late ? "mkvmerge" : "ffprobe", root: directory, pauseAt: late ? 1 : 2)
                 defer { gate.release() }
                 context.configuration.tempDirectory = directory.appendingPathComponent("work").path
                 context.configuration.storage.outputDirectory = directory.appendingPathComponent("output").path

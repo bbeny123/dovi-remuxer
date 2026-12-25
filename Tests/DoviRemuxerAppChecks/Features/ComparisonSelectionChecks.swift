@@ -32,7 +32,7 @@ extension DoviRemuxerAppChecks {
             info.refresh(context: context, queue: queue); try await waitUntil { !info.busy }
         }
         for originals in [false, true] {
-            let context = auditContext(configured), queue = JobQueue()
+            let context = modelCopy(configured), queue = JobQueue()
             let (info, sources, output) = try setup(context, root.appendingPathComponent("comparison-selection-\(originals)"), original: originals)
             try await refresh(info, context, queue)
             let initial = info.comparisonItem(sources[0])?.original
@@ -84,7 +84,7 @@ extension DoviRemuxerAppChecks {
         }
         for scenario in ["selection", "tools"] {
             let directory = root.appendingPathComponent("comparison-queued-\(scenario)")
-            let (context, gate) = try gatedAuditContext(configured, tool: "dovi_tool", root: directory)
+            let (context, gate) = try gatedModel(configured, tool: "dovi_tool", root: directory)
             defer { gate.release() }
             let (info, sources, output) = try setup(context, directory)
             let queue = JobQueue()
@@ -101,5 +101,17 @@ extension DoviRemuxerAppChecks {
             try expect(info.comparison.count == 2 && info.frameReports.count == 2 && info.error == nil,
                        "The current comparison recovers after a queued \(scenario) change")
         }
+    }
+
+    @MainActor static func checkComparisonShiftRestoration(context: RemuxModel, root: URL) throws {
+        let a = root.appendingPathComponent("A.2024.mkv"), b = root.appendingPathComponent("B.2023.mp4")
+        let info = InfoModel(comparison: true), session = info.localSession
+        session.rememberShift(7, a: a, b: b)
+        info.setInputs([a, b], session: session)
+        info.setComparisonBase(b); info.setComparisonBase(a)
+        try expect(info.comparisonShifts[b] == nil, "Returning to a comparison Base preserves Auto for calculated timing")
+        info.setComparisonShift("9", source: b)
+        info.setComparisonBase(b); info.setComparisonBase(a)
+        try expect(info.comparisonShifts[b] == "9", "Returning to a comparison Base restores an explicit manual shift")
     }
 }

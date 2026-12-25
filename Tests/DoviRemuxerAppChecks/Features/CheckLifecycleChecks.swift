@@ -10,7 +10,7 @@ extension DoviRemuxerAppChecks {
         let fixture = try RPUFixtures.file("cmv2_9_xml_with_l5_rpu.bin")
         for change in ["cancel", "disable-all", "change-rule"] {
             let directory = root.appendingPathComponent("check-lifecycle-" + change)
-            let (context, gate) = try gatedAuditContext(configured, tool: "dovi_tool", root: directory)
+            let (context, gate) = try gatedModel(configured, tool: "dovi_tool", root: directory)
             defer { gate.release() }
             let complete = directory.appendingPathComponent("Complete.mkv")
             try fm.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: complete)
@@ -68,7 +68,7 @@ extension DoviRemuxerAppChecks {
 
     @MainActor private static func checkShutdown(context configured: RemuxModel, root: URL, fixture: URL) async throws {
         let directory = root.appendingPathComponent("check-shutdown")
-        let (context, gate) = try gatedAuditContext(configured, tool: "dovi_tool", root: directory)
+        let (context, gate) = try gatedModel(configured, tool: "dovi_tool", root: directory)
         defer { gate.release() }
         let active = directory.appendingPathComponent("Active.bin"), queued = directory.appendingPathComponent("Queued.bin")
         for source in [active, queued] { try FileManager.default.copyItem(at: fixture, to: source) }
@@ -88,7 +88,7 @@ extension DoviRemuxerAppChecks {
         let fm = FileManager.default
         for disable in [false, true] {
             let directory = root.appendingPathComponent("check-extraction-cancel-\(disable)")
-            let (context, gate) = try gatedAuditContext(configured, tool: "dovi_tool", root: directory)
+            let (context, gate) = try gatedModel(configured, tool: "dovi_tool", root: directory)
             defer { gate.release() }
             let source = directory.appendingPathComponent("Movie.hevc")
             try fm.copyItem(at: root.appendingPathComponent("replacement.HEVC"), to: source)
@@ -107,7 +107,7 @@ extension DoviRemuxerAppChecks {
             try expect(!check.busy && check.outcomes.isEmpty,
                        "Finishing an earlier extraction cannot revive full checks cancelled explicitly or by disabling Check")
         }
-        let context = auditContext(configured), check = CheckModel()
+        let context = modelCopy(configured), check = CheckModel()
         let source = root.appendingPathComponent("A.2024.mkv")
         check.perform([source], context: context)
         try await waitUntil { !check.busy }
@@ -121,7 +121,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor private static func checkDisabledSections(context configured: RemuxModel, source: URL) async throws {
-        let context = auditContext(configured), info = InfoModel()
+        let context = modelCopy(configured), info = InfoModel()
         context.session.add([source]); info.inherit(context.session); info.tab = .check
         info.check.refresh([source], context: context)
         try await waitUntil { !info.check.busy }
@@ -145,7 +145,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkAutomaticCheckLifecycle(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured), check = CheckModel()
+        let context = modelCopy(configured), check = CheckModel()
         let source = root.appendingPathComponent("A.2024.mkv"), other = root.appendingPathComponent("l5-bars.mkv")
         check.refresh([source], context: context)
         try await waitUntil { !check.busy }

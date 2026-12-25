@@ -4,7 +4,7 @@ import DoviRemuxerCore
 @testable import DoviRemuxerApp
 
 extension DoviRemuxerAppChecks {
-    @MainActor static func checkFolderDiscovery(context: RemuxModel, root: URL, a: URL, interactive: Bool = true) async throws {
+    @MainActor static func checkFolderDiscovery(context: RemuxModel, root: URL, a: URL) async throws {
         let nested = root.appendingPathComponent("only-nested")
         let video = nested.appendingPathComponent("child/Nested.mkv")
         let direct = root.appendingPathComponent("one/Only.2024.mkv")
@@ -21,8 +21,7 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !context.busy }
         try expect(context.error == nil && context.session.recursive && context.remux.items.map(\.url) == [video] && context.remux.items[0].expanded,
                    "An empty Remux list finds the nested video and enables shared Subfolders")
-        if interactive { try await pressControl("Subfolders", in: window) }
-        else { context.session.recursive = false }
+        try await pressControl("Subfolders", in: window)
         try await waitUntil { !context.session.recursive }
         try expect(!context.busy && context.remux.items.map(\.url) == [video], "Turning off Subfolders starts no scan and keeps the nested source")
         context.remux.items[0].title = "Manual title"; context.remux.items[0].selected = false
@@ -59,8 +58,7 @@ extension DoviRemuxerAppChecks {
         try expect(export.add([nested], context: context), "Export accepts a nested-only folder")
         try await waitUntil { !export.busy }
         try expect(export.error == nil && context.session.recursive && export.items.map(\.url) == [video], "Empty Export automatically searches subfolders")
-        if interactive { try await pressControl("Subfolders", in: window) }
-        else { context.session.recursive = false }
+        try await pressControl("Subfolders", in: window)
         try await waitUntil { !context.session.recursive }
         try expect(!export.busy && export.items.map(\.url) == [video], "Export keeps its sources when Subfolders is turned off")
         export.clear()
@@ -85,7 +83,7 @@ extension DoviRemuxerAppChecks {
         var noFallback = context.configuration
         noFallback.subfolders = false
         noFallback.searchSubfoldersIfEmpty = false
-        let manual = auditContext(context); manual.session = SourceSession(configuration: noFallback)
+        let manual = modelCopy(context); manual.session = SourceSession(configuration: noFallback)
         try expect(manual.dropInputs([nested]), "Remux accepts a folder with automatic discovery off")
         try await waitUntil { !manual.busy }
         try expect(!manual.session.recursive && manual.remux.items.isEmpty, "The configured fallback switch prevents recursive Remux discovery")

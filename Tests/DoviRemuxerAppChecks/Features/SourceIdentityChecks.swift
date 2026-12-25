@@ -8,7 +8,7 @@ extension DoviRemuxerAppChecks {
             for inherit in [false, true] {
                 for replaceBeforeRead in [false, true] {
                     let directory = root.appendingPathComponent("batch-identity-\(exporting)-\(inherit)-\(replaceBeforeRead)")
-                    let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+                    let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
                     defer { gate.release() }
                     let a = directory.appendingPathComponent("A.mkv"), b = directory.appendingPathComponent("B.mkv")
                     for source in [a, b] { try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: source) }
@@ -54,7 +54,7 @@ extension DoviRemuxerAppChecks {
             let a = directory.appendingPathComponent("A.mkv")
             let b = directory.appendingPathComponent("nested/B.mkv"), c = directory.appendingPathComponent("nested/C.mkv")
             for source in [a, b, c] { try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: source) }
-            let context = auditContext(configured), export = ExportModel(configuration: configured.configuration)
+            let context = modelCopy(configured), export = ExportModel(configuration: configured.configuration)
             context.session.recursive = true
             if exporting { export.add([directory], context: context) }
             else { context.dropInputs([directory]) }

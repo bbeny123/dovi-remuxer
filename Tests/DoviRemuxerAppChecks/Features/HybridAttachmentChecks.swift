@@ -4,7 +4,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkHybridAttachmentRefresh(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured), fm = FileManager.default
+        let context = modelCopy(configured), fm = FileManager.default
         context.configuration.hybrid.attachments = .base
         context.configuration.hybrid.output = .mkv
         context.configuration.hybrid.srtAllLanguages = true

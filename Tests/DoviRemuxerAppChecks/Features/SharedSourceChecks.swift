@@ -2,57 +2,13 @@ import Foundation
 import DoviRemuxerCore
 @testable import DoviRemuxerApp
 
-// Gate the real tool until the test has changed the source session or form.
-struct AuditToolGate {
-    let wrapper: URL
-    let entered: URL
-    private let gate: URL
-    init(tool: URL, root: URL, pauseAt: Int = 1, includeVersion: Bool = false) throws {
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        wrapper = root.appendingPathComponent("tool.py")
-        entered = root.appendingPathComponent("entered")
-        gate = root.appendingPathComponent("blocked")
-        try Data().write(to: gate)
-        let paths = String(decoding: try JSONSerialization.data(withJSONObject: [tool.path, gate.path, entered.path], options: .withoutEscapingSlashes), as: UTF8.self)
-        try """
-        #!/usr/bin/env python3
-        import os, sys, time
-        from pathlib import Path
-        tool, gate, entered = \(paths)
-        if (\(includeVersion ? "True" : "False") or sys.argv[1:] != ["-version"]) and Path(gate).exists():
-            counter = Path(gate + '.calls')
-            count = int(counter.read_text()) + 1 if counter.exists() else 1
-            counter.write_text(str(count))
-            if count >= \(pauseAt):
-                Path(entered).touch()
-                while Path(gate).exists():
-                    time.sleep(0.02)
-        os.execv(tool, [tool, *sys.argv[1:]])
-        """.write(to: wrapper, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wrapper.path)
-    }
-    func release() { try? FileManager.default.removeItem(at: gate) }
-}
-
 extension DoviRemuxerAppChecks {
-    @MainActor static func auditContext(_ configured: RemuxModel) -> RemuxModel {
-        let context = RemuxModel()
-        context.configuration = configured.configuration; context.tools = configured.tools
-        return context
-    }
-    @MainActor static func gatedAuditContext(_ configured: RemuxModel, tool: String, root: URL, pauseAt: Int = 1) throws -> (RemuxModel, AuditToolGate) {
-        guard let executable = configured.tools?.paths[tool] else { throw DoviRemuxerError("Missing gated tool") }
-        let context = auditContext(configured), gate = try AuditToolGate(tool: executable, root: root, pauseAt: pauseAt)
-        context.configuration.tools[tool] = gate.wrapper.path
-        context.tools = try Tools(configuration: context.configuration)
-        return (context, gate)
-    }
-    @MainActor static func checkAuditSharedSources(context configured: RemuxModel, root: URL) async throws {
+    @MainActor static func checkSharedSources(context configured: RemuxModel, root: URL) async throws {
         let fixture = root.appendingPathComponent("A.2024.mkv"), fm = FileManager.default
         for exporting in [false, true] {
             for failing in [false, true] {
                 let directory = root.appendingPathComponent("late-\(exporting)-\(failing)")
-                let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+                let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
                 defer { gate.release() }
                 let source = directory.appendingPathComponent("Movie.mkv")
                 try fm.copyItem(at: fixture, to: source)
@@ -82,13 +38,13 @@ extension DoviRemuxerAppChecks {
                            "Remove/re-add without an intermediate UI refresh preserves the new shared inclusion and edits")
             }
         }
-        try await checkAuditAuxiliary(context: configured, root: root, fixture: fixture)
-        try await checkAuditRPUAvailability(context: configured, root: root)
-        try checkAuditHEVCLayerReservations(context: configured, root: root)
+        try await checkLateAuxiliary(context: configured, root: root, fixture: fixture)
+        try await checkSharedRPUAvailability(context: configured, root: root)
+        try checkHEVCLayerReservations(context: configured, root: root)
         print("✓ Shared-source refresh and late metadata/additions passed.")
     }
-    @MainActor private static func checkAuditRPUAvailability(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured), queue = JobQueue(), manager = FileManager.default
+    @MainActor private static func checkSharedRPUAvailability(context configured: RemuxModel, root: URL) async throws {
+        let context = modelCopy(configured), queue = JobQueue(), manager = FileManager.default
         context.configuration.rpuLocation = .temp
         let source = root.appendingPathComponent("Rejected Original.hevc"), invalid = Data("invalid RPU".utf8)
         try manager.copyItem(at: root.appendingPathComponent("replacement2.hevc"), to: source)
@@ -108,8 +64,8 @@ extension DoviRemuxerAppChecks {
                    && (try Data(contentsOf: original)) == invalid,
                    "The queued check finishes without modifying the rejected borrowed file")
     }
-    @MainActor private static func checkAuditHEVCLayerReservations(context configured: RemuxModel, root: URL) throws {
-        let context = auditContext(configured), export = ExportModel(configuration: context.configuration)
+    @MainActor private static func checkHEVCLayerReservations(context configured: RemuxModel, root: URL) throws {
+        let context = modelCopy(configured), export = ExportModel(configuration: context.configuration)
         let source = root.appendingPathComponent("replacement2.hevc")
         guard let tools = context.tools else { throw DoviRemuxerError("Missing tools") }
         var item = ExportSource(url: source)
@@ -128,11 +84,11 @@ extension DoviRemuxerAppChecks {
         try expect(!export.canRun(tools: tools) && (try Data(contentsOf: output)) == sentinel,
                    "Potential runtime EL outputs block Start when a destination already exists")
     }
-    @MainActor private static func checkAuditAuxiliary(context configured: RemuxModel, root: URL, fixture: URL) async throws {
+    @MainActor private static func checkLateAuxiliary(context configured: RemuxModel, root: URL, fixture: URL) async throws {
         let fm = FileManager.default
         for change in ["inclusion", "tools", "tools-failure"] {
             let directory = root.appendingPathComponent("late-auxiliary-\(change)")
-            let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+            let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
             defer { gate.release() }
             let source = directory.appendingPathComponent("Movie.mkv"), extra = directory.appendingPathComponent("Extra.hevc")
             try fm.copyItem(at: fixture, to: source)

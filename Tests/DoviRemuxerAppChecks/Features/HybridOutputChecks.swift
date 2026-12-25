@@ -3,8 +3,8 @@ import DoviRemuxerCore
 @testable import DoviRemuxerApp
 
 extension DoviRemuxerAppChecks {
-    @MainActor static func checkAuditHybridOutputs(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured), fm = FileManager.default
+    @MainActor static func checkHybridOutputs(context configured: RemuxModel, root: URL) async throws {
+        let context = modelCopy(configured), fm = FileManager.default
         let directory = root.appendingPathComponent("hybrid-sidecar-conflict")
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let source = directory.appendingPathComponent("Movie.hevc"), subtitle = directory.appendingPathComponent("Movie.pl.srt")

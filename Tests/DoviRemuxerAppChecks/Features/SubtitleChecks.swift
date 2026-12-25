@@ -8,7 +8,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkSubtitles(_ model: SubtitleModel, context: RemuxModel, root: URL, window: NSWindow, navigation: CheckNavigation) async throws {
-        try await checkSubtitleViewport(root: root, interactive: true)
+        try await checkSubtitleViewport(root: root)
         try await checkSubtitleDiffNavigation(root: root)
         try await checkSubtitleEdits(root: root)
         try await checkSubtitleDrops(context: context, root: root)
@@ -372,5 +372,28 @@ extension DoviRemuxerAppChecks {
         try expect(pending.target === pending.sources.first && pending.target?.document != nil && pending.selectedID == pending.targetID,
                    "Removing the target during import promotes the remaining SRT after it loads")
         print("PASS: independent Target shift/export and Reference pair offsets, both anchor actions, FPS conversion, target switching and import removal")
+    }
+
+    @MainActor static func checkClippedSubtitleAnchors(context: RemuxModel, root: URL) async throws {
+        let target = root.appendingPathComponent("Clipped target.srt"), reference = root.appendingPathComponent("Clipped reference.srt")
+        try "1\n00:00:00,500 --> 00:00:02,000\nTarget\n".write(to: target, atomically: true, encoding: .utf8)
+        try "1\n00:00:05,000 --> 00:00:05,200\nReference\n".write(to: reference, atomically: true, encoding: .utf8)
+        let model = SubtitleModel()
+        _ = model.acceptDrop([target, reference], session: context.session)
+        try await waitUntil { !model.anyLoading && !model.busy }
+        let a = model.target!, b = model.reference!
+        model.setShift("-1000", for: a)
+        try await waitUntil { !model.busy }
+        model.setAnchor(model.left[0], source: a); model.setAnchor(model.right[0], source: b)
+        model.alignAnchors(.reference)
+        try await waitUntil { !model.busy }
+        try expect(model.offset(for: b) == "-5000" && model.left.first?.start == 0 && model.right.first?.start == 0,
+                   "Reference alignment uses the visible clipped target time without dropping the selected cue")
+        model.setOffset("-5100", for: b)
+        try await waitUntil { !model.busy }
+        model.alignAnchors(.target)
+        try await waitUntil { !model.busy }
+        try expect(a.shift == "-500" && model.left.first?.start == 0 && model.right.first?.start == 0,
+                   "Target alignment uses the visible clipped reference time")
     }
 }

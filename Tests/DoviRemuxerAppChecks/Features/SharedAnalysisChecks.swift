@@ -4,7 +4,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkSharedAnalysis(context configured: RemuxModel, root: URL) async throws {
-        let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: root.appendingPathComponent("shared-analysis"))
+        let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: root.appendingPathComponent("shared-analysis"))
         defer { gate.release(); context.analysis.cancel() }
         let sources = ["A.2024.mkv", "B.2023.mp4", "C.2022.ts"].map { root.appendingPathComponent($0) }
         context.session.add(sources)
@@ -83,7 +83,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor private static func checkSharedAnalysisQueue(context configured: RemuxModel, root: URL, sources: [URL]) async throws {
-        let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: root.appendingPathComponent("shared-fifo"))
+        let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: root.appendingPathComponent("shared-fifo"))
         defer { gate.release(); context.analysis.cancel() }
         let hybrid = HybridModel(configuration: context.configuration), export = ExportModel(configuration: context.configuration)
         // A workspace requests metadata before AppView synchronizes the shared worker.
@@ -112,7 +112,7 @@ extension DoviRemuxerAppChecks {
                    "All queued results reach attached workspace lists")
         try expect(textReports(context) == 3, "Earlier requested reports survive changes to the preferred input")
 
-        let (removedContext, removedGate) = try gatedAuditContext(configured, tool: "ffprobe", root: root.appendingPathComponent("shared-queue-removal"))
+        let (removedContext, removedGate) = try gatedModel(configured, tool: "ffprobe", root: root.appendingPathComponent("shared-queue-removal"))
         defer { removedGate.release(); removedContext.analysis.cancel() }
         removedContext.session.add(sources)
         let removalExport = ExportModel(configuration: removedContext.configuration)
@@ -139,7 +139,7 @@ extension DoviRemuxerAppChecks {
 
     @MainActor private static func checkSharedSourceDrops(context configured: RemuxModel, root: URL, sources: [URL]) async throws {
         for exporting in [false, true] {
-            let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: root.appendingPathComponent("shared-drops-\(exporting)"))
+            let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: root.appendingPathComponent("shared-drops-\(exporting)"))
             defer { gate.release(); context.analysis.cancel() }
             let export = ExportModel(configuration: context.configuration)
             func add(_ source: URL) -> Bool {
@@ -187,7 +187,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor private static func checkSharedReportAppend(context configured: RemuxModel, root: URL, sources: [URL]) async throws {
-        let (context, gate) = try gatedAuditContext(configured, tool: "mediainfo", root: root.appendingPathComponent("shared-report-append"))
+        let (context, gate) = try gatedModel(configured, tool: "mediainfo", root: root.appendingPathComponent("shared-report-append"))
         defer { gate.release(); context.analysis.cancel() }
         context.session.add([sources[0]])
         context.analysis.synchronize(context, preferred: [sources[0]], loadAllReports: false)
@@ -210,7 +210,7 @@ extension DoviRemuxerAppChecks {
         let manager = FileManager.default
         for removing in [false, true] {
             let directory = root.appendingPathComponent("shared-report-source-change-\(removing)")
-            let (context, gate) = try gatedAuditContext(configured, tool: "mediainfo", root: directory)
+            let (context, gate) = try gatedModel(configured, tool: "mediainfo", root: directory)
             defer { gate.release(); context.analysis.cancel() }
             let source = directory.appendingPathComponent("Movie.mkv")
             try manager.copyItem(at: sources[0], to: source)
@@ -248,7 +248,7 @@ extension DoviRemuxerAppChecks {
         return context.logs.filter { $0.level == .command && $0.message.contains(executable.path) && !$0.message.contains("--Output=JSON") }.count
     }
     @MainActor private static func checkSharedReport(context configured: RemuxModel, root: URL, source: URL) async throws {
-        let (context, gate) = try gatedAuditContext(configured, tool: "mediainfo", root: root.appendingPathComponent("shared-report"))
+        let (context, gate) = try gatedModel(configured, tool: "mediainfo", root: root.appendingPathComponent("shared-report"))
         defer { gate.release(); context.analysis.cancel() }
         context.session.add([source])
         let info = InfoModel(configuration: context.configuration)
@@ -263,7 +263,7 @@ extension DoviRemuxerAppChecks {
                    "Info joins a prefetched report without another MediaInfo process")
     }
     @MainActor private static func checkSharedAnalysisCancellation(context configured: RemuxModel, root: URL, source: URL) async throws {
-        let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: root.appendingPathComponent("shared-cancellation"))
+        let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: root.appendingPathComponent("shared-cancellation"))
         defer { gate.release(); context.analysis.cancel() }
         let queued = root.appendingPathComponent("B.2023.mp4")
         context.session.add([source, queued])
@@ -286,7 +286,7 @@ extension DoviRemuxerAppChecks {
 
     @MainActor private static func checkCancelledReadAfterReplacement(context configured: RemuxModel, root: URL, sources: [URL]) async throws {
         let directory = root.appendingPathComponent("shared-cancel-replaced")
-        let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+        let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
         defer { gate.release(); context.analysis.cancel() }
         let source = directory.appendingPathComponent("Movie.mkv")
         try FileManager.default.copyItem(at: sources[0], to: source)
@@ -317,7 +317,7 @@ extension DoviRemuxerAppChecks {
     @MainActor private static func checkRunDuringSharedAnalysis(context configured: RemuxModel, root: URL, source: URL) async throws {
         for exporting in [false, true] {
             let directory = root.appendingPathComponent("shared-run-\(exporting)")
-            let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+            let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
             defer { gate.release(); context.analysis.cancel() }
             let queue = JobQueue(), export = ExportModel(configuration: context.configuration)
             context.remux.outputPath = directory.appendingPathComponent("output").path
@@ -344,7 +344,7 @@ extension DoviRemuxerAppChecks {
     @MainActor private static func checkCancelRunDuringSharedAnalysis(context configured: RemuxModel, root: URL, source: URL) async throws {
         for exporting in [false, true] {
             let directory = root.appendingPathComponent("cancel-shared-run-\(exporting)")
-            let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+            let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
             defer { gate.release(); context.analysis.cancel() }
             let queue = JobQueue(), export = ExportModel(configuration: context.configuration)
             context.remux.outputPath = directory.appendingPathComponent("output").path
@@ -379,7 +379,7 @@ extension DoviRemuxerAppChecks {
 
     @MainActor private static func checkSharedAnalysisFailure(context configured: RemuxModel, root: URL, fixture: URL) async throws {
         let directory = root.appendingPathComponent("shared-failure")
-        let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+        let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
         defer { gate.release(); context.analysis.cancel() }
         let source = directory.appendingPathComponent("Recover.mkv")
         try Data("Invalid movie".utf8).write(to: source)

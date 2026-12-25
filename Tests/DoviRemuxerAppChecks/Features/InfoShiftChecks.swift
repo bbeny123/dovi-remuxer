@@ -3,7 +3,7 @@ import DoviRemuxerCore
 @testable import DoviRemuxerApp
 
 extension DoviRemuxerAppChecks {
-    @MainActor static func checkAuditShift(context: RemuxModel, root: URL, fixture: URL) async throws {
+    @MainActor static func checkInfoShift(context: RemuxModel, root: URL, fixture: URL) async throws {
         guard let tools = context.tools else { throw DoviRemuxerError("Shift check requires tools") }
         let service = context.rpuServiceFor(tools, temp: context.configuration.tempURL)
         let runner = ToolRunner(timeout: 30)
@@ -11,7 +11,7 @@ extension DoviRemuxerAppChecks {
         let cleared = try service.edit(repeated, json: Data(#"{"scene_cuts":{"0-24":false}}"#.utf8), runner: runner)
         let cuts = try service.edit(cleared, json: Data(#"{"scene_cuts":{"0-0":true,"5-5":true,"12-12":true,"20-20":true}}"#.utf8), runner: runner)
         let shifted = try service.sync(cuts, baseFrames: 25, shift: -2, runner: runner)
-        let base = root.appendingPathComponent("Shift audit Base.bin"), donor = root.appendingPathComponent("Shift audit Donor.bin")
+        let base = root.appendingPathComponent("Shift Base.bin"), donor = root.appendingPathComponent("Shift Donor.bin")
         try FileManager.default.copyItem(at: cuts, to: base)
         try FileManager.default.copyItem(at: shifted, to: donor)
         let hybrid = HybridModel(configuration: context.configuration), queue = JobQueue()
@@ -125,7 +125,7 @@ extension DoviRemuxerAppChecks {
     @MainActor private static func checkShiftSessionChanges(context configured: RemuxModel, root: URL, cuts: URL, shifted: URL) async throws {
         for change in ["source", "tools", "location", "output-policy", "source-policy", "working", "output"] {
             let directory = root.appendingPathComponent("shift-session-" + change)
-            let (context, gate) = try gatedAuditContext(configured, tool: "dovi_tool", root: directory)
+            let (context, gate) = try gatedModel(configured, tool: "dovi_tool", root: directory)
             defer { gate.release() }
             let base = directory.appendingPathComponent("Base.bin"), donor = directory.appendingPathComponent("Donor.bin")
             try FileManager.default.copyItem(at: cuts, to: base)

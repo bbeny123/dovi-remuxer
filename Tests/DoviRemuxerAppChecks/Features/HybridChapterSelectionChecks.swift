@@ -4,7 +4,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkHybridChapterSelection(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured), fm = FileManager.default
+        let context = modelCopy(configured), fm = FileManager.default
         let directory = root.appendingPathComponent("hybrid-chapter-selection")
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let base = directory.appendingPathComponent("Base.mkv"), donor = directory.appendingPathComponent("Donor.mkv")

@@ -4,7 +4,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkSubtitleFreshness(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured), fm = FileManager.default
+        let context = modelCopy(configured), fm = FileManager.default
         context.configuration.check.disabled = CheckRule.allCases.filter { ![.externalSubtitles, .subtitleSyntax].contains($0) }
         let directory = root.appendingPathComponent("check-subtitle-freshness")
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -81,7 +81,7 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { if case .report = check.outcomes[a] { return !check.busy }; return false }
 
         let batchDirectory = directory.appendingPathComponent("during-batch")
-        let (gated, gate) = try gatedAuditContext(context, tool: "ffprobe", root: batchDirectory, pauseAt: 2)
+        let (gated, gate) = try gatedModel(context, tool: "ffprobe", root: batchDirectory, pauseAt: 2)
         defer { gate.release() }
         let first = batchDirectory.appendingPathComponent("First.mkv"), second = batchDirectory.appendingPathComponent("Second.mkv")
         for file in [first, second] { try fm.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: file) }

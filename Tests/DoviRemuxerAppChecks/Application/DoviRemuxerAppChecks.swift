@@ -50,16 +50,8 @@ import DoviRemuxerCore
         let only = one.appendingPathComponent("Only.2024.mkv")
         let model = await readyModel()
         try expect(model.settingsError == nil, "Config/tools must load")
-        if CommandLine.arguments.contains("--subtitle-viewport-only") {
-            try await checkSubtitleViewport(root: root)
-            return
-        }
-        if CommandLine.arguments.contains("--shared-analysis-only") {
-            try await checkSharedAnalysis(context: model, root: root)
-            return
-        }
         if CommandLine.arguments.contains("--models-only") {
-            try await checkAuditModels(context: model, root: root)
+            try await checkModels(context: model, root: root)
             return
         }
         if CommandLine.arguments.contains("--hybrid-tracks-only") {
@@ -111,13 +103,6 @@ import DoviRemuxerCore
             try await checkComparisonColumn()
             return
         }
-        if CommandLine.arguments.contains("--sources-only") {
-            try await checkSourceHistory(context: model, sources: [a, b, c], extra: only)
-            try await checkFolderDiscovery(context: model, root: root, a: a, interactive: false)
-            try await checkInfoFolders(root: root, a: a, b: b)
-            try await checkRPUCompare(context: model, root: root)
-            return
-        }
         if CommandLine.arguments.contains("--settings-only") {
             try await checkDirectorySession(context: model, root: root)
             try await checkCleanupMenu(context: model, root: root)
@@ -144,8 +129,8 @@ import DoviRemuxerCore
             try await checkRemuxCommandList(root: root)
             return
         }
-        if CommandLine.arguments.contains("--folders-only") || CommandLine.arguments.contains("--folders-model-only") {
-            try await checkFolderDiscovery(context: model, root: root, a: a, interactive: !CommandLine.arguments.contains("--folders-model-only"))
+        if CommandLine.arguments.contains("--folders-only") {
+            try await checkFolderDiscovery(context: model, root: root, a: a)
             try await checkInfoFolders(root: root, a: a, b: b)
             return
         }
@@ -168,7 +153,7 @@ import DoviRemuxerCore
             return
         }
         let subtitlesOnly = CommandLine.arguments.contains("--subtitles-only")
-        let l5Only = CommandLine.arguments.contains("--l5-only") || CommandLine.arguments.contains("--l5-model-only")
+        let l5Only = CommandLine.arguments.contains("--l5-only")
         if !subtitlesOnly && !l5Only && !remuxOnly && !hybridOnly {
             try await checkControlLayout(context: model, root: root, source: a)
             try await checkInlineLayout(context: model, sources: [a, b, c])
@@ -196,8 +181,7 @@ import DoviRemuxerCore
             window.close(); return
         }
         if l5Only {
-            try await checkL5(info, context: model, queue: queue, root: root, window: window, navigation: navigation,
-                             interactive: !CommandLine.arguments.contains("--l5-model-only"))
+            try await checkL5(info, context: model, queue: queue, root: root, window: window, navigation: navigation)
             window.close(); return
         }
         if subtitlesOnly {
@@ -214,16 +198,14 @@ import DoviRemuxerCore
         if remuxOnly { window.close(); return }
         try await checkQueue(model: model, queue: queue, root: root, a: a, window: window) { navigation.section = $0 }
         try await checkInfo(info, context: model, queue: queue, root: root, a: a, b: b, window: window, navigation: navigation)
-        try await checkL5(info, context: model, queue: queue, root: root, window: window, navigation: navigation, interactive: true)
+        try await checkL5(info, context: model, queue: queue, root: root, window: window, navigation: navigation)
         try await checkCheckWorkspace(info, context: model, queue: queue, root: root, a: a, b: b, window: window, navigation: navigation)
         try await checkExport(export, context: model, queue: queue, root: root, a: a, b: b, window: window, navigation: navigation)
         try await checkHybrid(hybrid, context: model, queue: queue, root: root, window: window, navigation: navigation)
         try await checkGenerate(hybrid, context: model, queue: queue, root: root, window: window, navigation: navigation)
         try await checkWatcher(watcher, context: model, root: root, a: a, window: window, navigation: navigation)
-        try await checkSubtitles(subtitles, context: model, root: root, window: window, navigation: navigation)
-        try checkArchive(root, input: a, tools: model.tools!)
         try await checkTemporaryCleanup(context: model, queue: queue, root: root, window: window, navigation: navigation)
         window.close()
-        print("PASS: native navigation and log resizing, preserved forms, smart drops, real remux, sequential queue, snapshots, concurrent inspection, stop/remove/resume, failure continuation and archived logs")
+        print("PASS: native navigation and log resizing, preserved forms, smart drops, real remux, sequential queue, snapshots, concurrent inspection, stop/remove/resume and failure continuation")
     }
 }

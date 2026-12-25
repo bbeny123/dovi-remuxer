@@ -200,7 +200,7 @@ func checkGenerateDestinations(_ root: URL, source: URL, donorRPU: URL, tools: T
 func checkGenerateDependencyDiscovery(_ root: URL) throws {
     let folder = root.appendingPathComponent("path-tools")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let name = "audit-vspipe-" + UUID().uuidString, tool = folder.appendingPathComponent(name)
+    let name = "check-vspipe-" + UUID().uuidString, tool = folder.appendingPathComponent(name)
     try Data("#!/bin/sh\nexit 0\n".utf8).write(to: tool)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
     let previous = ProcessInfo.processInfo.environment["PATH"]

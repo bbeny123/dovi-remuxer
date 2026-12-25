@@ -142,7 +142,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkCheckExtractionScope(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured), info = InfoModel()
+        let context = modelCopy(configured), info = InfoModel()
         guard let tools = context.tools else { throw DoviRemuxerError("Missing extraction tools") }
         let queue = JobQueue(), check = info.check
         let source = root.appendingPathComponent("Check extraction scope.hevc")

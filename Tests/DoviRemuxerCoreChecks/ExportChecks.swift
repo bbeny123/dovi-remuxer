@@ -139,6 +139,7 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     try expect(try ExportPlan(input: txt, asset: nil, options: rateOptions).items.count == 1, "Plain Cuts TXT does not require FPS")
     options.kinds = [.topsubs]; options.outputDirectory = root.appendingPathComponent("export-pgs")
     let sup = root.appendingPathComponent("positioned.sup")
+    try pgsFixture().write(to: sup)
     let pgs = try ExportPlan(input: sup, asset: nil, options: options)
     try checkTopsubsPublication(root, source: sup, asset: nil, tools: tools, runner: runner)
     let pgsFiles = try pgs.task(tools: tools, service: service).run(runner, { _ in })

@@ -6,7 +6,7 @@ extension DoviRemuxerAppChecks {
     @MainActor static func checkMetadataBatchDeadlines(context configured: RemuxModel, root: URL) async throws {
         for workspace in ["Export", "Hybrid", "Info"] {
             let folder = root.appendingPathComponent("metadata-deadline-" + workspace)
-            let (context, gate) = try gatedAuditContext(configured, tool: "mediainfo", root: folder)
+            let (context, gate) = try gatedModel(configured, tool: "mediainfo", root: folder)
             defer { gate.release() }
             let a = folder.appendingPathComponent("First.hevc"), b = folder.appendingPathComponent("Second.hevc")
             for url in [a, b] { try FileManager.default.copyItem(at: root.appendingPathComponent("replacement2.hevc"), to: url) }

@@ -284,7 +284,7 @@ extension DoviRemuxerAppChecks {
                    "L5 presentation changes reuse the same screenshot without tool calls or image writes")
     }
     @MainActor static func checkInfoAnalysisRetry(context configured: RemuxModel, sources: [URL]) async throws {
-        let context = auditContext(configured), info = InfoModel(configuration: configured.configuration)
+        let context = modelCopy(configured), info = InfoModel(configuration: configured.configuration)
         context.session.add(sources)
         context.analysis.synchronize(context, preferred: [], loadAllReports: false)
         context.analysis.cancel()

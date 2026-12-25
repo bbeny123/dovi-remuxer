@@ -4,7 +4,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkBlankOutputDirectories(context configured: RemuxModel, root: URL) throws {
-        let context = auditContext(configured), directories = context.directories
+        let context = modelCopy(configured), directories = context.directories
         let export = ExportModel(configuration: context.configuration, directories: directories.export)
         let hybrid = HybridModel(configuration: context.configuration, directories: directories.hybrid)
         let source = root.appendingPathComponent("replacement2.hevc")

@@ -7,7 +7,7 @@ extension DoviRemuxerAppChecks {
         let fixture = try RPUFixtures.file("profile8.bin")
         do {
             let directory = root.appendingPathComponent("single-comparison-cancellation")
-            let (context, gate) = try gatedAuditContext(configured, tool: "dovi_tool", root: directory)
+            let (context, gate) = try gatedModel(configured, tool: "dovi_tool", root: directory)
             defer { gate.release() }
             let source = directory.appendingPathComponent("Base.bin")
             try FileManager.default.copyItem(at: fixture, to: source)
@@ -27,7 +27,7 @@ extension DoviRemuxerAppChecks {
         }
         for inject in [false, true] {
             let directory = root.appendingPathComponent("comparison-cancellation-\(inject)")
-            let (context, gate) = try gatedAuditContext(configured, tool: "dovi_tool", root: directory)
+            let (context, gate) = try gatedModel(configured, tool: "dovi_tool", root: directory)
             defer { gate.release() }
             let files = ["A.bin", "B.bin", "C.bin"].map { directory.appendingPathComponent($0) }
             let service = configured.rpuServiceFor(configured.tools!, temp: configured.configuration.tempURL)

@@ -7,7 +7,7 @@ extension DoviRemuxerAppChecks {
         for exporting in [false, true] {
             for cancelled in [false, true] {
                 let directory = root.appendingPathComponent("inherit-late-\(exporting)-\(cancelled)")
-                let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+                let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
                 defer { gate.release() }
                 let a = directory.appendingPathComponent("A.mkv"), b = directory.appendingPathComponent("B.mkv")
                 for source in [a, b] { try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: source) }
@@ -44,7 +44,7 @@ extension DoviRemuxerAppChecks {
 
     @MainActor private static func checkInheritedCacheReuse(context configured: RemuxModel, root: URL, exporting: Bool) async throws {
         let directory = root.appendingPathComponent("inherit-cache-\(exporting)")
-        let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+        let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
         defer { gate.release() }
         let a = directory.appendingPathComponent("A.mkv"), b = directory.appendingPathComponent("B.mkv"), c = directory.appendingPathComponent("C.mkv")
         for source in [a, b, c] { try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: source) }
@@ -72,7 +72,7 @@ extension DoviRemuxerAppChecks {
     @MainActor private static func checkHybridInheritedSources(context configured: RemuxModel, root: URL) async throws {
         for changed in [false, true] {
             let directory = root.appendingPathComponent("inherit-hybrid-\(changed)")
-            let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+            let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
             defer { gate.release() }
             let a = directory.appendingPathComponent("A.mkv"), b = directory.appendingPathComponent("B.mkv")
             for source in [a, b] { try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: source) }
@@ -91,7 +91,7 @@ extension DoviRemuxerAppChecks {
             hybrid.inherit(context, deferredOnly: true)
             try expect(!hybrid.busy, "Hybrid consumes inherited changes once")
         }
-        let context = auditContext(configured), hybrid = HybridModel(configuration: configured.configuration)
+        let context = modelCopy(configured), hybrid = HybridModel(configuration: configured.configuration)
         let source = root.appendingPathComponent("A.2024.mkv")
         context.session.add([source])
         hybrid.inherit(context, deferredOnly: true)
@@ -101,7 +101,7 @@ extension DoviRemuxerAppChecks {
 
     @MainActor private static func checkHybridDonorReferenceDuringAnalysis(context configured: RemuxModel, root: URL) async throws {
         let directory = root.appendingPathComponent("inherit-hybrid-donor-reference")
-        let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+        let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
         defer { gate.release() }
         let base = directory.appendingPathComponent("Base.mkv"), donor = directory.appendingPathComponent("Donor.mkv")
         for source in [base, donor] { try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: source) }
@@ -121,7 +121,7 @@ extension DoviRemuxerAppChecks {
     @MainActor private static func checkHybridInheritedIdentity(context configured: RemuxModel, root: URL) async throws {
         for automatic in [false, true] {
             let directory = root.appendingPathComponent("inherit-hybrid-identity-\(automatic)")
-            let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+            let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
             defer { gate.release() }
             let a = directory.appendingPathComponent("A.mkv"), b = directory.appendingPathComponent("B.mkv")
             for source in [a, b] { try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: source) }

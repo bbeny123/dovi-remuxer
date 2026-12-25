@@ -7,7 +7,7 @@ extension DoviRemuxerAppChecks {
         let fm = FileManager.default
         for scenario in ["donor-file", "donor-folder", "base-file"] {
             let directory = root.appendingPathComponent("metadata-drop-" + scenario)
-            let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+            let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
             defer { gate.release(); context.analysis.cancel() }
             let source = root.appendingPathComponent("A.2024.mkv")
             let inputs = directory.appendingPathComponent("inputs")

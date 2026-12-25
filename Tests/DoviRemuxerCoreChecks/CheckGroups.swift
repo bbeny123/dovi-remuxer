@@ -13,11 +13,14 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkGenerateFEL(folder, source: sample!, service: sampleService(folder))
     }),
     ("exports", true, { folder, sample in
-        try checkPGS(folder)
         let service = try sampleService(folder), runner = ToolRunner()
         try checkExports(folder, source: sample!, referenceRPU: service.extract(sample!, sampleSeconds: 2, runner: runner), service: service, runner: runner)
     }),
     ("rpu", true, { try checkRPUService($0, source: $1!) }),
+    ("runner", false, { _, _ in
+        try checkToolDeadlines()
+        try checkLogs()
+    }),
     ("workspace", false, { folder, _ in
         try checkTemporaryStorage(folder)
         try checkMediaRead(folder)
@@ -25,6 +28,7 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkWorkspace(folder)
         try checkPGS(folder)
         try checkHDR10Sample(folder)
+        try checkSDRWatcher(folder)
         try checkTransportAudioRemux(fixtureDirectory(in: folder.path, prefix: "transport-"))
         try checkTrackDescriptions(fixtureDirectory(in: folder.path, prefix: "descriptions-"))
         try checkWorkingFiles(fixtureDirectory(in: folder.path, prefix: "working-files-"))

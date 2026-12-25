@@ -3,7 +3,7 @@ import DoviRemuxerCore
 @testable import DoviRemuxerApp
 
 extension DoviRemuxerAppChecks {
-    @MainActor static func checkAuditModels(context configured: RemuxModel, root: URL) async throws {
+    @MainActor static func checkModels(context configured: RemuxModel, root: URL) async throws {
         let context = RemuxModel()
         context.configuration = configured.configuration; context.tools = configured.tools
         guard let tools = context.tools else { throw DoviRemuxerError("Model checks require tools") }
@@ -64,7 +64,7 @@ extension DoviRemuxerAppChecks {
                    "A new Watcher sample length clears stale attempts and errors")
 
         try await checkDirectoryFallback(context: context, root: root, rpu: rpu)
-        try await checkAuditShift(context: context, root: root, fixture: rpu)
+        try await checkInfoShift(context: context, root: root, fixture: rpu)
         try await checkSubtitlePreviewCancellation(context: context, root: root)
         try await checkSubtitleReload(context: context, root: root)
         try await checkRemuxAuxiliaryCancellation(context: context, root: root)
@@ -76,11 +76,11 @@ extension DoviRemuxerAppChecks {
         try await checkMetadataBatchDeadlines(context: context, root: root)
         try await checkDeferredInheritedSources(context: context, root: root)
         try await checkReplacedBatchSources(context: context, root: root)
-        try await checkAuditSharedSources(context: context, root: root)
+        try await checkSharedSources(context: context, root: root)
         try await checkSubmissionChanges(context: context, root: root)
         try await checkMetadataToolChanges(context: context, root: root)
         try await checkRemuxL5SessionChanges(context: context, root: root)
-        try await checkAuditHybridSources(context: context, root: root)
+        try await checkHybridSources(context: context, root: root)
         try await checkAutomaticCheckLifecycle(context: context, root: root)
         try await checkServiceCaches(context: context, root: root)
         try await checkInfoSourceIdentity(context: context, root: root)
@@ -96,6 +96,6 @@ extension DoviRemuxerAppChecks {
         try await checkGrowingSourceCheck(context: context, root: root)
         try await checkConcurrentProfiles(context: context, root: root)
         try await checkWatcherRefresh(context: context, root: root)
-        print("✓ Audit model regressions: working paths, deferred extraction, Donor detection, Watcher, shift and subtitle preview passed.")
+        print("✓ Model regressions: working paths, deferred extraction, Donor detection, Watcher, shift and subtitle preview passed.")
     }
 }

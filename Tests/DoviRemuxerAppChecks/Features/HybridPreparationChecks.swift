@@ -4,7 +4,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkLostGenerateCandidate(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured), hybrid = HybridModel(configuration: context.configuration), queue = JobQueue()
+        let context = modelCopy(configured), hybrid = HybridModel(configuration: context.configuration), queue = JobQueue()
         let directory = root.appendingPathComponent("lost-generated-rpu"), fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let source = directory.appendingPathComponent("Movie.mov"), cuts = directory.appendingPathComponent("cuts.txt")
@@ -75,7 +75,7 @@ extension DoviRemuxerAppChecks {
         let scenario = "preview-\(generating ? "generate" : "hybrid")-\(change.rawValue)" + (cancelled ? "-cancel" : "")
         let changesMovie = change == .movie, changesPolicy = change == .policy
         let directory = root.appendingPathComponent(scenario), fm = FileManager.default
-        let (context, gate) = try gatedAuditContext(configured, tool: generating ? "mediainfo" : "dovi_tool", root: directory)
+        let (context, gate) = try gatedModel(configured, tool: generating ? "mediainfo" : "dovi_tool", root: directory)
         defer { gate.release() }
         let hybrid = HybridModel(configuration: context.configuration), queue = JobQueue()
         let source = directory.appendingPathComponent(changesMovie ? "Movie.hevc" : generating ? "Movie.mov" : "Original.bin")

@@ -4,7 +4,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkDirectoryFallback(context configured: RemuxModel, root: URL, rpu: URL) async throws {
-        let context = auditContext(configured), fm = FileManager.default
+        let context = modelCopy(configured), fm = FileManager.default
         let folder = root.appendingPathComponent("directory-fallback")
         let first = folder.appendingPathComponent("first"), fallback = folder.appendingPathComponent("fallback")
         let nextLaunch = folder.appendingPathComponent("next-launch"), custom = folder.appendingPathComponent("custom")

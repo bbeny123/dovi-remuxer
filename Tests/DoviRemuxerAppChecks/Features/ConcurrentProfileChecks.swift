@@ -6,7 +6,7 @@ import DoviRemuxerCore
 extension DoviRemuxerAppChecks {
     @MainActor static func checkConcurrentProfiles(context configured: RemuxModel, root: URL) async throws {
         let directory = root.appendingPathComponent("concurrent-profiles")
-        let (context, gate) = try gatedAuditContext(configured, tool: "dovi_tool", root: directory)
+        let (context, gate) = try gatedModel(configured, tool: "dovi_tool", root: directory)
         defer { gate.release() }
         guard let tools = context.tools else { throw DoviRemuxerError("Missing profile tools") }
         let source = directory.appendingPathComponent(String(repeating: "long", count: 53) + ".hevc")
@@ -33,23 +33,5 @@ extension DoviRemuxerAppChecks {
         try expect(results.allSatisfy { $0.dvProfile != nil && !$0.dvUncertain }
                    && commands.withLock { Set($0).count == 2 },
                    "Concurrent profile reads use independent bounded staging paths, including long source names")
-    }
-
-    @MainActor static func checkWatcherRefresh(context configured: RemuxModel, root: URL) async throws {
-        let directory = root.appendingPathComponent("watcher-refresh")
-        let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
-        defer { gate.release() }
-        try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: directory.appendingPathComponent("Movie.mkv"))
-        let watcher = WatcherModel(configuration: context.configuration)
-        watcher.folderPath = directory.path; watcher.options.interval = 0.05; watcher.options.timeout = 30
-        defer { watcher.stop() }
-        watcher.start(context)
-        try await waitUntil { FileManager.default.fileExists(atPath: gate.entered.path) }
-        watcher.refresh(); gate.release()
-        try await waitUntil {
-            watcher.files.first?.result != nil && context.logs.filter { $0.level == .command && $0.stage == "Watcher metadata" }.count >= 2
-        }
-        try expect(watcher.files.first?.error == nil && watcher.files.first?.needsProbe == false,
-                   "Refresh during a real probe discards the old publication and retries the unchanged source")
     }
 }

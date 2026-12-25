@@ -172,7 +172,7 @@ extension DoviRemuxerAppChecks {
 
     @MainActor static func checkWatcherStopAndRestart(context configured: RemuxModel, root: URL) async throws {
         let directory = root.appendingPathComponent("watcher-stop")
-        let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+        let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
         defer { gate.release() }
         let source = directory.appendingPathComponent("Movie.mkv")
         try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: source)
@@ -195,7 +195,7 @@ extension DoviRemuxerAppChecks {
 
     @MainActor static func checkWatcherLimitAndGrowth(context configured: RemuxModel, root: URL) async throws {
         let directory = root.appendingPathComponent("watcher-limit"), fixture = root.appendingPathComponent("A.2024.mkv")
-        let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+        let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
         defer { gate.release() }
         let source = directory.appendingPathComponent("Movie.mkv")
         try FileManager.default.copyItem(at: fixture, to: source)
@@ -217,5 +217,23 @@ extension DoviRemuxerAppChecks {
         let writer = try FileHandle(forWritingTo: growing)
         try writer.seekToEnd(); try writer.write(contentsOf: complete.dropFirst(200)); try writer.close()
         try await waitUntil { watcher.files.contains { $0.url.lastPathComponent == "Growing.mkv" && $0.isReady && $0.error == nil } }
+    }
+
+    @MainActor static func checkWatcherRefresh(context configured: RemuxModel, root: URL) async throws {
+        let directory = root.appendingPathComponent("watcher-refresh")
+        let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
+        defer { gate.release() }
+        try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: directory.appendingPathComponent("Movie.mkv"))
+        let watcher = WatcherModel(configuration: context.configuration)
+        watcher.folderPath = directory.path; watcher.options.interval = 0.05; watcher.options.timeout = 30
+        defer { watcher.stop() }
+        watcher.start(context)
+        try await waitUntil { FileManager.default.fileExists(atPath: gate.entered.path) }
+        watcher.refresh(); gate.release()
+        try await waitUntil {
+            watcher.files.first?.result != nil && context.logs.filter { $0.level == .command && $0.stage == "Watcher metadata" }.count >= 2
+        }
+        try expect(watcher.files.first?.error == nil && watcher.files.first?.needsProbe == false,
+                   "Refresh during a real probe discards the old publication and retries the unchanged source")
     }
 }

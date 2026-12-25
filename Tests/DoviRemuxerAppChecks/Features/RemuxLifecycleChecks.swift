@@ -6,7 +6,7 @@ extension DoviRemuxerAppChecks {
     @MainActor static func checkRemuxAuxiliaryCancellation(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default
         let directory = root.appendingPathComponent("remux-auxiliary-cancellation")
-        let (captureContext, captureGate) = try gatedAuditContext(configured, tool: "ffmpeg", root: directory.appendingPathComponent("capture"))
+        let (captureContext, captureGate) = try gatedModel(configured, tool: "ffmpeg", root: directory.appendingPathComponent("capture"))
         defer { captureGate.release() }
         let video = directory.appendingPathComponent("Movie.mkv")
         try fm.copyItem(at: root.appendingPathComponent("l5-bars.mkv"), to: video)
@@ -21,7 +21,7 @@ extension DoviRemuxerAppChecks {
                    && captureContext.lightRunners.isEmpty && captureContext.lightInputs.isEmpty,
                    "Cancelling auxiliary work stops capture, then releases its shutdown and cleanup registration")
 
-        let (commandContext, commandGate) = try gatedAuditContext(configured, tool: "mkvmerge", root: directory.appendingPathComponent("commands"))
+        let (commandContext, commandGate) = try gatedModel(configured, tool: "mkvmerge", root: directory.appendingPathComponent("commands"))
         defer { commandGate.release() }
         guard let tools = configured.tools else { throw DoviRemuxerError("Missing metadata tools") }
         let asset = try await Task.detached {
@@ -61,7 +61,7 @@ extension DoviRemuxerAppChecks {
         }
         try expect(commandContext.lightRunners.isEmpty && commandContext.lightInputs.isEmpty,
                    "Completed command metadata releases its shutdown and cleanup registration")
-        let (timeoutContext, timeoutGate) = try gatedAuditContext(configured, tool: "mkvmerge", root: directory.appendingPathComponent("timeout"))
+        let (timeoutContext, timeoutGate) = try gatedModel(configured, tool: "mkvmerge", root: directory.appendingPathComponent("timeout"))
         defer { timeoutGate.release() }
         results = [:]
         let timedCommands = Task {
@@ -84,7 +84,7 @@ extension DoviRemuxerAppChecks {
                    "A source timeout preserves later successful commands without cancelling the batch")
         try expect(timeoutContext.lightRunners.isEmpty && timeoutContext.lightInputs.isEmpty,
                    "A batch with a source timeout releases all operation registrations")
-        let (addContext, addGate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory.appendingPathComponent("add"))
+        let (addContext, addGate) = try gatedModel(configured, tool: "ffprobe", root: directory.appendingPathComponent("add"))
         defer { addGate.release() }
         let raw = directory.appendingPathComponent("Added.hevc")
         try fm.copyItem(at: root.appendingPathComponent("replacement2.hevc"), to: raw)

@@ -6,7 +6,7 @@ import DoviRemuxerCore
 extension DoviRemuxerAppChecks {
     @MainActor static func checkAutomaticChecks(context configured: RemuxModel, root: URL, source: URL) async throws {
         try await checkBackgroundChecks(context: configured, root: root, source: source)
-        let context = auditContext(configured), info = InfoModel()
+        let context = modelCopy(configured), info = InfoModel()
         let fixture = try RPUFixtures.file("cmv2_9_xml_with_l5_rpu.bin")
         let raw = ["Inherited A.bin", "Inherited B.bin", "Direct.bin"].map { root.appendingPathComponent($0) }
         for file in raw { try FileManager.default.copyItem(at: fixture, to: file) }
@@ -48,7 +48,7 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !info.check.busy }
         try expect(info.check.selected == selected, "Checking one source does not open its preview")
 
-        let (queued, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: root.appendingPathComponent("check-shared-queue"))
+        let (queued, gate) = try gatedModel(configured, tool: "ffprobe", root: root.appendingPathComponent("check-shared-queue"))
         defer { gate.release(); queued.analysis.cancel() }
         let videos = ["Check A.mkv", "Check B.mkv", "Check C.mkv"].map { root.appendingPathComponent($0) }
         for file in videos { try FileManager.default.copyItem(at: source, to: file) }
@@ -111,7 +111,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor private static func checkBackgroundChecks(context configured: RemuxModel, root: URL, source: URL) async throws {
-        let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: root.appendingPathComponent("background-checks"))
+        let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: root.appendingPathComponent("background-checks"))
         let info = InfoModel(), navigation = CheckNavigation(), queue = JobQueue()
         let first = root.appendingPathComponent("Background A.mkv"), second = root.appendingPathComponent("Background B.mkv")
         for input in [first, second] { try FileManager.default.copyItem(at: source, to: input) }

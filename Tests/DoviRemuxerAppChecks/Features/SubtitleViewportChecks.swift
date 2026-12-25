@@ -111,8 +111,8 @@ extension DoviRemuxerAppChecks {
         print("✓ Timing highlights tags independently, counts matching cues, and navigates one tagged cue at a time.")
     }
 
-    @MainActor static func checkSubtitleViewport(root: URL, interactive: Bool = false) async throws {
-        if interactive { try await checkTimingTags(root: root) }
+    @MainActor static func checkSubtitleViewport(root: URL) async throws {
+        try await checkTimingTags(root: root)
         try await checkSubtitleDiffWidth(root: root)
         try await checkShortFilteredComparison(root: root)
         try await checkUnwrappedCaret(root: root)
@@ -174,7 +174,6 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { verticalScrolls().count == 1 && firstVisibleCue(for: model.target) == comparisonCue }
         print("✓ Compare and both Timing columns return to their visible cues on long variable-height lists.")
 
-        guard interactive else { return }
         window.setContentSize(NSSize(width: 488, height: 340))
         hosting.rootView = AnyView(SubtitleTimingView(model: model, appearance: DiffAppearance()))
         func button(_ title: String) -> NSObject? { windowControl(window, title: title, role: .button) }

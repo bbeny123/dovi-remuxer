@@ -4,7 +4,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkReportFrameTransition(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured), info = InfoModel(), queue = JobQueue()
+        let context = modelCopy(configured), info = InfoModel(), queue = JobQueue()
         let reference = root.appendingPathComponent("Report Reference.bin")
         let first = root.appendingPathComponent("Report First.bin")
         let second = root.appendingPathComponent("Report Second.bin")

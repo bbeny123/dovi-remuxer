@@ -12,7 +12,7 @@ extension DoviRemuxerAppChecks {
         let failure = "#!/bin/sh\nprintf '%s\\n' 'Probe failed by cache fixture' >&2\nexit 2\n"
         try failure.write(to: broken, atomically: true, encoding: .utf8)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: broken.path)
-        let context = auditContext(configured)
+        let context = modelCopy(configured)
         var oldConfiguration = context.configuration
         oldConfiguration.tools["ffprobe"] = broken.path
         let oldTools = try Tools(configuration: oldConfiguration)
@@ -27,7 +27,7 @@ extension DoviRemuxerAppChecks {
         guard case .failure(let oldError as ToolFailure) = oldResult else { throw DoviRemuxerError("An older request must retain its captured tools") }
         try expect(oldError.command.executable == broken && oldError.exitCode == 2, "Older reads execute their own probe")
 
-        let (reloaded, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: folder.appendingPathComponent("reload"))
+        let (reloaded, gate) = try gatedModel(configured, tool: "ffprobe", root: folder.appendingPathComponent("reload"))
         gate.release()
         let warm = reloaded.inspectorFor(reloaded.tools!, temp: folder)
         _ = try await Task.detached { try warm.inspect(source, runner: ToolRunner(timeout: 30)) }.value
@@ -42,7 +42,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor private static func checkRPUServiceSettings(context configured: RemuxModel, folder: URL, root: URL) async throws {
-        let context = auditContext(configured), fm = FileManager.default
+        let context = modelCopy(configured), fm = FileManager.default
         guard let tools = context.tools else { throw DoviRemuxerError("RPU service checks require tools") }
         let temp = folder.appendingPathComponent("temp"), output = folder.appendingPathComponent("output")
         try fm.createDirectory(at: output, withIntermediateDirectories: true)

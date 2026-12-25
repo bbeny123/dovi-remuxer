@@ -4,7 +4,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkHybridSubtitles(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured), hybrid = HybridModel(configuration: context.configuration)
+        let context = modelCopy(configured), hybrid = HybridModel(configuration: context.configuration)
         defer { context.cancelLightOperations() }
         let directory = root.appendingPathComponent("manual-hybrid-srt")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

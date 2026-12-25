@@ -25,6 +25,14 @@ func checkHDR10Sample(_ root: URL) throws {
     print("✓ HDR10 without an RPU passes the DV sample and Watcher.")
 }
 
+func checkSDRWatcher(_ root: URL) throws {
+    let tools = try Tools(configuration: Configuration()), source = root.appendingPathComponent("SDR.mkv")
+    _ = try ToolRunner(timeout: 20).run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=5:duration=1",
+        "-c:v", "libx264", source.path]), job: "fixture", stage: "fixture")
+    let result = try Watcher.probe(source, options: WatcherOptions(), temp: root, tools: tools, runner: ToolRunner(timeout: 5))
+    try expect(result.complete && result.summary == nil && result.videoFrames == 0, "SDR finishes as No DV without a video sample")
+}
+
 func checkWatcher(_ root: URL, source: URL, rpu: URL, service: RPUService, runner: ToolRunner) throws {
     func mixedSummary(_ modern: Int) throws -> RPUSummary {
         try RPUSummary(text: "Frames: 8\nProfile: 8\nDM version: 1 + 2 (CM 2.9 and 4.0)\nv2.9 count: 8\nv4.0 count: \(modern)")

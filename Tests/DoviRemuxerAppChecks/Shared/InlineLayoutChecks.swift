@@ -95,7 +95,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkInfoSourceLayout(context: RemuxModel, sources: [URL], window: NSWindow) async throws {
-        let info = InfoModel(), local = auditContext(context)
+        let info = InfoModel(), local = modelCopy(context)
         let session = local.session
         info.setInputs(sources, session: session); info.tab = .cuts
         let list = NSHostingView(rootView: InfoSourcesView(info: info, context: local, availability: [:], extractAll: {}, extract: { _ in })

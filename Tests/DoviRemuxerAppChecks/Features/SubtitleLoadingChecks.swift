@@ -165,7 +165,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkSubtitlePreviewCancellation(context: RemuxModel, root: URL) async throws {
-        let a = root.appendingPathComponent("Audit target.srt"), b = root.appendingPathComponent("Audit reference.srt")
+        let a = root.appendingPathComponent("Cancelled target.srt"), b = root.appendingPathComponent("Cancelled reference.srt")
         let content = "1\n00:00:01,000 --> 00:00:02,000\nSubtitle\n\n"
         for file in [a, b] { try content.write(to: file, atomically: true, encoding: .utf8) }
         let subtitles = SubtitleModel()

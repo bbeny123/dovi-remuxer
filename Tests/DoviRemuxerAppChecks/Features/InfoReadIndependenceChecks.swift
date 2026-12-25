@@ -6,7 +6,7 @@ extension DoviRemuxerAppChecks {
     @MainActor static func checkInfoReadIndependence(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default, queue = JobQueue()
         let reportFolder = root.appendingPathComponent("info-report-independence")
-        let (reportContext, reportGate) = try gatedAuditContext(configured, tool: "mediainfo", root: reportFolder)
+        let (reportContext, reportGate) = try gatedModel(configured, tool: "mediainfo", root: reportFolder)
         defer { reportGate.release() }
         let source = reportFolder.appendingPathComponent("Bars.mkv")
         try fm.copyItem(at: root.appendingPathComponent("l5-bars.mkv"), to: source)
@@ -20,7 +20,7 @@ extension DoviRemuxerAppChecks {
         try expect(report.reports.count == 1 && report.error == nil, "Choosing an L5 frame keeps a report that is still loading")
 
         let l5Folder = root.appendingPathComponent("info-l5-independence")
-        let (context, gate) = try gatedAuditContext(configured, tool: "ffmpeg", root: l5Folder)
+        let (context, gate) = try gatedModel(configured, tool: "ffmpeg", root: l5Folder)
         defer { gate.release() }
         let video = l5Folder.appendingPathComponent("Bars.mkv")
         try fm.copyItem(at: source, to: video)
@@ -66,7 +66,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkGrowingSourceCheck(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured), check = CheckModel(), folder = root.appendingPathComponent("check-growing")
+        let context = modelCopy(configured), check = CheckModel(), folder = root.appendingPathComponent("check-growing")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let source = folder.appendingPathComponent("Growing.mkv")
         try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: source)

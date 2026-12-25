@@ -26,14 +26,11 @@ suite.add_argument("--log-layout-only", action="store_true", help="Check native 
 suite.add_argument("--log-follow-only", action="store_true", help="Check native log scrolling and Follow settings.")
 suite.add_argument("--hover-help-only", action="store_true", help="Check that visible hover help preserves first-click actions and text-field focus.")
 suite.add_argument("--subtitles-only", action="store_true", help="Run the subtitle workshop journeys only.")
-suite.add_argument("--subtitle-viewport-only", action="store_true", help="Check native subtitle scrolling and view recreation without mouse/focus interaction.")
-suite.add_argument("--folders-model-only", action="store_true", help="Check shared folder discovery without mouse/focus interaction.")
 suite.add_argument("--folders-only", action="store_true", help="Check folder discovery, automatic Subfolders and manual checkbox overrides.")
 suite.add_argument("--settings-only", action="store_true", help="Check persistent defaults and the responsive Settings interface.")
 suite.add_argument("--detection-only", action="store_true", help="Check inherited metadata and single-source expansion across workspaces.")
 suite.add_argument("--export-review-only", action="store_true", help="Check Export analysis, filters, diagnostics and Remux shared validation.")
 suite.add_argument("--commands-only", action="store_true", help="Check asynchronous Remux command previews for multiple sources.")
-suite.add_argument("--sources-only", action="store_true", help="Check shared sources, independent comparison, Auto/manual selections and donor roles.")
 suite.add_argument("--hybrid-only", action="store_true", help="Check the merged workspace, real Generate output, ProRes reuse and replacement cancellation.")
 suite.add_argument("--hybrid-tracks-only", action="store_true", help="Check Hybrid track defaults, section resets, donor timing and Quick/Full alignment.")
 suite.add_argument("--hybrid-l5-only", action="store_true", help="Check Hybrid L5 inspection sheets, cached samples and independent output/analysis settings.")
@@ -43,9 +40,7 @@ suite.add_argument("--remux-only", action="store_true", help="Check unified Remu
 suite.add_argument("--check-only", action="store_true", help="Check shared metadata, cache-only navigation, explicit RPU work and cancellation.")
 suite.add_argument("--info-placeholder-only", action="store_true", help="Check Info tab transitions and cached-report placeholders.")
 suite.add_argument("--l5-only", action="store_true", help="Run L5 auto detection and sample review journeys only.")
-suite.add_argument("--l5-model-only", action="store_true", help="Run L5 workspace state and rendering checks without foreground mouse checks.")
 suite.add_argument("--remux-rpu-only", action="store_true", help="Check Remux RPU rules and real L5 detection on a generated DV8 fixture.")
-suite.add_argument("--shared-analysis-only", action="store_true", help="Check shared source metadata and report prefetch.")
 args = parser.parse_args()
 if args.background_only and not args.sample:
     parser.error("--background-only requires --sample")
@@ -142,7 +137,7 @@ if len(sys.argv) == 2 and (root / "report.hold").exists():
 def run_suite(mode, capture=False):
     with tempfile.TemporaryDirectory(prefix="smart-drop-check-", dir=args.temp_root) as temp:
         root = Path(temp)
-        if mode not in {"--log-layout-only", "--log-follow-only", "--hover-help-only", "--subtitle-viewport-only", "--remux-rpu-only"}:
+        if mode not in {"--log-layout-only", "--log-follow-only", "--hover-help-only", "--remux-rpu-only"}:
             prepare_media_fixtures(root)
         config = root / "config.json"
         config.write_text(json.dumps({

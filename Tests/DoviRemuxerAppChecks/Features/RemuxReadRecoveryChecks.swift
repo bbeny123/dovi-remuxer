@@ -10,7 +10,7 @@ extension DoviRemuxerAppChecks {
             "-map", "0:v", "-map", "0:a", "-c", "copy", "-metadata:s:v:0", "title=Source video", "-metadata:s:a:0", "title=Source audio", input.path]),
             job: "fixture", stage: "fixture")
         for clear in [false, true] {
-            let context = auditContext(configured)
+            let context = modelCopy(configured)
             context.configuration.clearVideoTitle = clear
             context.session.add([input]); context.synchronizeRemuxInputs()
             try await context.readRemuxMetadata(tools: tools, runner: ToolRunner())
@@ -26,7 +26,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkRemuxReadRecovery(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured)
+        let context = modelCopy(configured)
         guard let tools = context.tools else { throw DoviRemuxerError("Missing Remux tools") }
         let input = root.appendingPathComponent("Read recovery.mkv")
         let moved = root.appendingPathComponent("Read recovery.offline")
@@ -117,7 +117,7 @@ extension DoviRemuxerAppChecks {
         try FileManager.default.moveItem(at: moved, to: input)
         // A genuine source timestamp change requires a new probe, which the gate pauses.
         try FileManager.default.setAttributes([.modificationDate: stamp.modified.addingTimeInterval(2)], ofItemAtPath: input.path)
-        let gate = try AuditToolGate(tool: tools["ffprobe"], root: root.appendingPathComponent("read-recovery-gate"))
+        let gate = try ToolGate(tool: tools["ffprobe"], root: root.appendingPathComponent("read-recovery-gate"))
         defer { gate.release() }
         var configuration = context.configuration
         configuration.tools["ffprobe"] = gate.wrapper.path

@@ -5,7 +5,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkSettingsFailures(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured), watcher = WatcherModel(configuration: configured.configuration)
+        let context = modelCopy(configured), watcher = WatcherModel(configuration: configured.configuration)
         let file = root.appendingPathComponent("settings-failures.json")
         context.configuration.watcherFolder = root.path
         try context.configuration.save(to: file)
@@ -101,7 +101,7 @@ extension DoviRemuxerAppChecks {
         try expect(context.settingsError != nil && context.tools == nil,
                    "Successfully saving an invalid tool path still disables tools until corrected")
         guard let ffmpeg = paths?["ffmpeg"] else { throw DoviRemuxerError("Missing fixture FFmpeg") }
-        let gate = try AuditToolGate(tool: ffmpeg, root: root.appendingPathComponent("settings-tool-check"), includeVersion: true)
+        let gate = try ToolGate(tool: ffmpeg, root: root.appendingPathComponent("settings-tool-check"), includeVersion: true)
         defer { gate.release() }
         context.configuration.tools["ffmpeg"] = gate.wrapper.path
         let save = Task { await context.saveSettings() }
@@ -355,7 +355,7 @@ extension DoviRemuxerAppChecks {
     @MainActor static func checkCleanupMenu(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default, folder = root.appendingPathComponent("cleanup-menu")
         try expect(AppDataStorage.root.path.hasPrefix(root.path), "Cleanup checks require isolated App data")
-        let context = auditContext(configured), queue = JobQueue(), source = root.appendingPathComponent("A.2024.mkv")
+        let context = modelCopy(configured), queue = JobQueue(), source = root.appendingPathComponent("A.2024.mkv")
         var artifacts: [URL] = []
         for name in ["session", "default"] {
             let directory = folder.appendingPathComponent(name)

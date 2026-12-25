@@ -4,7 +4,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkComparisonFallbackPolicy(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured), queue = JobQueue(), fm = FileManager.default
+        let context = modelCopy(configured), queue = JobQueue(), fm = FileManager.default
         context.configuration.comparisonAutoShiftFallback = true
         let service = context.rpuServiceFor(context.tools!, temp: context.configuration.tempURL)
         let fixture = try RPUFixtures.file("profile8.bin")
@@ -41,7 +41,7 @@ extension DoviRemuxerAppChecks {
 
         for (queued, storageChange) in [(false, false), (true, false), (true, true)] {
             let directory = root.appendingPathComponent("comparison-policy-\(queued)-\(storageChange)")
-            let (gated, gate) = try gatedAuditContext(configured, tool: "dovi_tool", root: directory)
+            let (gated, gate) = try gatedModel(configured, tool: "dovi_tool", root: directory)
             defer { gate.release() }
             gated.configuration.comparisonAutoShiftFallback = true
             let files = ["A.bin", "B.bin"].map { directory.appendingPathComponent($0) }

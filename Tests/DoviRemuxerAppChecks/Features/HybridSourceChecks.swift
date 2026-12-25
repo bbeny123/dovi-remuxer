@@ -3,8 +3,8 @@ import DoviRemuxerCore
 @testable import DoviRemuxerApp
 
 extension DoviRemuxerAppChecks {
-    @MainActor static func checkAuditHybridSources(context configured: RemuxModel, root: URL) async throws {
-        let context = auditContext(configured), fm = FileManager.default
+    @MainActor static func checkHybridSources(context configured: RemuxModel, root: URL) async throws {
+        let context = modelCopy(configured), fm = FileManager.default
         let source = root.appendingPathComponent("Hybrid L5 source.mkv"), donor = root.appendingPathComponent("Hybrid donor.mkv")
         try fm.copyItem(at: root.appendingPathComponent("l5-bars.mkv"), to: source)
         try fm.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: donor)
@@ -33,21 +33,21 @@ extension DoviRemuxerAppChecks {
         try expect(!hybrid.needsDetection && hybrid.donorAsset?.tracks.first?.sourceStamp == (try? FileStamp(donor)),
                    "Donor refresh installs metadata for the replacement")
 
-        try await checkAuditLateL5(context: configured, root: root)
-        try await checkAuditAnalysisDrop(context: configured, root: root)
-        try await checkAuditDeferredExtraction(context: configured, root: root)
-        try await checkAuditHybridOutputs(context: configured, root: root)
+        try await checkLateL5(context: configured, root: root)
+        try await checkAnalysisDrop(context: configured, root: root)
+        try await checkDeferredExtraction(context: configured, root: root)
+        try await checkHybridOutputs(context: configured, root: root)
         try await checkLostGenerateCandidate(context: configured, root: root)
         try await checkHybridPreviewInputs(context: configured, root: root)
         print("✓ Hybrid source freshness, late L5, analysis replacement and deferred extraction passed.")
     }
-    @MainActor private static func checkAuditLateL5(context configured: RemuxModel, root: URL) async throws {
+    @MainActor private static func checkLateL5(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default
         for analysis in [false, true] {
             // Both kinds share the freshness check and differ only in the settings they write.
             for change in analysis ? ["manual"] : ["source", "manual", "tools", "count"] {
                 let directory = root.appendingPathComponent("late-l5-\(analysis)-\(change)")
-                let (context, gate) = try gatedAuditContext(configured, tool: "ffmpeg", root: directory)
+                let (context, gate) = try gatedModel(configured, tool: "ffmpeg", root: directory)
                 defer { gate.release() }
                 let source = directory.appendingPathComponent("Movie.mkv")
                 try fm.copyItem(at: root.appendingPathComponent("l5-bars.mkv"), to: source)
@@ -76,11 +76,11 @@ extension DoviRemuxerAppChecks {
             }
         }
     }
-    @MainActor private static func checkAuditAnalysisDrop(context configured: RemuxModel, root: URL) async throws {
+    @MainActor private static func checkAnalysisDrop(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default
         for empty in [false, true] {
             let directory = root.appendingPathComponent("analysis-drop-\(empty)")
-            let (context, gate) = try gatedAuditContext(configured, tool: "ffmpeg", root: directory)
+            let (context, gate) = try gatedModel(configured, tool: "ffmpeg", root: directory)
             defer { gate.release() }
             let source = directory.appendingPathComponent("Movie.mkv"), blank = directory.appendingPathComponent("empty")
             try fm.copyItem(at: root.appendingPathComponent("l5-bars.mkv"), to: source)
@@ -100,11 +100,11 @@ extension DoviRemuxerAppChecks {
             try expect(hybrid.l5Detection != nil, "L5 detection can run again after folder discovery")
         }
     }
-    @MainActor private static func checkAuditDeferredExtraction(context configured: RemuxModel, root: URL) async throws {
+    @MainActor private static func checkDeferredExtraction(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default
         for changingDonor in [false, true] {
             let directory = root.appendingPathComponent("deferred-extract-\(changingDonor)")
-            let (context, gate) = try gatedAuditContext(configured, tool: "ffprobe", root: directory)
+            let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
             defer { gate.release() }
             let source = directory.appendingPathComponent("Movie.hevc")
             try fm.copyItem(at: root.appendingPathComponent("replacement2.hevc"), to: source)
