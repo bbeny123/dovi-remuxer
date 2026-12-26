@@ -44,12 +44,13 @@ import DoviRemuxerCore
         return pairKey(first, second)
     }
     private func pairKey(_ a: FileStamp, _ b: FileStamp) -> String { a.key + "|" + b.key }
-    func shift(_ a: URL, _ b: URL) -> Int? { pairKey(a, b).flatMap { shifts[$0]?.value } }
-    func shiftWarning(_ a: URL, _ b: URL) -> String? { pairKey(a, b).flatMap { shifts[$0]?.warning } }
-    func manualShift(_ a: URL, _ b: URL) -> Int? {
-        guard let key = pairKey(a, b), let shift = shifts[key], shift.manual else { return nil }
-        return shift.value
+    private func savedShift(_ a: URL, _ b: URL) -> (value: Int, manual: Bool, warning: String?)? {
+        // Views ask for every source, so skip reading the files when nothing is saved.
+        shifts.isEmpty ? nil : pairKey(a, b).flatMap { shifts[$0] }
     }
+    func shift(_ a: URL, _ b: URL) -> Int? { savedShift(a, b)?.value }
+    func shiftWarning(_ a: URL, _ b: URL) -> String? { savedShift(a, b)?.warning }
+    func manualShift(_ a: URL, _ b: URL) -> Int? { savedShift(a, b).flatMap { $0.manual ? $0.value : nil } }
     func rememberShift(_ shift: Int, warning: String? = nil, a: URL, b: URL) {
         guard let first = try? FileStamp(a), let second = try? FileStamp(b) else { return }
         rememberShift(shift, warning: warning, a: first, b: second)
