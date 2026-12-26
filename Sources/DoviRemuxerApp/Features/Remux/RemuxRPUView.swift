@@ -172,7 +172,9 @@ struct RemuxSourceRPUView: View {
     private func ruleLabel(_ rule: RemuxRule) -> some View {
         HStack(spacing: 4) {
             Text(rule == .l5 ? localized("L5") : localized("L6"))
-            RemuxRuleResetButton(source: $source, rule: rule, alwaysVisible: true).frame(width: 20)
+            RemuxRuleResetButton(source: $source, rule: rule, info: rule == .l5
+                ? localized("Active area (black bars). Keep leaves L5 unchanged. Constant uses fixed margins. JSON file sets L5 per frame range. Detect analyses this source.")
+                : localized("Keep leaves L6 unchanged. Auto uses the RPU, then HDR metadata. Missing values use L1.")).frame(width: 20)
         }.frame(width: 40, alignment: .leading)
     }
 }

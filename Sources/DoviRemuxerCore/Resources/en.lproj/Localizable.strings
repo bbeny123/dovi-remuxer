@@ -58,6 +58,8 @@
 "About Dovi Remuxer" = "About Dovi Remuxer";
 "Absent from both RPUs" = "Absent from both RPUs";
 "Active and queued jobs are protected." = "Active and queued jobs are protected.";
+"Active area (black bars). Keep leaves L5 unchanged. Constant uses the same margins for every source. Detect analyses each source separately." = "Active area (black bars). Keep leaves L5 unchanged. Constant uses the same margins for every source. Detect analyses each source separately.";
+"Active area (black bars). Keep leaves L5 unchanged. Constant uses fixed margins. JSON file sets L5 per frame range. Detect analyses this source." = "Active area (black bars). Keep leaves L5 unchanged. Constant uses fixed margins. JSON file sets L5 per frame range. Detect analyses this source.";
 "Active: %@" = "Active: %@";
 "Add / drop HEVC…" = "Add / drop HEVC…";
 "Add / drop SRT…" = "Add / drop SRT…";
@@ -858,6 +860,7 @@
 "Keep attachments" = "Keep attachments";
 "Keep chapters" = "Keep chapters";
 "Keep chapters (%lld)" = "Keep chapters (%lld)";
+"Keep leaves L6 unchanged. Auto uses the RPU, then HDR metadata. Missing values use L1." = "Keep leaves L6 unchanged. Auto uses the RPU, then HDR metadata. Missing values use L1.";
 "Keep original" = "Keep original";
 "Keep subtitle %@" = "Keep subtitle %@";
 "Keeps the first audio track, plus the first same-language AC-3 or E-AC-3 for TrueHD. Additional languages keep all matching tracks. Track order follows the source unless edited." = "Keeps the first audio track, plus the first same-language AC-3 or E-AC-3 for TrueHD. Additional languages keep all matching tracks. Track order follows the source unless edited.";

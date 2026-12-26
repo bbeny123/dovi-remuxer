@@ -34,12 +34,13 @@ struct DiskSpaceIndicator: View {
             if let folder {
                 if let report {
                     Image(systemName: "folder").font(.body)
-                        .foregroundStyle(report.severity == .error ? Color.red : .orange)
+                        .foregroundStyle(report.severity == .error ? AnyShapeStyle(.orange) : AnyShapeStyle(.foreground))
                         .fastHelp(summary(report)).accessibilityLabel(folder + ". " + summary(report))
                 } else { Image(systemName: "folder").font(.body).accessibilityLabel(folder) }
             } else if let report {
-                Image(systemName: report.severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(report.severity == .error ? Color.red : .orange).fastHelp(help)
+                // An estimate never blocks Run, so it is not shown as an error.
+                Image(systemName: report.severity == .error ? "exclamationmark.triangle.fill" : "internaldrive")
+                    .foregroundStyle(report.severity == .error ? Color.orange : .secondary).fastHelp(help)
                     .accessibilityLabel(help)
                     .font(.system(size: 14)).frame(width: 18, height: 20)
             }

@@ -120,9 +120,8 @@ extension DoviRemuxerAppChecks {
         NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
         for rule in [RemuxRule.l5, .l6] {
             let title = "Use rules: \(rule.title) · \(source.lastPathComponent)"
-            try await waitUntil { controlElement(window.contentView!, title: title) != nil }
-            try expect(controlElement(window.contentView!, title: title).flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == false,
-                       "The inherited \(rule.title) rule keeps a visible disabled reset")
+            try await waitUntil { controlElement(window.contentView!, title: "Information") != nil }
+            try expect(controlElement(window.contentView!, title: title) == nil, "The inherited \(rule.title) rule has nothing to reset")
             draft.items[0].customRules.insert(rule)
             try await pressControl(title, in: window)
             try await waitUntil { !draft.items[0].customRules.contains(rule) }

@@ -152,7 +152,7 @@ private struct RemuxRuleControls: View, Equatable {
                     HStack(spacing: 4) {
                         HStack(spacing: 4) {
                             Text(localized("L5")).fixedSize()
-                            apply(.l5).frame(width: 20)
+                            apply(.l5, info: localized("Active area (black bars). Keep leaves L5 unchanged. Constant uses the same margins for every source. Detect analyses each source separately.")).frame(width: 20)
                         }.frame(width: 40, alignment: .leading)
                         Picker(localized("Shared L5 rule"), selection: l5Rule) {
                             Text(localized("Keep")).frame(width: 70, alignment: .leading).tag(L5Rule.keep)
@@ -171,7 +171,7 @@ private struct RemuxRuleControls: View, Equatable {
                     HStack(spacing: 4) {
                         HStack(spacing: 4) {
                             Text(localized("L6")).fixedSize()
-                            apply(.l6).frame(width: 20)
+                            apply(.l6, info: localized("Keep leaves L6 unchanged. Auto uses the RPU, then HDR metadata. Missing values use L1.")).frame(width: 20)
                         }.frame(width: 40, alignment: .leading)
                         Picker(localized("Shared L6 rule"), selection: $remux.rpu.fixL6) {
                             Text(localized("Keep")).frame(width: 70, alignment: .leading).tag(false)

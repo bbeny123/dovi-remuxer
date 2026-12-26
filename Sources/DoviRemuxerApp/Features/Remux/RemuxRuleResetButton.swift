@@ -4,23 +4,21 @@ import DoviRemuxerCore
 struct RemuxRuleResetButton: View {
     @Binding var source: RemuxSource
     let rule: RemuxRule
-    var alwaysVisible = false
+    /// Shown while the shared rule applies. The button takes its place, so its help includes this text.
+    var info: String? = nil
     @Environment(\.isEnabled) private var isEnabled
 
-    private var custom: Bool { source.customRules.contains(rule) }
-
     var body: some View {
-        if custom || alwaysVisible {
+        if source.customRules.contains(rule) {
             Button { source.customRules.remove(rule) } label: {
                 Image(systemName: "arrow.counterclockwise")
                     .frame(width: 20, height: 20).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).iconHover(custom && isEnabled ? .orange : Color(nsColor: .disabledControlTextColor)).controlSize(.small)
-            .disabled(!custom)
+            .buttonStyle(.plain).iconHover(isEnabled ? .orange : Color(nsColor: .disabledControlTextColor)).controlSize(.small)
             .accessibilityLabel(localized("Use rules: \(rule.title) · \(source.url.lastPathComponent)"))
-            .help(localized("Use the shared \(rule.title) rule. Other edits are preserved."))
+            .help([localized("Use the shared \(rule.title) rule. Other edits are preserved."), info].compactMap { $0 }.joined(separator: "\n\n"))
             .keepsRowHeight()
-        }
+        } else if let info { InfoTip(text: info).keepsRowHeight() }
     }
 }
 
