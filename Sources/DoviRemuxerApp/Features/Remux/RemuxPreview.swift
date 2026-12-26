@@ -25,7 +25,7 @@ struct RemuxPreview: View {
         let snapshot = display ?? remux.displayPlanning
         let current = snapshot.commandsReady
         let previews = snapshot.previews
-        let canCopyCommands = current && model.tools != nil && remux.items.contains { $0.selected && (try? previews[$0.url]?.get()) != nil }
+        let canCopyCommands = model.tools != nil && remux.items.contains { $0.selected && (try? previews[$0.url]?.get()) != nil }
         let requests = current && commandsExpanded && model.tools != nil ? remux.items.filter(\.selected).compactMap { try? previews[$0.url]?.get().request } : []
         VStack(alignment: .leading, spacing: 16) {
             Divider()
@@ -40,9 +40,9 @@ struct RemuxPreview: View {
                     Button(localized("Commands")) { commandsExpanded.toggle() }.buttonStyle(.plain).textHover()
                     InfoTip(text: localized("Plans for selected files, in queue order. Fix RPU first analyses metadata. Commands under ‘Only if RPU is unchanged’ bypass injection; changed RPU requires additional video stages, resolved at runtime. Completed stages are reused when resuming."))
                     Spacer(minLength: 0).contentShape(Rectangle()).onTapGesture { commandsExpanded.toggle() }
-                    Button { Task { await copyCommands(previews) } } label: { Image(systemName: "doc.on.doc") }
+                    Button { Task { await copyCommands() } } label: { Image(systemName: "doc.on.doc") }
                         .buttonStyle(.plain).iconHover()
-                        .controlSize(.small).disabled(!canCopyCommands)
+                        .controlSize(.small).steadyDisabled(!canCopyCommands)
                         .help(localized("Copy commands for valid selected files."))
                         .accessibilityLabel(localized("Copy all Remux commands"))
                 }
@@ -104,7 +104,7 @@ struct RemuxPreview: View {
                                     switch commandResults[item.url] {
                                     case .some((let previous, .success(let values))):
                                         commandPreview(previous, commands: values, pendingL5: needsL5Detection(previous, rules: snapshot.rules))
-                                            .disabled(!snapshot.canCopy(item.url) || previous.request != plan.request || commandTools != model.tools?.paths)
+                                            .steadyDisabled(!snapshot.canCopy(item.url) || previous.request != plan.request || commandTools != model.tools?.paths)
                                     case .some((_, .failure(let error))):
                                         Text(item.url.lastPathComponent).font(.caption.bold())
                                         Text(error.localizedDescription).font(.caption).foregroundStyle(.red).textSelection(.enabled)
@@ -138,7 +138,12 @@ struct RemuxPreview: View {
         { event in Task { @MainActor in model.append(event) } }
     }
 
-    private func copyCommands(_ previews: [URL: Result<RemuxPlan, Error>]) async {
+    private func copyCommands() async {
+        // An edit can still wait for its plan.
+        if !remux.displayPlanning.commandsReady { await remux.refreshPreviews() }
+        let display = remux.displayPlanning
+        guard display.commandsReady else { return }
+        let previews = display.previews
         let rules = remux.rules
         let plans = remux.items.filter(\.selected).compactMap { item in try? previews[item.url]?.get() }
             .map { (plan: $0, pendingL5: needsL5Detection($0, rules: rules)) }

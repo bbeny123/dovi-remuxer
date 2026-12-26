@@ -69,8 +69,9 @@ extension DoviRemuxerAppChecks {
         context.tools = nil
         try expect(!export.canRun(tools: context.tools), "Export blocks submission without tools even with ready metadata")
         try await waitUntil { controlElement(window.contentView!, title: "Check the tool paths in Settings", role: .button) != nil }
-        guard let run = controlElement(window.contentView!, title: "Run / resume") else { throw DoviRemuxerError("Missing Run button") }
-        try expect(controlAttribute(run, "isAccessibilityEnabled") as? Bool == false, "Missing tools disable the native Export Run button")
+        try await waitUntil {
+            controlElement(window.contentView!, title: "Run / resume").flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == false
+        }
         context.tools = savedTools
         export.options.kinds = [.srt, .mp3, .topsubs]
 

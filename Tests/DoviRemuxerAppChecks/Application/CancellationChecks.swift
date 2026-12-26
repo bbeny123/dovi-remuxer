@@ -241,6 +241,8 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { job.events.contains { $0.message == "cancellation gate ready" } }
         for section in [AppSection.remux, .info, .settings, .queue] {
             try await select(section, window: window, navigation: navigation)
+            // Stop appears only for work that lasts.
+            if section == .remux { try await waitUntil { controlElement(window.contentView!, title: "Stop extraction", role: .button) != nil } }
             guard let stop = controlElement(window.contentView!, title: "Stop extraction", role: .button),
                   let queue = windowControl(window, title: "Queue", role: .button) else {
                 throw DoviRemuxerError("Global extraction control disappeared in " + section.title)

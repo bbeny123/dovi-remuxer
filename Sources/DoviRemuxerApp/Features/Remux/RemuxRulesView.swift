@@ -189,7 +189,7 @@ private struct RemuxRuleControls: View, Equatable {
     }
     private func languages(_ title: String, text: Binding<String>, all: Binding<Bool>) -> some View {
         HStack(spacing: 8) {
-            TextField(all.wrappedValue ? localized("All languages") : title,
+            DraftTextField(all.wrappedValue ? localized("All languages") : title,
                       text: Binding(get: { all.wrappedValue ? "" : text.wrappedValue }, set: { text.wrappedValue = $0 }))
                 .disabled(all.wrappedValue).accessibilityLabel(title)
             Toggle(localized("All"), isOn: all).fixedSize().accessibilityLabel(localized("All languages: \(title)"))

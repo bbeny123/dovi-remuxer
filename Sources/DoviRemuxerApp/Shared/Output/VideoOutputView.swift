@@ -22,9 +22,9 @@ struct OutputLocationView: View {
             } else {
                 field(localized("Metadata title")) {
                     OutputNameLayout {
-                        TextField(localized("Metadata title"), text: $options.title)
+                        DraftTextField(localized("Metadata title"), text: $options.title)
                         Text(localized("Filename")).foregroundStyle(.secondary).fixedSize()
-                        TextField(localized("Filename without extension"), text: $options.filename)
+                        DraftTextField(localized("Filename without extension"), text: $options.filename)
                     }
                 }
             }

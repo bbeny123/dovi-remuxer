@@ -19,7 +19,7 @@ struct SubtitleView: View {
     private func addSources(_ history: [SourceSession.Source], plain: Bool, asTarget: Bool = false) -> some View {
         SourceAddButton(sources: history, browse: { model.choose(session: context.session, asTarget: asTarget) },
                         choose: { _ = acceptDrop([$0], asTarget) }, plain: plain)
-            .disabled(model.scanning)
+            .steadyDisabled(model.scanning)
     }
 
     var body: some View {

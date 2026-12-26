@@ -5,11 +5,19 @@ struct HybridView: View {
     @Bindable var hybrid: HybridModel
     let context: RemuxModel
     let queue: JobQueue
+    // A preview read again after an edit usually ends before the change would be noticed.
+    @State private var heldPreview = HeldValue<(preview: HybridPreview?, generation: GeneratePrepared?)>()
+    @State private var heldStates = HeldValue<[URL: RPUAvailability]>()
+    @State private var heldStatuses = HeldValue<[WorkingFileKind: WorkingFileStatus]>()
     @State private var l5Review: (inspection: L5Inspection, analysis: Bool)?
     var body: some View {
         let availability = hybrid.rpuAvailabilityRequest(context)
         let requests = availability?.scope.sources ?? []
-        let states = hybrid.visibleRPUAvailability(availability, queue: queue)
+        let currentStates = hybrid.visibleRPUAvailability(availability, queue: queue)
+        let states = heldStates(currentStates.isEmpty ? nil : currentStates) ?? [:]
+        let sources = [hybrid.base, hybrid.donor], recipe = sources.map { $0?.path ?? "" } + [hybrid.operation.rawValue]
+        let shown = heldPreview(hybrid.prepared == nil && hybrid.generationPrepared == nil ? nil : (hybrid.prepared, hybrid.generationPrepared), for: recipe)
+        let statuses = heldStatuses(hybrid.workingFolder == nil ? nil : hybrid.workingStatuses, for: recipe) ?? hybrid.workingStatuses
         let planning = hybrid.displayPlanning
         let allocations = planning.allocations
         let kinds = hybrid.workingKinds
@@ -23,30 +31,30 @@ struct HybridView: View {
                         .iconHover().disabled(!hybrid.canSwap)
                         .accessibilityLabel(localized("Swap input and donor"))
                     Button { hybrid.extractRPU(context: context, queue: queue) } label: { Image(systemName: "tray.and.arrow.down").frame(width: 24, height: 20) }
-                        .iconHover().disabled(hybrid.busy || !states.values.contains(.missing))
+                        .iconHover().disabled(!states.values.contains(.missing)).steadyDisabled(hybrid.busy)
                         .accessibilityLabel(localized("Extract RPUs"))
                         .help(localized("Extract missing RPU for Base and Donor. Auto sync and Generate may need the full RPU even in Sample mode."))
                 }.buttonStyle(.plain).font(.title3)
                 source(localized("Donor"), url: hybrid.donor, side: 1, request: requests.first { $0.source == hybrid.donor }, state: hybrid.donor.flatMap { states[$0] })
-            }.padding(.horizontal, 16).padding(.vertical, 12).disabled(!hybrid.canEditSources)
+            }.padding(.horizontal, 16).padding(.vertical, 12).steadyDisabled(!hybrid.canEditSources)
             HStack(spacing: 0) {
                 ScrollView { VStack(alignment: .leading, spacing: 16) {
                     operation
                     // Recipe controls also locate downstream checkpoints that need no analysis tools.
                     if hybrid.operation.generates { HybridGenerateOptionsView(hybrid: hybrid, context: context, inspectL5: inspectL5) }
                     if hybrid.donorRPUTimingNeeded {
-                        donorTiming(forTracks: false)
+                        donorTiming(forTracks: false, shown: shown)
                         Divider()
                     }
-                    RPUFixView(options: $hybrid.options.fix, prepared: hybrid.prepared,
+                    RPUFixView(options: $hybrid.options.fix, prepared: shown?.preview,
                                baseRPUAvailable: hybrid.baseRPUAvailable, donorRPUAvailable: hybrid.donorRPUAvailable,
-                               chooseJSON: { hybrid.chooseJSON(l5: $0) }, saveJSON: { hybrid.saveJSON($0, name: $1) }, inspectL5: { inspectL5(false) }, detectL5: { hybrid.detectL5(analysis: false, context: context) }, detectL5Disabled: hybrid.analyzing || hybrid.base == nil, inspectL5Disabled: hybrid.base == nil, l5Error: hybrid.l5Error(analysis: false), resolvedL5: hybrid.generationPrepared?.outputL5, resolvedL5Source: hybrid.generationPrepared?.outputL5Source,
-                               resolvedL5Warning: hybrid.generationPrepared?.outputL5Warning,
+                               chooseJSON: { hybrid.chooseJSON(l5: $0) }, saveJSON: { hybrid.saveJSON($0, name: $1) }, inspectL5: { inspectL5(false) }, detectL5: { hybrid.detectL5(analysis: false, context: context) }, detectL5Disabled: hybrid.base == nil, detectingL5: hybrid.analyzing, inspectL5Disabled: hybrid.base == nil, l5Error: hybrid.l5Error(analysis: false), resolvedL5: shown?.generation?.outputL5, resolvedL5Source: shown?.generation?.outputL5Source,
+                               resolvedL5Warning: shown?.generation?.outputL5Warning,
                                sourceCount: [hybrid.base, hybrid.donor].compactMap { $0 }.count).disabled(hybrid.rpuSource == nil)
-                }.padding([.horizontal, .bottom], 20).padding(.top, 8).disabled(hybrid.busy) }.frame(width: 340)
+                }.padding([.horizontal, .bottom], 20).padding(.top, 8).steadyDisabled(hybrid.busy) }.frame(width: 340)
                 Divider()
                 ScrollView { VStack(alignment: .leading, spacing: 16) {
-                    output
+                    output(shown)
                     if [.mkv, .mp4].contains(hybrid.resolvedOutput) {
                         DisclosureGroup(isExpanded: $hybrid.tracksExpanded) {
                             if hybrid.tracksExpanded { HybridTracksView(hybrid: hybrid, session: context.session).padding(.top, 8) }
@@ -60,7 +68,7 @@ struct HybridView: View {
                                 }
                                 Spacer(minLength: 0)
                                 if hybrid.donorTimingNeeded && !hybrid.donorRPUTimingNeeded {
-                                    donorTiming(forTracks: true).fixedSize(horizontal: true, vertical: false)
+                                    donorTiming(forTracks: true, shown: shown).fixedSize(horizontal: true, vertical: false)
                                 }
                                 if hybrid.hasDonorTracks {
                                     if hybrid.donorTimingNeeded && !hybrid.donorRPUTimingNeeded {
@@ -92,7 +100,7 @@ struct HybridView: View {
                             WorkingFilesView(options: $hybrid.options.remux.workingFiles, kinds: kinds,
                                              locations: [(base, outputDirectory)],
                                              temp: workingDirectory,
-                                             statuses: hybrid.workingStatuses, allocations: allocations)
+                                             statuses: statuses, allocations: allocations)
                         }
                     }
                     DisclosureSection(localized("Output files")) {
@@ -112,7 +120,7 @@ struct HybridView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                }.padding([.horizontal, .bottom], 20).padding(.top, 8).disabled(hybrid.busy) }.frame(minWidth: 610, idealWidth: 740)
+                }.padding([.horizontal, .bottom], 20).padding(.top, 8).steadyDisabled(hybrid.busy) }.frame(minWidth: 610, idealWidth: 740)
             }
         }.onAppear { hybrid.inherit(context) }
         .task(id: availability) { await hybrid.refreshRPUAvailability(availability, context: context) }
@@ -218,8 +226,8 @@ struct HybridView: View {
             Divider()
         }
     }
-    private func donorTiming(forTracks: Bool) -> some View {
-        let shift = hybrid.generationPrepared?.donorShift ?? hybrid.detectedShift ?? hybrid.prepared?.automaticShift
+    private func donorTiming(forTracks: Bool, shown: (preview: HybridPreview?, generation: GeneratePrepared?)?) -> some View {
+        let shift = shown?.generation?.donorShift ?? hybrid.detectedShift ?? shown?.preview?.automaticShift
         let placeholder = shift.map { localized("Auto: \($0)") } ?? localized("Auto")
         let purpose = forTracks
             ? localized("Aligns Donor audio, subtitles and chapters with Base.")
@@ -238,16 +246,17 @@ struct HybridView: View {
                 Text(localized("Detect"))
             } primaryAction: {
                 hybrid.calculateShift(full: hybrid.donorRPUTimingNeeded && !hybrid.operation.generates, context: context, queue: queue)
-            }.fixedSize().disabled(hybrid.analyzing)
+            }.fixedSize().steadyDisabled(hybrid.analyzing)
         }
     }
-    private var output: some View {
+    private func output(_ shown: (preview: HybridPreview?, generation: GeneratePrepared?)?) -> some View {
+        let prepared = shown?.preview
         let showFPS = hybrid.base != nil && (hybrid.asset?.tracks.video?.frameRate.flatMap({ try? MediaTime.fps($0) }) == nil || !hybrid.options.fps.isEmpty)
-        let baseProfile = hybrid.prepared?.baseProfile ?? hybrid.generationPrepared?.summary?.profile ?? hybrid.asset?.tracks.video?.dvProfile
+        let baseProfile = prepared?.baseProfile ?? shown?.generation?.summary?.profile ?? hybrid.asset?.tracks.video?.dvProfile
         let replacesFEL = hybrid.operation.method == .replace && hybrid.rpuSource != nil && hybrid.rpuSource != .base && baseProfile == 7
         let donorProfile = hybrid.donorAsset?.tracks.video?.dvProfile
-        let removesEL = hybrid.resolvedOutput != .rpu && (hybrid.prepared?.losesEL == true
-            || hybrid.prepared == nil && replacesFEL && (hybrid.rpuSource == .generate || donorProfile != nil && donorProfile != 7))
+        let removesEL = hybrid.resolvedOutput != .rpu && (prepared?.losesEL == true
+            || prepared == nil && replacesFEL && (hybrid.rpuSource == .generate || donorProfile != nil && donorProfile != 7))
         let reviewEL = hybrid.resolvedOutput != .rpu && replacesFEL && !removesEL
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
@@ -261,7 +270,7 @@ struct HybridView: View {
                         tip: localized("The preview estimates the frame count. Video samples may end early to preserve frame order. Auto sync may need the full RPU.")).fixedSize()
                 }
             }.frame(minHeight: 24)
-            if removesEL || reviewEL || hybrid.prepared != nil || showFPS {
+            if removesEL || reviewEL || prepared != nil || showFPS {
                 HStack(spacing: 8) {
                     if removesEL {
                         Label(localized("EL will be removed"), systemImage: "exclamationmark.triangle.fill")
@@ -271,7 +280,7 @@ struct HybridView: View {
                         Label(localized("Check EL compatibility"), systemImage: "exclamationmark.triangle.fill")
                             .font(.headline).foregroundStyle(.orange).lineLimit(1)
                             .fastHelp(localized("Replacing with Profile 8 removes EL (FEL/MEL). Profile 7 can preserve EL, but its reconstruction metadata must match Base. Transfer levels keeps Base reconstruction metadata."))
-                    } else if let prepared = hybrid.prepared {
+                    } else if let prepared {
                         Text(prepared.summary.profileName + " · " + hybrid.outputFrameCount(prepared.frames))
                             .font(.headline).foregroundStyle(.purple)
                     } else {

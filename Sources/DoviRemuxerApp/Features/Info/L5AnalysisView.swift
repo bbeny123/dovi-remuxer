@@ -30,11 +30,11 @@ struct L5AnalysisView: View {
             if let result = info.l5Detection { samples(result) }
             HStack(spacing: 8) {
                 Text(localized("Frame ≈")).foregroundStyle(.secondary)
-                AnalysisTextField("1000", value: $info.captureIndex) { info.perform(.capture, context: context, queue: queue) }.frame(width: 85).disabled(info.busy).accessibilityLabel(localized("L5 frame number"))
+                AnalysisTextField("1000", value: $info.captureIndex) { info.perform(.capture, context: context, queue: queue) }.frame(width: 85).steadyDisabled(info.busy).accessibilityLabel(localized("L5 frame number"))
                 Slider(value: Binding(get: { max(0, min(Double(info.captureIndex), info.captureSliderMaximum)) }, set: { info.captureIndex = Int($0) }),
                        in: 0...info.captureSliderMaximum, onEditingChanged: { editing in
                     if !editing { info.perform(.capture, context: context, queue: queue) }
-                }).disabled(info.busy || info.captureDuration == nil || !canAutoDetect).accessibilityLabel(localized("L5 sample position"))
+                }).steadyDisabled(info.busy).disabled(info.captureDuration == nil || !canAutoDetect).accessibilityLabel(localized("L5 sample position"))
                 L5SampleControls(actions: info.l5SampleActions,
                     unavailable: info.busy ? localized("Loading frame…") : info.captureSource == nil ? localized("Add source…")
                         : context.tools == nil ? localized("Tools unavailable") : nil, loading: info.busy,
@@ -49,7 +49,7 @@ struct L5AnalysisView: View {
             if let frame = info.captured, let source = info.captureSource {
                 L5PreviewView(frame: frame, area: $info.area, source: source, preferences: context.l5Preview,
                     defaults: context.configuration.l5Preview, detected: info.captureDetected, issue: info.l5PreviewIssue)
-                    .disabled(info.busy)
+                    .steadyDisabled(info.busy)
                     .frame(minHeight: 240)
             } else if info.busy {
                 L5LoadingPreview()
@@ -85,7 +85,7 @@ struct L5AnalysisView: View {
                     .font(.callout).fixedSize().padding(10)
                     .background(info.selectedL5Sample == index ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 7))
                     .contentShape(Rectangle())
-                }.buttonStyle(.plain).buttonHover().disabled(info.busy)
+                }.buttonStyle(.plain).buttonHover().steadyDisabled(info.busy)
                     .accessibilityLabel(localized("L5 sample \(index + 1)"))
                     .accessibilityValue(issue ?? sample.area?.text ?? localized("Inconclusive"))
             }

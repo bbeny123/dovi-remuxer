@@ -11,7 +11,7 @@ struct RemuxView: View {
                     RemuxSourcesView(model: model, remux: model.remux, display: display).padding(16)
                         .containerRelativeFrame(model.remux.items.isEmpty ? .vertical : [])
                 }.frame(minWidth: 610, idealWidth: 740)
-                .disabled(model.preparingSubmission || model.busy && !model.readingMetadata && model.remux.detectingL5 == nil)
+                .steadyDisabled(model.preparingSubmission || model.busy && !model.readingMetadata && model.remux.detectingL5 == nil)
             } detail: {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -19,7 +19,7 @@ struct RemuxView: View {
                         RemuxPreview(model: model, remux: model.remux, display: display)
                     }.padding(16)
                 }.frame(minWidth: 340, idealWidth: model.rulesColumnSize.value, maxWidth: 480)
-                .disabled(model.preparingSubmission || model.busy && !model.readingMetadata)
+                .steadyDisabled(model.preparingSubmission || model.busy && !model.readingMetadata)
             }
         }
         .background(.background)
@@ -50,7 +50,7 @@ struct RemuxSourcesView: View {
                     if !model.busy { model.statusMessage = nil }
                 }, add: model.chooseInput,
                 useHistory: { model.dropInputs([$0]) })
-            .disabled(remux.detectingL5 != nil)
+            .steadyDisabled(remux.detectingL5 != nil)
             if remux.items.isEmpty {
                 AnalysisPlaceholder(title: model.busy ? localized("Reading sources…") : localized("Add videos or folders"), symbol: "folder.badge.plus",
                                     detail: localized("Drop files here or choose Add. Expand a source to edit its tracks and output settings."),
@@ -79,7 +79,7 @@ struct RemuxSourcesView: View {
                                                 model.session.availableHistory(excluding: source.tracks.map(\.source), types: hevc ? ["hevc"] : ["srt"])
                                             })
                         }.equatable()
-                            .disabled(remux.detectingL5 == source.url)
+                            .steadyDisabled(remux.detectingL5 == source.url)
                     }
                 }
             }

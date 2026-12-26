@@ -99,14 +99,18 @@ import DoviRemuxerCore
         readyForRemux && remux.settingsError == nil && !remux.items.contains { $0.selected && $0.status == .failed }
     }
     var canRun: Bool { canRun(using: remux.displayPlanning) }
-    func canRun(using display: RemuxWorkspace.DisplayPlanning) -> Bool {
+    /// With `planningPending`, sources that are still being planned count as runnable. Submission plans them again.
+    func canRun(using display: RemuxWorkspace.DisplayPlanning, planningPending: Bool = false) -> Bool {
         guard readyForRemux, display.settingsError == nil else { return false }
-        let previews = display.currentResult?.previews ?? [:]
+        let previews = (display.currentResult ?? (planningPending ? display.result : nil))?.previews ?? [:]
         return remux.items.lazy.filter(\.selected).allSatisfy { item in
             if item.status == .pending || item.status == .reading { return true }
             guard item.asset != nil, item.status == .ready else { return false }
-            if case .success = previews[item.url] { return true }
-            return false
+            switch previews[item.url] {
+            case .success: return true
+            case .failure: return false
+            case nil: return planningPending
+            }
         }
     }
     func append(_ event: LogEvent) { log.append([event]) }

@@ -36,7 +36,8 @@ struct TextDiffView<Leading: View>: View {
 
     var body: some View {
         let input = TextDiffInput(texts: texts, level: level, compares: compares)
-        let current = prepared?.input == input ? prepared : nil
+        // The previous text stays until the new one is ready.
+        let current = prepared.flatMap { $0.input.level == level && $0.input.texts.count == texts.count ? $0 : nil }
         let showsDifferences = compares && texts.count > 1
         return VStack(spacing: 6) {
             if showsLeadingControls || showsDifferences {
@@ -54,7 +55,12 @@ struct TextDiffView<Leading: View>: View {
         }
         .onChange(of: preferences.onlyDifferences) { navigation = nil }
         .task(id: input) {
-            prepared = nil; navigation = nil
+            navigation = nil
+            let expiry = Task {
+                do { try await Task.sleep(for: steadyDelay) } catch { return }
+                prepared = nil
+            }
+            defer { expiry.cancel() }
             let result = await prepareTextDiff(input)
             guard !Task.isCancelled else { return }
             prepared = result

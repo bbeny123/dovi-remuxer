@@ -207,7 +207,7 @@ struct RemuxSourceCard: View {
     private func field(_ label: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(label).font(.caption).foregroundStyle(.secondary)
-            TextField(label, text: text).textFieldStyle(.roundedBorder)
+            DraftTextField(label, text: text).textFieldStyle(.roundedBorder)
         }
     }
 
@@ -303,7 +303,7 @@ private struct RemuxTrackRow: View, Equatable {
                 }
             }.frame(height: 22)
             HStack {
-                TextField(localized("Track title"), text: current.title)
+                DraftTextField(localized("Track title"), text: current.title)
                 TrackLanguageField(track: current).frame(width: 48)
                 Toggle(localized("Default"), isOn: current.isDefault).toggleStyle(.checkbox)
                 if track.kind == .subtitles { Toggle(localized("Forced"), isOn: current.forced).toggleStyle(.checkbox) }

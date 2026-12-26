@@ -22,7 +22,7 @@ struct CheckView: View {
                         SourceAddButton(sources: context.session.availableHistory(excluding: info.comparisonSources, types: InfoModel.types),
                                         browse: { info.chooseComparisonInputs(context.session) },
                                         choose: { _ = info.acceptDrop([$0], session: context.session) })
-                            .disabled(info.scanning)
+                            .steadyDisabled(info.scanning)
                         batchRPUAction(availability)
                     }
                     if !info.comparisonSources.isEmpty {
@@ -59,7 +59,7 @@ struct CheckView: View {
                 HybridDonorBadge(source: source, session: context.session)
                 if case .failure(let error) = check.outcomes[source] {
                     Button { check.retry(source, context: context) } label: { CheckStatusBadge(status: .error, retry: true) }
-                        .buttonStyle(.plain).buttonHover().disabled(check.busy || context.tools == nil)
+                        .buttonStyle(.plain).buttonHover().disabled(context.tools == nil).steadyDisabled(check.busy)
                         .help(error.localizedDescription + "\n" + localized("Retry checks for this source"))
                         .accessibilityLabel(localized("Retry check for \(source.lastPathComponent)"))
                 } else if status == .ok || status == .skipped, let status {
@@ -122,7 +122,7 @@ struct CheckView: View {
                     ContentUnavailableView {
                         Label(localized("Could not check source"), systemImage: "exclamationmark.triangle")
                     } description: { Text(error.localizedDescription).textSelection(.enabled) }
-                    actions: { Button(localized("Retry")) { check.retry(source, context: context) }.disabled(check.busy || context.tools == nil) }
+                    actions: { Button(localized("Retry")) { check.retry(source, context: context) }.disabled(context.tools == nil).steadyDisabled(check.busy) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     AnalysisPlaceholder(title: check.busy ? localized("Checking…") : localized("Waiting for analysis"), symbol: "checkmark.shield",
@@ -233,7 +233,7 @@ struct CheckView: View {
                 if group == .subtitles {
                     Button { check.refreshSubtitles(source, context: context) } label: { Image(systemName: "arrow.clockwise") }
                         .buttonStyle(.plain).iconHover(.secondary)
-                        .disabled(check.busy || report.externalSubtitles == nil)
+                        .disabled(report.externalSubtitles == nil).steadyDisabled(check.busy)
                         .help(localized("Refresh subtitles")).accessibilityLabel(localized("Refresh subtitles"))
                 }
                 Spacer(minLength: 0).contentShape(Rectangle()).onTapGesture { expanded.wrappedValue.toggle() }

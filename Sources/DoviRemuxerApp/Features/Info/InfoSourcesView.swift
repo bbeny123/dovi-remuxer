@@ -18,7 +18,7 @@ struct InfoSourcesView: View {
                 SourceAddButton(sources: session.availableHistory(excluding: info.comparisonSources, types: InfoModel.types),
                                 browse: { info.chooseComparisonInputs(session) },
                                 choose: { _ = info.acceptDrop([$0], session: session) })
-                    .disabled(info.scanning)
+                    .steadyDisabled(info.scanning)
                 RPUExtractionButton(count: missing, action: extractAll)
                     .help(localized("Extract missing RPU for all listed sources, using the selected sample range."))
             }

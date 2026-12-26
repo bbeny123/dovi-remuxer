@@ -208,6 +208,11 @@ extension RemuxWorkspace {
         }
         display.statuses = outputJobStatuses(display.result)
         display.previews = presentedPreviews(display.result, statuses: display.statuses)
+        if !display.commandsReady, let queue {
+            for (source, preview) in display.previews {
+                if case .failure(let error) = preview, let plan = display.result?.plans[source], queue.releasedOutput(error) { display.previews[source] = .success(plan) }
+            }
+        }
         return display
     }
     var previews: [URL: Result<RemuxPlan, Error>] { currentPlanning?.previews ?? [:] }

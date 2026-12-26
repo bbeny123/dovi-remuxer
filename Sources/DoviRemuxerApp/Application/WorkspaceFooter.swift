@@ -9,6 +9,8 @@ struct WorkspaceFooter: View {
     @Binding var auxiliaryNavigation: AuxiliaryNavigation
     let models: WorkspaceModels
     let cleanupStatus: String?
+    @State private var heldError = HeldValue<String>()
+    @State private var dismissals = 0
     private var info: InfoModel { models.info }
     private var comparison: InfoModel { models.comparison }
     private var subtitles: SubtitleModel { models.subtitles }
@@ -21,33 +23,39 @@ struct WorkspaceFooter: View {
         let actions = cancellationActions
         let planning = section == .hybrid ? hybrid.displayPlanning : nil
         let validationError = validationError(display, hybrid: planning)
-        let currentFeedback = feedback(validationError)
+        var currentFeedback = feedback(validationError)
+        // A repeated preview clears its error and often reports it again.
+        currentFeedback.error = heldError(currentFeedback.error, for: "\(section) \(activeInfo.tab) \(dismissals)")
         return HStack(spacing: 12) {
-            CancellationControls(actions: actions)
-            VStack(alignment: .leading, spacing: 4) {
-                if let job = queue.active {
-                    ActiveJobProgress(job: job)
-                }
-                if let error = currentFeedback.error {
-                    HStack(spacing: 6) {
-                        ErrorMessage(message: error)
-                        if currentFeedback.error != validationError, section != .info, section != .comparison {
-                            Button(action: dismissError) { Image(systemName: "xmark.circle.fill") }
-                                .buttonStyle(.plain).iconHover(.secondary).help(localized("Dismiss message"))
+            DelayedActivity(active: !actions.isEmpty) { visible in
+                HStack(spacing: 12) {
+                    if visible { CancellationControls(actions: actions) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let job = queue.active {
+                            ActiveJobProgress(job: job)
                         }
-                    }
-                } else {
-                    HStack(spacing: 6) {
-                        if (section == .info || section == .comparison), !activeInfo.visibleWarnings.isEmpty {
-                            Label(activeInfo.visibleWarnings.map(\.withoutFinalPeriod).joined(separator: " · "), systemImage: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange).help(activeInfo.visibleWarnings.joined(separator: "\n"))
-                        } else if !currentFeedback.status.isEmpty { Text(currentFeedback.status.withoutFinalPeriod) }
-                        if section == .hybrid, hybrid.previewCancelled, !hybrid.canResume {
-                            Button(localized("Retry")) { Task { await hybrid.retryPreview(context: model, queue: queue) } }.controlSize(.small)
+                        if let error = currentFeedback.error {
+                            HStack(spacing: 6) {
+                                ErrorMessage(message: error)
+                                if currentFeedback.error != validationError, section != .info, section != .comparison {
+                                    Button(action: dismissError) { Image(systemName: "xmark.circle.fill") }
+                                        .buttonStyle(.plain).iconHover(.secondary).help(localized("Dismiss message"))
+                                }
+                            }
+                        } else {
+                            HStack(spacing: 6) {
+                                if (section == .info || section == .comparison), !activeInfo.visibleWarnings.isEmpty {
+                                    Label(activeInfo.visibleWarnings.map(\.withoutFinalPeriod).joined(separator: " · "), systemImage: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.orange).help(activeInfo.visibleWarnings.joined(separator: "\n"))
+                                } else if !currentFeedback.status.isEmpty { Text(currentFeedback.status.withoutFinalPeriod) }
+                                if section == .hybrid, hybrid.previewCancelled, !hybrid.canResume {
+                                    Button(localized("Retry")) { Task { await hybrid.retryPreview(context: model, queue: queue) } }.controlSize(.small)
+                                }
+                            }.font(.callout).foregroundStyle(.secondary).lineLimit(1)
                         }
-                    }.font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            }
             if !actions.isEmpty, queue.active == nil { ActivityIndicator(active: true) }
             footerControls(display, hybrid: planning)
             queueButton.fixedSize()
@@ -89,7 +97,7 @@ struct WorkspaceFooter: View {
         case .subtitles:
             (subtitles.isGrouping && !subtitles.busy && !subtitles.scanning && !subtitles.anyLoading
                 ? localized("Grouping subtitles…") : subtitles.status, subtitles.error)
-        case .export: (export.noOutputs(planning: export.currentPlanning) ? localized("No outputs to export.") : export.status, export.error)
+        case .export: (export.noOutputs(planning: export.displayPlanning) ? localized("No outputs to export.") : export.status, export.error)
         case .hybrid:
             if hybrid.base != nil && hybrid.rpuSource == nil { (localized("Choose an RPU source"), hybrid.error) }
             else if hybrid.canResume && queue.active == nil { (localized("Ready to resume from a working file"), hybrid.error) }
@@ -107,13 +115,14 @@ struct WorkspaceFooter: View {
         let toolError = model.tools == nil ? model.toolError ?? localized("Check the tool paths in Settings.") : nil
         return switch section {
         case .remux: display?.settingsError?.localizedDescription ?? toolError
-        case .export: export.currentPlanning?.settingsError?.localizedDescription ?? toolError
+        case .export: export.displayPlanning?.settingsError?.localizedDescription ?? toolError
         case .hybrid:
-            hybrid.dualTrackIssue ?? (hybrid.rpuSource == nil ? nil : planning?.validationError) ?? toolError
+            hybrid.dualTrackIssue ?? (hybrid.rpuSource == nil || hybrid.waitsForMetadata ? nil : planning?.validationError) ?? toolError
         default: nil
         }
     }
     private func dismissError() {
+        dismissals += 1
         switch section {
         case .remux: model.error = nil
         case .subtitles: subtitles.error = nil
@@ -127,16 +136,19 @@ struct WorkspaceFooter: View {
         switch section {
         case .remux:
             if let display {
-                submissionButton(enabled: model.canRun(using: display), allocations: display.result?.allocations ?? [], action: submit)
+                submissionButton(enabled: model.canRun(using: display, planningPending: !display.commandsReady), allocations: display.result?.allocations ?? [], action: submit)
             }
         case .export:
-            let planning = export.currentPlanning
+            let planning = export.displayPlanning
             submissionButton(enabled: export.canRun(tools: model.tools, planning: planning), allocations: planning?.allocations ?? []) {
                 export.submit(context: model, queue: queue)
             }
         case .hybrid:
             if let planning {
-                submissionButton(enabled: hybrid.canRun(context: model, planning: planning), allocations: planning.allocations, warning: hybrid.workingWarning) { hybrid.submit(context: model, queue: queue) }
+                submissionButton(enabled: hybrid.canRun(context: model, planning: planning), allocations: planning.allocations, warning: hybrid.workingWarning) {
+                    // The button stays lit during short reads.
+                    Task { await hybrid.finishShortWork(); hybrid.submit(context: model, queue: queue) }
+                }
             }
         case .info, .comparison, .subtitles, .watcher, .queue, .settings: EmptyView()
         }
@@ -191,10 +203,11 @@ struct WorkspaceFooter: View {
                 guard NSApp.keyWindow?.makeFirstResponder(nil) != false else { return }
                 Task { action() }
             }
-                .buttonStyle(.hoverProminent).disabled(!enabled).keyboardShortcut(.return, modifiers: .command)
+                .buttonStyle(.hoverProminent).steadyDisabled(!enabled, blocksClicks: false).keyboardShortcut(.return, modifiers: .command)
         }
     }
     private func submit() {
+        guard model.canPrepareRemux else { return }
         Task {
             do {
                 try await model.enqueueRemux(queue: queue)

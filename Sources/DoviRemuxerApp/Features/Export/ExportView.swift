@@ -17,11 +17,16 @@ struct ExportView: View {
 
     var body: some View {
         let input = export.planningInput
-        let planning = export.currentPlanning
+        let planning = export.displayPlanning
         let statuses = export.outputJobStatuses(planning)
         var previews = planning?.previews ?? [:]
         for source in statuses.keys {
             if let plan = planning?.plans[source] { previews[source] = .success(plan) }
+        }
+        if export.currentPlanning == nil, let queue = export.queue {
+            for (source, preview) in previews {
+                if case .failure(let error) = preview, let plan = planning?.plans[source], queue.releasedOutput(error) { previews[source] = .success(plan) }
+            }
         }
         return VStack(spacing: 0) {
             RememberingHSplitView(size: context.rulesColumnSize, limits: 340...480, otherMinimum: 610, trailingPane: true) {
@@ -31,7 +36,7 @@ struct ExportView: View {
                     .frame(minWidth: 340, idealWidth: context.rulesColumnSize.value, maxWidth: 480)
             }
         }
-        .disabled(export.submitting || export.busy && !export.readingMetadata)
+        .steadyDisabled(export.submitting || export.busy && !export.readingMetadata)
         .contentShape(Rectangle())
         .dropDestination(for: URL.self) { urls, _ in export.add(urls, context: context) }
         .onAppear { export.inherit(context, expandSingle: true) }
@@ -153,7 +158,7 @@ struct ExportView: View {
             directory(localized("Working directory"), path: $export.tempPath, temp: true, allocations: allocations,
                       capacityDirectory: try? export.directories.workingDirectory)
             Divider()
-            previewSections(previews, settingsError: planning?.settingsError)
+            previewSections(previews, planning: planning)
         }.textFieldStyle(.roundedBorder)
     }
     private func languages(_ title: String, filter: Binding<ExportLanguages>, kind: ExportKind) -> some View {
@@ -182,7 +187,7 @@ struct ExportView: View {
     private var fallbackFPS: some View {
         HStack(spacing: 6) {
             Text(localized("FPS")).foregroundStyle(.secondary)
-            TextField("23.976", text: $export.options.fps).frame(width: 65).accessibilityLabel(localized("Fallback FPS"))
+            DraftTextField("23.976", text: $export.options.fps).frame(width: 65).accessibilityLabel(localized("Fallback FPS"))
             InfoTip(text: localized("Fallback for inputs without a frame rate, such as RPU/BIN and TXT/EDL. Video uses its detected FPS. Leave blank for 23.976 (24000/1001). EDL uses non-drop-frame timecode: 24 nominal frames at 23.976 FPS. Cuts keep original frame numbers, without shift."))
         }.fixedSize(horizontal: true, vertical: false)
     }
@@ -192,9 +197,10 @@ struct ExportView: View {
             placeholder: temp ? capacityDirectory?.path ?? localized("Choose a directory") : localized("Beside each source"),
             capacityDirectory: capacityDirectory)
     }
-    private func previewSections(_ previews: [URL: Result<ExportPlan, Error>], settingsError: Error?) -> some View {
+    private func previewSections(_ previews: [URL: Result<ExportPlan, Error>], planning: ExportPlanningResult?) -> some View {
+        let settingsError = planning?.settingsError
         let plans = context.tools != nil || showOutputs ? export.plans(from: previews) : []
-        let displayed = plans.isEmpty && showOutputs && settingsError == nil && export.currentPlanning == nil
+        let displayed = plans.isEmpty && showOutputs && settingsError == nil && planning == nil
             ? export.lastOutputPlans : plans
         let request = context.tools.map { CommandRequest(plans: plans.compactMap { try? $0.1.get() }, tools: $0) }
         let results = commandPreview.flatMap { $0.request == request ? $0.results : nil }
@@ -307,7 +313,7 @@ struct PNGTimestampField: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(localized("Timestamps")).foregroundStyle(.secondary).fixedSize().accessibilityHidden(true)
-            TextField(localized("e.g. 120, 33%, 00:20:00"), text: $text)
+            DraftTextField(localized("e.g. 120, 33%, 00:20:00"), text: $text)
                 .accessibilityLabel(localized("PNG timestamps"))
             InfoTip(text: localized("Enter seconds, HH:MM:SS or whole percentages from 0% to 99%, separated by commas. Percentages use each video's duration."))
         }

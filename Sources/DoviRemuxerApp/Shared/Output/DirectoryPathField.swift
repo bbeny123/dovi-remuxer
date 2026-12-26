@@ -24,7 +24,7 @@ struct DirectoryPathField: View {
             Text(title).font(inlineLabelWidth == nil ? .caption : .body).foregroundStyle(.secondary)
                 .frame(width: inlineLabelWidth, alignment: .leading)
             HStack(spacing: 6) {
-                TextField(placeholder ?? title, text: $path).accessibilityLabel(title)
+                DraftTextField(placeholder ?? title, text: $path).accessibilityLabel(title)
                 DirectoryActions(allocations: allocations, directories: directories, choose: choose,
                                  label: localized("Choose \(title)"))
             }

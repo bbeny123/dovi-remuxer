@@ -17,7 +17,7 @@ struct HybridTracksView: View {
                         SourceAddButton(sources: session.availableHistory(excluding: hybrid.tracks.map(\.source), types: ["srt"]),
                             browse: { hybrid.chooseSubtitles(session) }, choose: { _ = hybrid.addSubtitles([$0], session: session) },
                             title: localized("Add / drop SRT…"))
-                            .controlSize(.small).disabled(!hybrid.canEditSources || hybrid.base == nil)
+                            .controlSize(.small).disabled(hybrid.base == nil).steadyDisabled(!hybrid.canEditSources)
                             .help(localized("Add subtitles to Base. Donor shift does not apply to these files."))
                     }
                 }.frame(minHeight: 24)
@@ -53,7 +53,7 @@ struct HybridTracksView: View {
                                 .help(localized("Move down")).accessibilityLabel(localized("Move down"))
                         }.frame(minHeight: 18)
                         if track.selected {
-                            HStack { TextField(localized("Track title"), text: binding.title); TrackLanguageField(track: binding).frame(width: 65) }
+                            HStack { DraftTextField(localized("Track title"), text: binding.title); TrackLanguageField(track: binding).frame(width: 65) }
                         }
                     }.padding(10).background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
                 }

@@ -63,6 +63,9 @@ struct DiskSpaceIndicator: View {
         let values = await DiskCapacityCache.shared.reports(files, directories: paths)
         guard !Task.isCancelled else { return }
         let selected = paths.map(Set.init)
-        reports = values.filter { (selected?.contains($0.key) ?? true) && $0.value.severity != .none }
+        let current = values.filter { (selected?.contains($0.key) ?? true) && $0.value.severity != .none }
+        // Estimates disappear for a moment while an edit is planned.
+        if files.isEmpty, !reports.isEmpty { do { try await Task.sleep(for: steadyDelay) } catch { return } }
+        reports = current
     }
 }

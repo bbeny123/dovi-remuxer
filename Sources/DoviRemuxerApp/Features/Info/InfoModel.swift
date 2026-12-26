@@ -60,7 +60,12 @@ struct InfoRPUAvailabilityRequest: Equatable {
             }
         }
     }
-    var tab = InfoTab.information
+    var tab = InfoTab.information {
+        didSet {
+            // A problem in one tab must not show in the next. Returning reads the tab again.
+            if oldValue != tab, error != nil { error = nil; lastAutomaticKey = nil }
+        }
+    }
     @ObservationIgnored let sourceColumnSize: SplitPaneSize
     var fps = "" { didSet { if oldValue != fps { invalidate() } } }
     var sampleSeconds: Double? { didSet { if oldValue != sampleSeconds { invalidateRPU() } } }

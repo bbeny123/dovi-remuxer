@@ -114,6 +114,12 @@ fileprivate struct JobLeases: Sendable {
             }
         }?.status
     }
+    /// A finished job no longer blocks its output, even before the next plan shows it.
+    func releasedOutput(_ error: Error) -> Bool {
+        guard let conflict = error as? RemuxConflict, conflict.reserved else { return false }
+        let destination = conflict.destination.resolvingSymlinksInPath()
+        return !reservedPaths.contains { $0.resolvingSymlinksInPath() == destination }
+    }
     var waitingCount: Int { jobs.filter { $0.status == .waiting }.count }
     var completedCount: Int { jobs.lazy.filter { $0.status == .done }.count }
     var hasWork: Bool { active != nil || waitingCount > 0 }

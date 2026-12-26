@@ -161,6 +161,8 @@ private extension HybridOptions {
     var createSubfolder: Bool { get { directories.createSubfolder } set { directories.createSubfolder = newValue; invalidate() } }
     var busy = false
     private var readingMetadata = false
+    /// Missing metadata is not an error until it has been read.
+    var waitsForMetadata: Bool { busy && asset == nil && base?.isRPU == false }
     var scanningSources: Bool { busy && !readingMetadata }
     var canEditSources: Bool { !busy || readingMetadata }
     var analyzing = false
@@ -507,8 +509,9 @@ private extension HybridOptions {
             }
         }
         guard let base else { return }
+        // Known metadata applies at once. Reading then only confirms it.
+        applyCachedMetadata(context)
         if detect { readMetadata(base, context: context) }
-        else { applyCachedMetadata(context) }
     }
     func selectCuts(_ cuts: GenerateCutsSource) {
         automaticCutsFile = false
@@ -851,6 +854,11 @@ private extension HybridOptions {
     func retryPreview(context: RemuxModel, queue: JobQueue) async {
         previewCancelled = false; lastAutomaticKey = nil
         await refresh(context: context, queue: queue)
+    }
+    /// Lets a click made during a short read or preview wait for its result.
+    func finishShortWork() async {
+        let end = ContinuousClock.now + .seconds(1)
+        while busy || analyzing, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(20)) }
     }
     func submit(context: RemuxModel, queue: JobQueue) {
         do {

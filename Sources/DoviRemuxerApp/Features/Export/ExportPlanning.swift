@@ -163,6 +163,21 @@ extension ExportModel {
         return planning.result
     }
 
+    /// The last plan stays visible while an edit is planned. Submission always plans again.
+    var displayPlanning: ExportPlanningResult? {
+        guard let planning else { return nil }
+        let input = planningInput
+        guard planning.input != input else { return planning.result }
+        let current = Dictionary(uniqueKeysWithValues: input.sources.map { ($0.url, $0) })
+        let kept = Set(planning.input.sources.filter { old in
+            current[old.url].map { $0.stamp == old.stamp && $0.status == old.status && $0.asset == old.asset } == true
+        }.map(\.url))
+        let result = planning.result
+        return ExportPlanningResult(settings: result.settings, plans: result.plans.filter { kept.contains($0.key) },
+                                    previews: result.previews.filter { kept.contains($0.key) }, allocations: result.allocations,
+                                    pending: result.pending, canSubmit: result.canSubmit)
+    }
+
     func refreshPreviews(_ input: ExportPlanningInput, configuration: Configuration) async {
         guard !Task.isCancelled else { return }
         let worker = Task.detached(priority: .userInitiated) { try input.read(estimates: true, configuration: configuration) }

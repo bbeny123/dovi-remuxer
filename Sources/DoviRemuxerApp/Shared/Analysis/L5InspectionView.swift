@@ -19,7 +19,7 @@ struct L5InspectionView: View {
                 if let result = inspection.result {
                     ForEach(result.samples.indices, id: \.self) { sample in
                         Button { inspection.selectSample(sample, context: context) } label: { Text("\(sample + 1)").frame(height: 16) }
-                            .tint(result.sampleColor(at: sample)).disabled(inspection.busy)
+                            .tint(result.sampleColor(at: sample)).steadyDisabled(inspection.busy)
                             .overlay {
                                 RoundedRectangle(cornerRadius: 5)
                                     .strokeBorder(Color.accentColor.opacity(sample == inspection.selectedSample ? 0.9 : 0), lineWidth: 1)
@@ -52,11 +52,11 @@ struct L5InspectionView: View {
                 L5SampleControls(actions: inspection.sampleActions, unavailable: inspection.busy ? localized("Loading frame…") : context.tools == nil ? localized("Tools unavailable") : nil, loading: inspection.busy,
                     preview: { inspection.capture(context: context) }, add: { inspection.addSample(context: context) },
                     change: { inspection.changeSample(context: context) })
-            }.disabled(inspection.busy).frame(minHeight: 28)
+            }.steadyDisabled(inspection.busy).frame(minHeight: 28)
             if let frame = inspection.frame {
                 L5PreviewView(frame: frame, area: $inspection.area,
                     source: inspection.video, preferences: context.l5Preview, defaults: context.configuration.l5Preview,
-                    detected: inspection.selectedSample == nil ? inspection.manualArea != nil : inspection.selectedSample.flatMap { inspection.result?.samples[$0].area } != nil, issue: inspection.issue).disabled(inspection.busy)
+                    detected: inspection.selectedSample == nil ? inspection.manualArea != nil : inspection.selectedSample.flatMap { inspection.result?.samples[$0].area } != nil, issue: inspection.issue).steadyDisabled(inspection.busy)
             } else if !inspection.started || inspection.busy {
                 L5LoadingPreview()
             } else {

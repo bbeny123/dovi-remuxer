@@ -88,7 +88,8 @@ extension DoviRemuxerAppChecks {
             controlElement(window.contentView!, title: "L5 sample position", role: .slider)
                 .flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool }
         }
-        try expect(inspection.duration == 4 && sliderEnabled() == false,
+        try await waitUntil { sliderEnabled() == false }
+        try expect(inspection.duration == 4 && inspection.busy,
                    "Inspect retains known shared duration and shows a disabled slider during the first capture")
         gate.release()
         try await waitUntil { !inspection.busy && sliderEnabled() == true }

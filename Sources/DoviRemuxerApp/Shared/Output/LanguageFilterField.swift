@@ -19,7 +19,7 @@ struct LanguageFilterField: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(title).foregroundStyle(.secondary).frame(width: labelWidth, alignment: .leading)
-            TextField(all ? localized("All languages") : localized("e.g. pl, en"), text: all ? .constant("") : Binding(get: { text }, set: {
+            DraftTextField(all ? localized("All languages") : localized("e.g. pl, en"), text: all ? .constant("") : Binding(get: { text }, set: {
                 text = $0; languages = parse($0)
             })).disabled(all).accessibilityLabel(localized("\(title) languages"))
             Toggle(localized("All"), isOn: $all).fixedSize().accessibilityLabel(localized("All \(title) languages"))

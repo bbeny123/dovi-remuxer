@@ -43,13 +43,13 @@ struct RPUComparisonView: View {
                     SourceAddButton(sources: context.session.availableHistory(excluding: info.comparisonSources, types: InfoModel.types),
                                     browse: { info.chooseComparisonInputs(context.session) },
                                     choose: { _ = info.acceptDrop([$0], session: context.session) })
-                        .disabled(info.scanning)
+                        .steadyDisabled(info.scanning)
                     if info.originals {
                         InfoExtractionControls(info: info, context: context, queue: queue, availability: availability, aboveList: true)
                             .disabled(info.processing)
                     } else {
                         Button(localized("Process RPUs")) { info.processRPUs(context: context, queue: queue) }
-                            .disabled(info.processing || info.comparisonSources.isEmpty || context.tools == nil)
+                            .disabled(info.comparisonSources.isEmpty || context.tools == nil).steadyDisabled(info.processing)
                             .help(context.tools == nil ? localized("Check the tool paths in Settings.")
                                   : localized("Extract missing RPU and prepare all sources: shift, normalization, injection and checksums. Jobs run sequentially."))
                     }

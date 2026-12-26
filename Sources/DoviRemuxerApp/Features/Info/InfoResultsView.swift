@@ -6,6 +6,11 @@ struct InfoResultsView: View {
     @Bindable var context: RemuxModel
     let queue: JobQueue
     let availability: [URL: RPUAvailability]
+    // Results read again after an edit usually return before their absence would be noticed.
+    @State private var heldReport = HeldValue<(texts: [String], titles: [String], compares: Bool)>()
+    @State private var heldCuts = HeldValue<(results: [InfoCuts], shift: Int, titles: [String])>()
+    @State private var heldLevels = HeldValue<[[Int: RPUComparisonLevel]]>()
+    @State private var heldPlots = HeldValue<(images: [NSImage?], caption: String, sources: [URL])>()
     private var titles: [String] { info.analysisInputs.enumerated().map { "\($0.offset == 0 ? "A" : "B") · \($0.element.lastPathComponent)" } }
     private var frameTitles: [String] {
         info.analysisInputs.enumerated().map { side, url in
@@ -23,8 +28,9 @@ struct InfoResultsView: View {
         }
     }
     @ViewBuilder private var levels: some View {
-        let exports = info.analysisInputs.compactMap { info.levelExports[$0] }
-        if exports.isEmpty || exports.count != info.analysisInputs.count {
+        let current = info.analysisInputs.compactMap { info.levelExports[$0] }
+        let exports = heldLevels(current.isEmpty || current.count != info.analysisInputs.count ? nil : current, for: info.analysisInputs) ?? []
+        if exports.isEmpty {
             placeholder(localized("Read levels"), symbol: "tablecells", action: .levels)
         } else {
             let selector = HStack(spacing: 3) {
@@ -59,7 +65,10 @@ struct InfoResultsView: View {
 
     private var report: some View {
         let frame = info.showingFrame
-        let texts = frame ? info.frameReports.map { $0 ?? localized("No matching frame in this source.") } : info.reports
+        let current = frame ? info.frameReports.map { $0 ?? localized("No matching frame in this source.") } : info.reports
+        let shown = heldReport(current.isEmpty ? nil : (current, frame ? frameTitles : titles, !frame || !info.frameReports.contains(nil)),
+                               for: "\(frame) \(info.comparisonSources)")
+        let texts = shown?.texts ?? []
         return VStack(spacing: 6) {
             if texts.isEmpty {
                 reportControls.frame(height: 28).frame(maxWidth: .infinity, alignment: .leading)
@@ -69,8 +78,8 @@ struct InfoResultsView: View {
                     placeholder(localized("Read source report"), symbol: "doc.text.magnifyingglass", action: .report)
                 }
             } else {
-                TextDiffView(texts: texts, preferences: context.textDisplay, titles: frame ? frameTitles : titles, appearance: context.configuration.diff,
-                             compares: !frame || !info.frameReports.contains(nil)) {
+                TextDiffView(texts: texts, preferences: context.textDisplay, titles: shown?.titles ?? [], appearance: context.configuration.diff,
+                             compares: shown?.compares ?? true) {
                     reportControls
                 }
             }
@@ -92,7 +101,7 @@ struct InfoResultsView: View {
     }
 
     private var frameControls: some View {
-        let cannotRead = info.busy || info.analysisInputs.isEmpty || context.tools == nil
+        let cannotRead = info.analysisInputs.isEmpty || context.tools == nil
             || info.extractionSources.contains { availability[$0] == .noDV }
         let count = info.referenceFrameCount(context: context) ?? 0
         return HStack(spacing: 8) {
@@ -104,10 +113,10 @@ struct InfoResultsView: View {
                 info.frameIndex = Int.random(in: 0..<count)
                 readFrame()
             } label: { Image(systemName: "dice") }
-                .buttonStyle(.plain).iconHover().disabled(cannotRead || count == 0)
+                .buttonStyle(.plain).iconHover().disabled(cannotRead || count == 0).steadyDisabled(info.busy)
                 .accessibilityLabel(localized("Random frame")).help(localized("Random frame"))
             Button(localized("Read")) { readFrame() }
-                .disabled(cannotRead)
+                .disabled(cannotRead).steadyDisabled(info.busy)
         }.fixedSize()
     }
 
@@ -118,8 +127,8 @@ struct InfoResultsView: View {
 
     private var cuts: some View {
         // SwiftUI can retain menu closures while committing Shift clears the current results.
-        let results = info.cutResults
-        let shift = info.resolvedShift ?? 0
+        let shown = heldCuts(info.cutResults.isEmpty ? nil : (info.cutResults, info.resolvedShift ?? 0, titles), for: info.comparisonSources)
+        let results = shown?.results ?? [], shift = shown?.shift ?? 0
         return VStack(spacing: 6) {
             if results.isEmpty {
                 HStack { extractionControls; Spacer() }.frame(height: 28)
@@ -131,7 +140,7 @@ struct InfoResultsView: View {
                         return value.overflow ? localized("Out of range") : String(value.partialValue)
                     }.joined(separator: "\n")
                 }
-                TextDiffView(texts: texts, preferences: context.textDisplay, titles: titles, appearance: context.configuration.diff) {
+                TextDiffView(texts: texts, preferences: context.textDisplay, titles: shown?.titles ?? [], appearance: context.configuration.diff) {
                     HStack(spacing: 8) {
                         extractionControls
                         ViewThatFits(in: .horizontal) {
@@ -159,7 +168,8 @@ struct InfoResultsView: View {
     }
 
     private var plots: some View {
-        let plots = info.plots, sources = info.analysisInputs, side = info.visiblePlot
+        let shown = heldPlots(info.plots.isEmpty ? nil : (info.plotImages, info.plotCaption, info.analysisInputs), for: info.comparisonSources)
+        let plots = shown?.images ?? [], sources = shown?.sources ?? [], side = info.visiblePlot
         return VStack(spacing: 10) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
@@ -181,12 +191,12 @@ struct InfoResultsView: View {
             if plots.indices.contains(side), sources.indices.contains(side) {
                 if plots.count > 1 {
                     Button { info.visiblePlot = 1 - info.visiblePlot } label: {
-                        plot(info.plotImages[side], side: side).contentShape(Rectangle())
+                        plot(plots[side], side: side).contentShape(Rectangle())
                     }.buttonStyle(.plain).help(localized("Click to switch A / B")).accessibilityLabel(localized("Switch plot A / B"))
                 } else {
-                    plot(info.plotImages[side], side: side)
+                    plot(plots[side], side: side)
                 }
-                HStack { Text("\(side == 0 ? "A" : "B") · \(sources[side].lastPathComponent)").fontWeight(.semibold); Text(info.plotCaption).foregroundStyle(.secondary); Spacer() }.font(.caption)
+                HStack { Text("\(side == 0 ? "A" : "B") · \(sources[side].lastPathComponent)").fontWeight(.semibold); Text(shown?.caption ?? "").foregroundStyle(.secondary); Spacer() }.font(.caption)
             } else { placeholder(localized("Plot RPU metadata"), symbol: "chart.xyaxis.line", action: .plots) }
         }
     }
