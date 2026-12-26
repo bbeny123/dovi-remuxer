@@ -213,9 +213,10 @@ struct RemuxSourceCard: View {
 
     private func trackGroup(_ kind: TrackKind, title: String, icon: String, request: RemuxRequest) -> some View {
         let group = request.tracks.filter { $0.kind == kind }
-        // The output folder does not affect tracks, so typing its path should not update every row.
+        // These rules do not affect tracks, so changing them should not update every row.
         var rules = rules
-        rules.outputDirectory = nil
+        rules.outputDirectory = nil; rules.createSubfolder = false; rules.format = .auto; rules.sampleSeconds = nil
+        rules.keepChapters = true; rules.keepAttachments = true; rules.rpu = RemuxRPUOptions(); rules.useDetectedL5 = false
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: icon).font(.headline)

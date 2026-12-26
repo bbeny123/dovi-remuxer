@@ -49,7 +49,7 @@ struct RPUComparisonView: View {
                             .disabled(info.processing)
                     } else {
                         Button(localized("Process RPUs")) { info.processRPUs(context: context, queue: queue) }
-                            .disabled(info.comparisonSources.isEmpty || context.tools == nil).steadyDisabled(info.processing)
+                            .disabled(info.processing || info.comparisonSources.isEmpty || context.tools == nil)
                             .help(context.tools == nil ? localized("Check the tool paths in Settings.")
                                   : localized("Extract missing RPU and prepare all sources: shift, normalization, injection and checksums. Jobs run sequentially."))
                     }

@@ -29,7 +29,8 @@ struct WorkspaceFooter: View {
         return HStack(spacing: 12) {
             DelayedActivity(active: !actions.isEmpty) { visible in
                 HStack(spacing: 12) {
-                    if visible { CancellationControls(actions: actions) }
+                    // Jobs can be stopped from the start. Short reads would only move the text.
+                    if visible || !queue.operations.isEmpty { CancellationControls(actions: actions) }
                     VStack(alignment: .leading, spacing: 4) {
                         if let job = queue.active {
                             ActiveJobProgress(job: job)
@@ -136,18 +137,18 @@ struct WorkspaceFooter: View {
         switch section {
         case .remux:
             if let display {
-                submissionButton(enabled: model.canRun(using: display, planningPending: !display.commandsReady), allocations: display.result?.allocations ?? [], action: submit)
+                submissionButton(enabled: model.canRun(using: display, planningPending: !display.commandsReady), submitting: model.preparingSubmission,
+                                 allocations: display.result?.allocations ?? [], action: submit)
             }
         case .export:
             let planning = export.displayPlanning
-            submissionButton(enabled: export.canRun(tools: model.tools, planning: planning), allocations: planning?.allocations ?? []) {
+            submissionButton(enabled: export.canRun(tools: model.tools, planning: planning), submitting: export.submitting, allocations: planning?.allocations ?? []) {
                 export.submit(context: model, queue: queue)
             }
         case .hybrid:
             if let planning {
-                submissionButton(enabled: hybrid.canRun(context: model, planning: planning), allocations: planning.allocations, warning: hybrid.workingWarning) {
-                    // The button stays lit during short reads.
-                    Task { await hybrid.finishShortWork(); hybrid.submit(context: model, queue: queue) }
+                submissionButton(enabled: hybrid.canRun(context: model, planning: planning), submitting: hybrid.submitting, allocations: planning.allocations, warning: hybrid.workingWarning) {
+                    Task { await hybrid.submitWhenReady(context: model, queue: queue) }
                 }
             }
         case .info, .comparison, .subtitles, .watcher, .queue, .settings: EmptyView()
@@ -192,7 +193,7 @@ struct WorkspaceFooter: View {
         }
         return actions
     }
-    private func submissionButton(enabled: Bool, allocations: [DiskAllocation], warning: String? = nil, action: @escaping () -> Void) -> some View {
+    private func submissionButton(enabled: Bool, submitting: Bool, allocations: [DiskAllocation], warning: String? = nil, action: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             DiskSpaceIndicator(allocations: allocations)
             if let warning {
@@ -203,7 +204,8 @@ struct WorkspaceFooter: View {
                 guard NSApp.keyWindow?.makeFirstResponder(nil) != false else { return }
                 Task { action() }
             }
-                .buttonStyle(.hoverProminent).steadyDisabled(!enabled, blocksClicks: false).keyboardShortcut(.return, modifiers: .command)
+                // A click shows at once. A plan that is only being updated does not.
+                .buttonStyle(.hoverProminent).disabled(submitting).steadyDisabled(!enabled, blocksClicks: false).keyboardShortcut(.return, modifiers: .command)
         }
     }
     private func submit() {

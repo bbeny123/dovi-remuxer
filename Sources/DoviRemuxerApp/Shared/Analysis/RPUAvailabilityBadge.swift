@@ -13,17 +13,8 @@ struct RPUAvailabilityBadge: View {
         if let state {
             let actionable = state == .missing && extract != nil
             let color: Color = state == .available ? .green : state == .extracting ? .cyan : .secondary
-            let label = HStack(spacing: 4) {
-                Group {
-                    if state == .extracting { ProgressView().controlSize(.mini) }
-                    else { Image(systemName: symbol(state)).font(.caption) }
-                }
-                .frame(width: 12, height: 12)
-                Text("RPU").inlineFont(.caption1, weight: .medium)
-            }
-            .padding(.horizontal, 7).frame(width: width, height: compact ? 20 : 22)
-            .foregroundStyle(actionable ? Color.white : color)
-            .background(actionable ? Color.accentColor : color.opacity(0.10), in: RoundedRectangle(cornerRadius: 5))
+            let label = RPUBadgeLabel(title: "RPU", symbol: state == .extracting ? nil : symbol(state), color: actionable ? .white : color,
+                                      background: actionable ? .accentColor : color.opacity(0.10), width: width, height: compact ? 20 : 22)
             Group {
                 if let extract, actionable {
                     Button(action: extract) { label.contentShape(Rectangle()) }.buttonStyle(.plain).buttonHover()
@@ -57,5 +48,29 @@ struct RPUAvailabilityBadge: View {
         case .extracting: localized("A job is preparing the missing RPU.")
         case .noDV: localized("No Dolby Vision RPU found in this range. Extraction will be skipped.")
         }
+    }
+}
+
+struct RPUBadgeLabel: View {
+    let title: String
+    /// nil shows progress.
+    let symbol: String?
+    let color: Color
+    let background: Color
+    var width: CGFloat? = nil
+    var height: CGFloat = 20
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Group {
+                if let symbol { Image(systemName: symbol).font(.caption) }
+                else { ProgressView().controlSize(.mini) }
+            }
+            .frame(width: 12, height: 12)
+            Text(title).inlineFont(.caption1, weight: .medium)
+        }
+        .padding(.horizontal, 7).frame(width: width, height: height)
+        .foregroundStyle(color)
+        .background(background, in: RoundedRectangle(cornerRadius: 5))
     }
 }

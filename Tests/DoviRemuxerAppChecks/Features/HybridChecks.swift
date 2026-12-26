@@ -36,7 +36,13 @@ extension DoviRemuxerAppChecks {
         try expect(!hybrid.analyzing && context.logs.last?.id == lastLog, "An unchanged Hybrid preview settles instead of repeatedly loading checkpoints")
         try await snapshot(window, name: "hybrid")
         let previous = queue.jobs.count
-        hybrid.submit(context: context, queue: queue)
+        hybrid.analyzing = true
+        let clicks = (0..<2).map { _ in Task { await hybrid.submitWhenReady(context: context, queue: queue) } }
+        try await waitUntil { hybrid.submitting }
+        try expect(queue.jobs.count == previous, "Run clicked during a short preview reacts at once and waits for the result")
+        hybrid.analyzing = false
+        for click in clicks { await click.value }
+        try expect(!hybrid.submitting, "Run becomes available again after submission")
         hybrid.options.fix.l5Mode = .manual; hybrid.options.fix.area = ActiveArea()
         try await select(.export, window: window, navigation: navigation)
         try await waitUntil { !queue.hasWork }

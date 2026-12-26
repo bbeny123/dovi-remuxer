@@ -48,7 +48,7 @@ struct HybridView: View {
                     }
                     RPUFixView(options: $hybrid.options.fix, prepared: shown?.preview,
                                baseRPUAvailable: hybrid.baseRPUAvailable, donorRPUAvailable: hybrid.donorRPUAvailable,
-                               chooseJSON: { hybrid.chooseJSON(l5: $0) }, saveJSON: { hybrid.saveJSON($0, name: $1) }, inspectL5: { inspectL5(false) }, detectL5: { hybrid.detectL5(analysis: false, context: context) }, detectL5Disabled: hybrid.base == nil, detectingL5: hybrid.analyzing, inspectL5Disabled: hybrid.base == nil, l5Error: hybrid.l5Error(analysis: false), resolvedL5: shown?.generation?.outputL5, resolvedL5Source: shown?.generation?.outputL5Source,
+                               chooseJSON: { hybrid.chooseJSON(l5: $0) }, saveJSON: { hybrid.saveJSON($0, name: $1) }, inspectL5: { inspectL5(false) }, detectL5: { hybrid.detectL5(analysis: false, context: context) }, detectL5Disabled: hybrid.base == nil || hybrid.detecting, detectingL5: hybrid.analyzing, inspectL5Disabled: hybrid.base == nil, l5Error: hybrid.l5Error(analysis: false), resolvedL5: shown?.generation?.outputL5, resolvedL5Source: shown?.generation?.outputL5Source,
                                resolvedL5Warning: shown?.generation?.outputL5Warning,
                                sourceCount: [hybrid.base, hybrid.donor].compactMap { $0 }.count).disabled(hybrid.rpuSource == nil)
                 }.padding([.horizontal, .bottom], 20).padding(.top, 8).steadyDisabled(hybrid.busy) }.frame(width: 340)

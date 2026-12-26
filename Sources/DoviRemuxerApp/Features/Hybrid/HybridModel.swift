@@ -166,6 +166,9 @@ private extension HybridOptions {
     var scanningSources: Bool { busy && !readingMetadata }
     var canEditSources: Bool { !busy || readingMetadata }
     var analyzing = false
+    /// Started with a Detect button, unlike a preview that follows an edit.
+    var detecting: Bool { analyzing && runner !== previewRunner }
+    private(set) var submitting = false
     var needsDetection: Bool {
         guard let base else { return false }
         func needsMetadata(_ source: URL, asset: MediaAsset?) -> Bool {
@@ -856,9 +859,13 @@ private extension HybridOptions {
         await refresh(context: context, queue: queue)
     }
     /// Lets a click made during a short read or preview wait for its result.
-    func finishShortWork() async {
+    func submitWhenReady(context: RemuxModel, queue: JobQueue) async {
+        guard !submitting else { return }
+        submitting = true
+        defer { submitting = false }
         let end = ContinuousClock.now + .seconds(1)
         while busy || analyzing, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(20)) }
+        submit(context: context, queue: queue)
     }
     func submit(context: RemuxModel, queue: JobQueue) {
         do {

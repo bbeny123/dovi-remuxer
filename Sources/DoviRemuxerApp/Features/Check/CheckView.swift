@@ -46,9 +46,8 @@ struct CheckView: View {
         let selected = check.selected == source
         func select() { check.selected = source }
         let assessment: CheckAssessment? = if case .report(let report) = check.outcomes[source] { report.assessment } else { nil }
-        let status: CheckStatus? = if check.activeSource == source || check.queuedRPUCheck(source) { nil }
-            else if case .failure = check.outcomes[source] { .error }
-            else { assessment?.status }
+        let status: CheckStatus? = if case .failure = check.outcomes[source] { .error } else { assessment?.status }
+        let rechecking = check.activeSource == source || check.queuedRPUCheck(source)
         return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
                 SourceSelectionButton(selected: selected, select: select) {
@@ -62,10 +61,10 @@ struct CheckView: View {
                         .buttonStyle(.plain).buttonHover().disabled(context.tools == nil).steadyDisabled(check.busy)
                         .help(error.localizedDescription + "\n" + localized("Retry checks for this source"))
                         .accessibilityLabel(localized("Retry check for \(source.lastPathComponent)"))
-                } else if status == .ok || status == .skipped, let status {
+                } else if !rechecking, status == .ok || status == .skipped, let status {
                     CheckStatusBadge(status: status)
                 }
-                rpuAction(source, state: state, badge: true)
+                rpuBadge(source, state: state)
                 Button { info.removeComparisonInput(source, session: context.session) } label: { Image(systemName: "xmark") }
                     .buttonStyle(.plain).iconHover(.secondary).help(localized("Remove source")).accessibilityLabel(localized("Remove \(source.lastPathComponent)"))
             }
@@ -167,7 +166,26 @@ struct CheckView: View {
         }.disabled(all.isEmpty || context.tools == nil).fixedSize()
             .help(localized("Extract missing full RPU and complete pending RPU checks. Existing RPU is checked without extraction."))
     }
-    @ViewBuilder private func rpuAction(_ source: URL, state: RPUAvailability?, badge: Bool = false) -> some View {
+    /// The source card uses the same badges as other tabs.
+    @ViewBuilder private func rpuBadge(_ source: URL, state: RPUAvailability?) -> some View {
+        if check.checkingRPU(source) {
+            RPUBadgeLabel(title: localized("Checking…"), symbol: nil, color: .cyan, background: .cyan.opacity(0.10)).fixedSize()
+        } else if check.queuedRPUCheck(source) {
+            RPUBadgeLabel(title: localized("Queued"), symbol: "clock", color: .secondary, background: .secondary.opacity(0.10)).fixedSize()
+        } else if state == .available, check.needsRPUCheck(source) {
+            checkRPUButton(source) {
+                RPUBadgeLabel(title: localized("Check RPU"), symbol: "arrow.triangle.2.circlepath", color: .primary, background: .primary.opacity(0.10))
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).buttonHover().fixedSize()
+        } else {
+            RPUAvailabilityBadge(state: state, extract: { check.extractRPU([source], context: context, queue: queue) })
+        }
+    }
+    private func checkRPUButton(_ source: URL, @ViewBuilder label: () -> some View) -> some View {
+        Button(action: { check.perform([source], context: context) }, label: label).disabled(context.tools == nil)
+            .help(localized("Complete pending checks of the existing full RPU, without extracting it again."))
+    }
+    @ViewBuilder private func rpuAction(_ source: URL, state: RPUAvailability?) -> some View {
         if check.checkingRPU(source) || check.queuedRPUCheck(source) {
             Button {} label: {
                 HStack(spacing: 5) {
@@ -175,15 +193,10 @@ struct CheckView: View {
                     else { Image(systemName: "clock").frame(width: 12) }
                     Text(check.checkingRPU(source) ? localized("Checking…") : localized("Queued"))
                 }
-            }.controlSize(badge ? .mini : .small).font(badge ? .caption : .callout).disabled(true).fixedSize()
+            }.controlSize(.small).font(.callout).disabled(true).fixedSize()
         } else if state == .available && check.needsRPUCheck(source) {
-            Button { check.perform([source], context: context) } label: {
-                RPUActionLabel(title: localized("Check RPU"), symbol: "arrow.triangle.2.circlepath")
-            }.controlSize(badge ? .mini : .small).font(badge ? .caption : .callout)
-                .disabled(context.tools == nil)
-                .help(localized("Complete pending checks of the existing full RPU, without extracting it again."))
-        } else if badge {
-            RPUAvailabilityBadge(state: state, extract: { check.extractRPU([source], context: context, queue: queue) })
+            checkRPUButton(source) { RPUActionLabel(title: localized("Check RPU"), symbol: "arrow.triangle.2.circlepath") }
+                .controlSize(.small).font(.callout)
         } else if state == .missing {
             Button { check.extractRPU([source], context: context, queue: queue) } label: { RPUActionLabel(title: "RPU") }
                 .controlSize(.small).disabled(context.tools == nil)

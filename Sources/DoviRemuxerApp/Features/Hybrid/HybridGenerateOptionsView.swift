@@ -118,7 +118,7 @@ struct HybridGenerateOptionsView: View {
             }
             RPUFixView(options: $hybrid.generationOptions.analysisL5, prepared: nil, baseRPUAvailable: false, donorRPUAvailable: false,
                        chooseJSON: { _ in hybrid.chooseAnalysisJSON() }, saveJSON: { hybrid.saveJSON($0, name: $1) }, inspectL5: { inspectL5(true) },
-                       analysisEnabled: $hybrid.generationOptions.separateAnalysisL5, detectL5: { hybrid.detectL5(analysis: true, context: context) }, detectL5Disabled: hybrid.analyzing || hybrid.base == nil, inspectL5Disabled: hybrid.base == nil, l5Error: hybrid.l5Error(analysis: true), resolvedL5: hybrid.generationPrepared?.analysisL5, resolvedL5Source: hybrid.generationPrepared?.analysisL5Source,
+                       analysisEnabled: $hybrid.generationOptions.separateAnalysisL5, detectL5: { hybrid.detectL5(analysis: true, context: context) }, detectL5Disabled: hybrid.base == nil || hybrid.detecting, detectingL5: hybrid.analyzing, inspectL5Disabled: hybrid.base == nil, l5Error: hybrid.l5Error(analysis: true), resolvedL5: hybrid.generationPrepared?.analysisL5, resolvedL5Source: hybrid.generationPrepared?.analysisL5Source,
                        resolvedL5Warning: hybrid.generationPrepared?.analysisL5Warning, sourceCount: hybrid.base == nil ? 0 : 1)
             Divider()
         }
