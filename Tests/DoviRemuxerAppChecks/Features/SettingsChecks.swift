@@ -50,6 +50,7 @@ extension DoviRemuxerAppChecks {
         setenv("DOVI_REMUXER_CONFIG", file.path, 1)
         try "{invalid".write(to: file, atomically: true, encoding: .utf8)
         let failedStartup = RemuxModel()
+        try expect(!failedStartup.waitingForTools, "Unreadable settings are reported at launch instead of waiting for tools")
         try expect(failedStartup.settingsError != nil && failedStartup.tools == nil, "Malformed startup settings remain visible and disable tools")
         failedStartup.cleanAppData(queue: JobQueue(), startup: true)
         try expect(!failedStartup.cleaningAppData, "Unread settings must not start the automatic App data cleanup")
@@ -105,6 +106,8 @@ extension DoviRemuxerAppChecks {
         await context.saveSettings()
         try expect(context.settingsError != nil && context.tools == nil,
                    "Successfully saving an invalid tool path still disables tools until corrected")
+        try expect(!context.waitingForTools && RemuxModel().waitingForTools,
+                   "Failed tools are an error. Tools not checked yet at launch are not.")
         guard let ffmpeg = paths?["ffmpeg"] else { throw DoviRemuxerError("Missing fixture FFmpeg") }
         let gate = try ToolGate(tool: ffmpeg, root: root.appendingPathComponent("settings-tool-check"), includeVersion: true)
         defer { gate.release() }

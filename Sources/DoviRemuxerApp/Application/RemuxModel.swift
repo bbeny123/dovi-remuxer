@@ -32,7 +32,8 @@ import DoviRemuxerCore
     var settingsError: String? { settingsSaveError ?? settingsReloadError ?? toolError }
     private(set) var settingsNotice: String?
     private(set) var checkingTools = false
-    var waitingForTools: Bool { checkingTools && tools == nil }
+    /// Includes the moment before the first check, when missing tools are not an error yet.
+    var waitingForTools: Bool { tools == nil && (checkingTools || toolError == nil) }
     private(set) var toolDiscoveryRevision = 0
     @ObservationIgnored private var settingsNoticeTimer: Task<Void, Never>?
     var directories = DirectorySession(configuration: Configuration())

@@ -47,6 +47,8 @@ struct WindowTitlebar: NSViewRepresentable {
             attachedWindow = window
             guard let window else { return }
             window.titleVisibility = .hidden
+            // macOS focuses the first text field of a new window.
+            Task { window.makeFirstResponder(nil) }
             // Closing the only window quits the app. Ask first, while the window can still stay open. Command-W clicks this button too.
             if let close = window.standardWindowButton(.closeButton) {
                 close.target = NSApp; close.action = #selector(NSApplication.terminate(_:))

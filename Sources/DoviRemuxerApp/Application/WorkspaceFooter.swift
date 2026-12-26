@@ -113,7 +113,7 @@ struct WorkspaceFooter: View {
     }
     private var queueStatus: String { localized("Jobs: \(queue.jobs.count) · Waiting: \(queue.waitingCount)") }
     private func validationError(_ display: RemuxWorkspace.DisplayPlanning?, hybrid planning: HybridModel.DisplayPlanning?) -> String? {
-        let toolError = model.tools == nil ? model.toolError ?? localized("Check the tool paths in Settings.") : nil
+        let toolError = model.tools == nil ? model.toolError : nil
         return switch section {
         case .remux: display?.settingsError?.localizedDescription ?? toolError
         case .export: export.displayPlanning?.settingsError?.localizedDescription ?? toolError

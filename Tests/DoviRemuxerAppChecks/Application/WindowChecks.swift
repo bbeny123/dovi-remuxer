@@ -243,6 +243,7 @@ extension DoviRemuxerAppChecks {
 
     @MainActor private static func checkSharedRulesColumn() async throws {
         let model = RemuxModel(), navigation = CheckNavigation()
+        await model.loadInitialTools()
         model.configuration.logCollapsed = true
         let host = NSHostingView(rootView: AppView(model: model, queue: JobQueue(),
             section: Binding(get: { navigation.section }, set: { navigation.section = $0 })))

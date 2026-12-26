@@ -65,14 +65,17 @@ extension DoviRemuxerAppChecks {
         let copied = pasteboard.string(forType: .string) ?? ""
         try expect(copied.contains("# " + sources[0].lastPathComponent) && copied.contains("# " + sources[1].lastPathComponent) && copied.contains("ffmpeg"),
                    "Copy all Export commands includes commands grouped by selected file: \(copied)")
-        let savedTools = context.tools
-        context.tools = nil
+        let savedPaths = context.configuration.tools
+        context.configuration.tools["ffmpeg"] = "/missing/ffmpeg"
+        await context.saveSettings()
+        guard let toolError = context.toolError else { throw DoviRemuxerError("A missing tool must be reported") }
         try expect(!export.canRun(tools: context.tools), "Export blocks submission without tools even with ready metadata")
-        try await waitUntil { controlElement(window.contentView!, title: "Check the tool paths in Settings", role: .button) != nil }
+        try await waitUntil { controlElement(window.contentView!, title: toolError.withoutFinalPeriod, role: .button) != nil }
         try await waitUntil {
             controlElement(window.contentView!, title: "Run / resume").flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == false
         }
-        context.tools = savedTools
+        context.configuration.tools = savedPaths
+        await context.saveSettings()
         export.options.kinds = [.srt, .mp3, .topsubs]
 
         try await checkExportFilterAction(export, context: context, window: window)
