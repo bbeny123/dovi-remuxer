@@ -23,6 +23,15 @@ extension DoviRemuxerAppChecks {
         var video = Track(source: source, index: 0, kind: .video, codec: "hevc")
         video.dvProfile = 7; video.width = 3840; video.height = 2160; video.frameRate = "24000/1001"
         hybrid.asset = MediaAsset(url: source, tracks: [video], duration: 7200)
+        for (operation, conversion, matchesFEL) in [(HybridOperation.generateTransfer, P7Conversion.off, true), (.generateTransfer, .mel, true),
+                                                    (.generateTransfer, .all, false), (.generateInject, .off, false)] {
+            hybrid.setOperation(operation); hybrid.options.fix.convertP7 = conversion
+            for reconstructs in [true, false] {
+                hybrid.generationOptions.reconstructFEL = reconstructs
+                try expect((hybrid.felInputWarning == nil) == (reconstructs == matchesFEL), "FEL input \(reconstructs) with \(operation) and \(conversion) warns only when it differs from the output")
+            }
+        }
+        hybrid.options.fix.convertP7 = .off; hybrid.generationOptions.reconstructFEL = true
         var locations = WorkingFiles()
         for kind in WorkingFileKind.allCases {
             locations[kind] = WorkingFileDestination(location: .custom, customDirectory: directory.appendingPathComponent(kind.rawValue).path)

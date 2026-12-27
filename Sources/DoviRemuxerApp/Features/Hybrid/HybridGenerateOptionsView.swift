@@ -54,7 +54,7 @@ struct HybridGenerateOptionsView: View {
                                     }, values: movie == nil ? [nil] + ProResEncoder.profiles.indices.map(Optional.some) : [hybrid.generationOptions.profile])
                     }
                 }.disabled(hybrid.selectedProRes != nil)
-                if hybrid.generationPrepared?.fel ?? (hybrid.asset?.tracks.video?.dvProfile == 7) {
+                if hybrid.generationPrepared?.fel ?? hybrid.mayHaveFEL {
                     setting(localized("FEL input")) {
                         HStack(spacing: 4) {
                             PopUpPicker(title: localized("FEL input"), selection: $hybrid.generationOptions.reconstructFEL,
@@ -63,7 +63,7 @@ struct HybridGenerateOptionsView: View {
                                             return value ? localized("FEL reconstruction") : localized("BL only")
                                         }, values: movie == nil ? [true, false] : [hybrid.generationOptions.reconstructFEL])
                                 .disabled(hybrid.selectedProRes != nil)
-                            if let warning = issues.fel ?? (!hybrid.generationOptions.reconstructFEL ? localized("The enhancement layer is excluded from analysis.") : nil) {
+                            if let warning = issues.fel ?? hybrid.felInputWarning {
                                 WarningIcon(text: warning)
                                     .frame(width: 24, height: 24)
                             }

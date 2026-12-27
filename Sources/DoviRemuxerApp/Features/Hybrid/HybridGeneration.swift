@@ -153,6 +153,17 @@ extension HybridModel {
         } catch { return (nil, error.localizedDescription) }
         return (nil, nil)
     }
+    var mayHaveFEL: Bool {
+        asset?.tracks.video.map { $0.dvProfile == 7 && $0.enhancementLayer != "MEL" } ?? false
+    }
+    /// The analysed picture should match the output: with FEL when it stays, BL only when it is removed.
+    var felInputWarning: String? {
+        let removesEL = operation.method == .replace || options.fix.convertP7.converts(profile: 7, layer: "FEL")
+        guard generationOptions.reconstructFEL == removesEL else { return nil }
+        return removesEL
+            ? localized("Output removes EL, so analysis includes picture data that the output will not have. BL only matches the output.")
+            : localized("The enhancement layer is excluded from analysis.")
+    }
     func setRPUSource(_ source: HybridRPUSource?) {
         guard let source else { rpuSource = nil; invalidate(); return }
         switch source {

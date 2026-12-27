@@ -87,7 +87,7 @@ struct ExportSourceCard: View {
         }.contentShape(Rectangle())
     }
     @ViewBuilder private var badges: some View {
-        if let profile = source.asset?.tracks.video?.dvProfile { SourceBadge("DV \(profile)", color: .purple) }
+        if let name = source.asset?.tracks.video?.dvName { SourceBadge(name, color: .purple) }
         ForEach(trackKinds, id: \.self) { kind in
             let tracks = source.tracks(for: kind)
             let selected = tracks.filter { source.trackIDs.contains($0.id) }.count

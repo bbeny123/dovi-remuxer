@@ -139,6 +139,8 @@ public struct CheckFacts: Sendable {
     public var pendingRPU: Set<CheckRule> = []
     public init() {}
     public var dvProfile: Int? { asset?.tracks.video?.dvProfile ?? videoDetails?.dvProfile }
+    /// Includes FEL or MEL when MediaInfo already names the layer.
+    var dvName: String? { asset?.tracks.video?.dvName ?? videoDetails?.dvProfile.map { "DV \($0)" } }
     public var cm: String {
         let line = summary?.text.components(separatedBy: .newlines).first { $0.hasPrefix("DM version:") } ?? ""
         if line.contains("2.9") && line.contains("4.0") { return localized("Mixed CM: 2.9 + 4.0") }
@@ -158,13 +160,13 @@ public struct CheckFacts: Sendable {
             guard options.enabled(rule) else { add(.skipped, localized("Disabled in settings.")); continue }
             if let error = failures[rule] { add(.error, error); continue }
             if pendingRPU.contains(rule) {
-                if rule == .dv, let profile = dvProfile { add(.info, "DV \(profile)") }
+                if rule == .dv, let name = dvName { add(.info, name) }
                 else { add(.skipped, localized("RPU unchecked")) }
                 continue
             }
             if rule.group == .rpu, summary == nil {
-                if rule == .dv, let profile = dvProfile {
-                    add(.info, "DV \(profile)")
+                if rule == .dv, let name = dvName {
+                    add(.info, name)
                     continue
                 }
                 let cachedCuts = [.firstCut, .startCuts].contains(rule) && cuts != nil

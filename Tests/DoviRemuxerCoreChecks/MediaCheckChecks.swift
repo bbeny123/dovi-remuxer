@@ -117,6 +117,10 @@ func checkMediaRules() throws {
     try expect(finding(.lossless, raw).status == .skipped && finding(.internalSubtitles, raw).status == .skipped, "RPU skips audio and container subtitle checks")
     options.setEnabled(.firstCut, false)
     try expect(finding(.firstCut).status == .skipped, "Disabled checks do not contribute failures")
+    var unread = CheckFacts(), video = Track(source: URL(fileURLWithPath: "/Troy.mkv"), index: 0, kind: .video, codec: "hevc")
+    video.dvProfile = 7; video.enhancementLayer = "FEL"
+    unread.asset = MediaAsset(url: video.source, tracks: [video], duration: nil)
+    try expect(unread.evaluate(source: video.source, options: CheckOptions()).first { $0.rule == .dv }?.detail == "DV 7 FEL", "FEL is shown before the RPU is read")
     print("✓ Check rules: exact severities, cuts, L5/L6/CM, audio, original titles, languages, UTF-8/BOM, SRT and applicability.")
 }
 

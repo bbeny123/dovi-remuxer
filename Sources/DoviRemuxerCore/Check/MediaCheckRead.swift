@@ -54,7 +54,7 @@ extension CheckReport {
             }
             let video: String
             if let summary = facts.summary { video = summary.profileName }
-            else if let profile = facts.dvProfile { video = "DV \(profile)" }
+            else if let name = facts.dvName { video = name }
             else if rawRPU { video = "" }
             else {
                 video = ["smpte2084", "arib-std-b67"].contains(facts.videoDetails?.transfer ?? "") ? "HDR" : "SDR"
