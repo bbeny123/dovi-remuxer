@@ -20,7 +20,7 @@ struct TemporarySettingsView: View {
 
     var body: some View {
         let request = DirectoryRequest(path: model.directories.working.path, defaults: model.directories.workingDefaults, revision: revision)
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 16) {
             SettingsCard(localized("Directory sharing")) { sharing }
             SettingsCard(localized("Working directory")) { directories }
             SettingsCard(localized("App data")) { appData }
@@ -44,9 +44,9 @@ struct TemporarySettingsView: View {
     }
     private var directories: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(localized("Default working directories — first available and writable")).font(.caption).foregroundStyle(.secondary)
+            Text(localized("Default working directories — first available and writable")).foregroundStyle(.secondary)
             Text(localized("Working files can take up hundreds of GB. Choose a drive with enough free space."))
-                .font(.caption).foregroundStyle(.secondary)
+                .foregroundStyle(.secondary)
             locations($model.configuration.tempDirectories, placeholder: localized("Working directory path"), allowEmpty: true)
             HStack {
                 Text(localized("Active: \(activePath)"))
@@ -65,7 +65,7 @@ struct TemporarySettingsView: View {
     }
     private var sharing: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(localized("Default shared base directory")).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(localized("Default shared base directory")).foregroundStyle(.secondary).accessibilityHidden(true)
             HStack {
                 TextField(localized("Beside each source"), text: $model.configuration.storage.outputDirectory)
                     .accessibilityLabel(localized("Default shared base directory"))
@@ -77,7 +77,7 @@ struct TemporarySettingsView: View {
             sharingRow(localized("Hybrid"), settings: $model.configuration.storage.hybrid)
             sharingRow(localized("Info / Compare"), settings: $model.configuration.storage.info)
             Text(localized("Checked fields share session paths. Detaching a field keeps its current folder. Directory defaults and App data locations apply at the next launch; queued jobs keep their captured paths."))
-                .font(.caption).foregroundStyle(.secondary)
+                .foregroundStyle(.secondary)
         }
     }
     private func sharingRow(_ title: String, settings: Binding<DirectorySharing>) -> some View {
@@ -95,7 +95,7 @@ struct TemporarySettingsView: View {
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                     if !settings.wrappedValue.output {
                         GridRow {
-                            Text(localized("Default output directory")).font(.caption).foregroundStyle(.secondary)
+                            Text(localized("Default output directory")).foregroundStyle(.secondary)
                                 .accessibilityHidden(true)
                             TextField(localized("Beside each source"), text: settings.outputDirectory)
                                 .accessibilityLabel(localized("\(title), default output directory"))
@@ -104,7 +104,7 @@ struct TemporarySettingsView: View {
                     }
                     if !settings.wrappedValue.working {
                         GridRow {
-                            Text(localized("Default working directory")).font(.caption).foregroundStyle(.secondary)
+                            Text(localized("Default working directory")).foregroundStyle(.secondary)
                                 .accessibilityHidden(true)
                             TextField(localized("Shared default"), text: settings.workingDirectory)
                                 .accessibilityLabel(localized("\(title), default working directory"))
@@ -118,7 +118,7 @@ struct TemporarySettingsView: View {
     private var appData: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(localized("Small metadata and recovery records only. First available and writable location wins at launch."))
-                .font(.caption).foregroundStyle(.secondary)
+                .foregroundStyle(.secondary)
             locations($model.configuration.storage.appDataDirectories, placeholder: localized("App data directory"))
             HStack {
                 Text(localized("Active: \(AppDataStorage.root.path)")).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
@@ -165,7 +165,7 @@ struct TemporarySettingsView: View {
                 SettingsToggle(localized("Look for Original RPU beside the source"), isOn: $model.configuration.findRPUAtSource)
             }
             Text(localized("Searches enabled locations in this order: output directory → source directory → active temp. Looks for <full input filename>.Original.bin (e.g. Movie.mkv.Original.bin). Samples stay in temp."))
-                .font(.caption).foregroundStyle(.secondary)
+                .foregroundStyle(.secondary)
         }
     }
     private var workingFiles: some View {
@@ -179,7 +179,7 @@ struct TemporarySettingsView: View {
                 }
             }
             Text(localized("Default directories for intermediate files. Each operation can override them, including Custom. ProRes and RPU are kept; owned large intermediates are removed after their last successful use."))
-                .font(.caption).foregroundStyle(.secondary)
+                .foregroundStyle(.secondary)
             Divider()
             SettingsRow(title: localized("Generate XML")) {
                 PopUpPicker(title: localized("Generate XML"), selection: $model.configuration.generateXMLInOutput,
@@ -187,7 +187,7 @@ struct TemporarySettingsView: View {
                     .frame(height: 24)
             }
             Text(localized("Output saves the XML used to generate the RPU beside the result. Analysis checkpoints stay in working files."))
-                .font(.caption).foregroundStyle(.secondary)
+                .foregroundStyle(.secondary)
         }
     }
     private func chooseDirectory(_ apply: (String) -> Void) {

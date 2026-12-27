@@ -221,7 +221,7 @@ struct RemuxSourceCard: View {
         rules.keepChapters = true; rules.keepAttachments = true; rules.rpu = RemuxRPUOptions(); rules.useDetectedL5 = false
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: icon).font(.headline)
+                Image(systemName: icon).font(.headline).frame(width: 20)
                 Text(title).inlineFont(.headline, weight: .semibold)
                 if kind != .video { RemuxRuleResetButton(source: $source, rule: kind == .audio ? .audio : .subtitles) }
                 if kind == .video, request.hasDVWarning {

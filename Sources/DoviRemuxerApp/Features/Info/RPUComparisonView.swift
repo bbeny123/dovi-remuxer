@@ -59,6 +59,7 @@ struct RPUComparisonView: View {
                     AnalysisPlaceholder(title: info.scanning ? localized("Reading sources…") : localized("Add files or folders"), symbol: "folder.badge.plus",
                         detail: localized("Drop videos, HEVC or RPU."), busy: info.scanning,
                         actionTitle: localized("Add…"), action: { info.chooseComparisonInputs(context.session) })
+                        .padding(.bottom, 36) // Offsets the inject controls, to align with the results placeholder.
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 8) {

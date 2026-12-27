@@ -142,7 +142,7 @@ struct SubtitleTimingView: View {
                                         }
                                     }.fixedSize()
                                 }
-                            }.padding(.leading, 8).padding(.trailing, 6).padding(.top, 8)
+                            }.frame(minHeight: 20).padding(.leading, 8).padding(.trailing, 6).padding(.top, 8)
                             if source.isImages { SubtitleImagePreview(url: source.url.appendingPathComponent(cue.text)).padding(8) }
                             else {
                                 SubtitleCueEditor(source: source, cueID: cue.id, normalization: model.normalization,

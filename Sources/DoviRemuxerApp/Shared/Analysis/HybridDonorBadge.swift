@@ -9,8 +9,8 @@ struct HybridDonorBadge: View {
     var body: some View {
         if session.donor == source {
             Text(localized("Donor")).font(.caption)
-                .padding(.horizontal, 6).frame(height: compact ? 14 : 22)
-                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 3))
+                .padding(.horizontal, 6).frame(height: compact ? 20 : 22)
+                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
                 .fixedSize().help(localized("Hybrid donor"))
                 .accessibilityLabel(localized("Hybrid donor"))
         }

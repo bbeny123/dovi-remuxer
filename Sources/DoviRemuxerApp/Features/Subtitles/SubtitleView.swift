@@ -109,8 +109,8 @@ struct SubtitleView: View {
         } else {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(asTarget ? localized("Target") : localized("Reference")).font(.callout.weight(.semibold))
-                    Text(localized("Add / drop file")).font(.caption).foregroundStyle(.secondary)
+                    Text(asTarget ? localized("Target") : localized("Reference")).inlineFont(.caption1, weight: .semibold).foregroundStyle(.secondary)
+                    Text(localized("Add / drop file")).inlineFont(.callout, weight: .medium)
                 }
                 Spacer()
                 addSources(history, plain: true, asTarget: asTarget).font(.system(size: 17))

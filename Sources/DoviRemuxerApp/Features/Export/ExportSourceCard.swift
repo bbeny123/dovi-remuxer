@@ -119,7 +119,7 @@ struct ExportSourceCard: View {
     private func trackGroup(_ kind: ExportKind) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: kind == .mp3 ? "waveform" : "captions.bubble").font(.headline)
+                Image(systemName: kind == .mp3 ? "waveform" : "captions.bubble").font(.headline).frame(width: 20)
                 Text(title(kind)).inlineFont(.headline, weight: .semibold)
                 restore(kind); Spacer()
             }.frame(height: 24)

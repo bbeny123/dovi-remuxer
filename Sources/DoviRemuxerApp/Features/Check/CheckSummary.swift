@@ -50,8 +50,8 @@ struct CheckStatusBadge: View {
             Image(systemName: retry ? "arrow.clockwise" : status.symbol).frame(width: 12)
             Text(status.title)
         }.foregroundStyle(status.color)
-            .font(.caption).padding(.horizontal, 6).frame(height: 14)
-            .background(status.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 3))
+            .font(.caption).padding(.horizontal, 6).frame(height: 20)
+            .background(status.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
     }
 }
 

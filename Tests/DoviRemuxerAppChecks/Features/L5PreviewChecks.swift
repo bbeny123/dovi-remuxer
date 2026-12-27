@@ -88,7 +88,8 @@ extension DoviRemuxerAppChecks {
             reopened.layoutSubtreeIfNeeded()
             guard views(NSScrollView.self, in: reopened).count == 1 else { return false }
             let restored = center(views(NSScrollView.self, in: reopened)[0])
-            return abs(restored.x - panned.x) < 0.0001 && abs(restored.y - panned.y) < 0.0001
+            // Scrolling rounds the position to whole pixels.
+            return abs(restored.x - panned.x) < 0.0005 && abs(restored.y - panned.y) < 0.0005
         }
         preferences.setMode(.corners, source: source)
         for swap in [false, true] {

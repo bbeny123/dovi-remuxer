@@ -74,7 +74,7 @@ struct InfoSourcesView: View {
                     HStack(spacing: 6) {
                         Text(localized("Shift")).foregroundStyle(.secondary)
                         AnalysisTextField(info.analysisShiftPlaceholder(source), text: Binding(get: { info.analysisShift(source) }, set: { info.setAnalysisShift($0, source: source, session: session) }))
-                            .frame(width: 85).accessibilityLabel(localized("Shift \(source.lastPathComponent)"))
+                            .controlSize(.small).frame(width: 85).accessibilityLabel(localized("Shift \(source.lastPathComponent)"))
                             .help(localized("Leave blank for Auto. 0 means no shift. +24 means reference frame 1000 matches source frame 1024."))
                         let error = info.analysisShiftError(source)
                         if let issue = error ?? info.analysisShiftWarning(source) {

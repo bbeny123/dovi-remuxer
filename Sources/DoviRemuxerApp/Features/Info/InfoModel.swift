@@ -294,6 +294,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
         reconcileAnalysis(preferPair: oldCount < 2)
         invalidateRPU()
         if oldSources.isDisjoint(with: urls) { fps = "" }
+        if isComparison, oldCount == 0 { status = localized("Sources added: \(urls.count)") }
     }
     func setInput(_ url: URL?, side: Int, session: SourceSession) {
         if let url {

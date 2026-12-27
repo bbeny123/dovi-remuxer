@@ -8,7 +8,7 @@ struct FrameTrimControl<Input: View>: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(localized("Trim")).inlineFont(.body).foregroundStyle(.primary)
+            Text(localized("Trim")).inlineFont(.body).foregroundStyle(.secondary)
             input().frame(width: 55)
             Group {
                 if let issue {

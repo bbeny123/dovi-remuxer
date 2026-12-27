@@ -31,7 +31,11 @@ struct InfoResultsView: View {
         let current = info.analysisInputs.compactMap { info.levelExports[$0] }
         let exports = heldLevels(current.isEmpty || current.count != info.analysisInputs.count ? nil : current, for: info.analysisInputs) ?? []
         if exports.isEmpty {
-            placeholder(localized("Read levels"), symbol: "tablecells", action: .levels)
+            VStack(spacing: 6) {
+                // The other tabs show their controls here.
+                Color.clear.frame(height: 28)
+                placeholder(localized("Read levels"), symbol: "tablecells", action: .levels)
+            }
         } else {
             let selector = HStack(spacing: 3) {
                 ForEach(RPUComparisonLevel.numbers, id: \.self) { number in
@@ -258,7 +262,7 @@ struct InfoResultsView: View {
         }
         let automatic = hasSource && !needsRPU && info.automaticReadPending(context: context)
         return AnalysisPlaceholder(title: info.busy ? localized("Loading…") : waiting ? localized("Waiting for RPU extraction…") : title,
-                                   symbol: symbol, detail: info.error, busy: info.busy || waiting || automatic, loadingOnly: true, actionTitle: button, action: {
+                                   symbol: symbol, detail: info.error ?? (hasSource ? nil : localized("Drop videos, HEVC or RPU.")), busy: info.busy || waiting || automatic, loadingOnly: true, actionTitle: button, action: {
             if !hasSource { info.chooseComparisonInputs(context.session) }
             else if needsRPU { info.extractRPU(context: context, queue: queue) }
             else { run(action) }

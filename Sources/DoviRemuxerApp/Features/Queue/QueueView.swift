@@ -43,7 +43,7 @@ struct QueueView: View {
                     }
                 }
             }
-        }.padding(20)
+        }.padding(16)
     }
     private func row(_ job: QueuedJob, waiting: [UUID]) -> some View {
         let isExpanded = expanded.contains(job.id)

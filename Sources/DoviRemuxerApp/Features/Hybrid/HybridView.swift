@@ -219,6 +219,7 @@ struct HybridView: View {
                                 } else {
                                     Text(source == .generate ? HybridOptions.generatedLevels.map(String.init).joined(separator: ", ") : hybrid.levelsText)
                                         .font(.caption.monospaced()).foregroundStyle(.secondary)
+                                        .padding(.leading, 12).frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }.frame(minWidth: selectorMinimumWidth, maxWidth: .infinity).frame(height: 24)
                         }

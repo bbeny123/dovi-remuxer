@@ -10,7 +10,7 @@ struct AnalysisSourcesHeader<Actions: View>: View {
             Text(localized("Sources · \(count)")).font(.title3.weight(.semibold))
                 .lineLimit(1)
             Spacer(minLength: 9)
-            HStack(spacing: 6, content: actions)
+            HStack(spacing: 6, content: actions).fixedSize()
         }.font(.callout).controlSize(.small).frame(height: 28)
     }
 }

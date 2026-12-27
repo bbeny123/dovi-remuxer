@@ -63,7 +63,7 @@ struct L5PreviewView: View {
                     .accessibilityLabel(localized("L5 preview shadows"))
                     .help(localized("Brighten dark pixels to inspect edges. 0 shows the original image. Does not affect L5 detection or output."))
                 Toggle(localized("Boundaries"), isOn: Binding(get: { boundaries == .full }, set: { boundaries = $0 ? .full : .hidden }))
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(.checkbox).font(.caption)
                     .help(defaults.swapBoundaryClicks
                           ? localized("Right-click the preview to toggle shading. Left-click hides boundaries. Either click restores hidden boundaries.")
                           : localized("Left-click the preview to toggle shading. Right-click hides boundaries. Either click restores hidden boundaries."))
