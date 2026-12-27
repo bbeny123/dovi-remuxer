@@ -120,6 +120,26 @@ extension DoviRemuxerAppChecks {
         try expect(!clean.modified && showEditsEnabled() == false, "Show edits stays disabled for a clean target in the source-list layout")
         edit(clean) { clean.setText("Edited", cueID: 0) }
         try await waitUntil { !model.busy && showEditsEnabled() == true }
+
+        let unedited = model.sources.first { !$0.hasUnsavedEdits }!
+        for title in ["Remove \(clean.url.lastPathComponent)", "Clear sources"] {
+            let shown = SimulatedFocus.alertsShown
+            SimulatedFocus.alertAnswer = .alertSecondButtonReturn
+            try await pressControl(title, in: window, role: .button)
+            try await waitUntil { SimulatedFocus.alertsShown == shown + 1 }
+            try expect(model.sources.count == 3 && clean.hasUnsavedEdits, "Cancelling \(title) keeps unsaved subtitle edits")
+        }
+        let shown = SimulatedFocus.alertsShown
+        SimulatedFocus.alertAnswer = .alertFirstButtonReturn
+        defer { SimulatedFocus.alertAnswer = .alertSecondButtonReturn }
+        try await pressControl("Clear sources", in: window, role: .button)
+        try await waitUntil { model.sources.isEmpty }
+        try expect(SimulatedFocus.alertsShown == shown + 1, "Discarding clears all sources after one question")
+        try expect(model.acceptDrop([unedited.url], session: context.session), "Edits accepts a source again")
+        try await waitUntil { !model.anyLoading && !model.busy }
+        try await pressControl("Remove \(unedited.url.lastPathComponent)", in: window, role: .button)
+        try await waitUntil { model.sources.isEmpty }
+        try expect(SimulatedFocus.alertsShown == shown + 1, "An unedited source is removed without asking")
         print("PASS: Show edits starts on re-entry, compares cleared cues, keeps the editor on undo and remembers manual opt-outs")
     }
 }

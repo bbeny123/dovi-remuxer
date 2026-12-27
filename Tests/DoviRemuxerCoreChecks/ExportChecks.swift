@@ -275,8 +275,14 @@ private func checkTopsubsOutputs(_ root: URL, sources: [(URL, MediaAsset?)], too
         }
         let foreign = try plan(.images, "foreign")
         try manager.createDirectory(at: foreign.outputs[0], withIntermediateDirectories: true)
-        try manager.removeItem(at: images.items[0].output)
+        try Data().write(to: foreign.outputs[0].appendingPathComponent("picture.png"))
         try expect(foreign.reusableOutputs(in: Set(foreign.outputs)).isEmpty, "An unrelated image folder is a conflict")
+        let interrupted = try plan(.images, "interrupted"), index = interrupted.outputs[0].appendingPathComponent(TopsubsIndex.filename)
+        _ = try interrupted.task(tools: tools, service: service).run(runner, { _ in })
+        try manager.removeItem(at: index)
+        try manager.removeItem(at: images.items[0].output)
+        try run(.imagesAndSUP, "interrupted")
+        try expect(manager.fileExists(atPath: index.path), "Another mode finishes interrupted Topsubs")
         _ = try plan(.sup, "sup").task(tools: tools, service: service).run(runner, { _ in })
         try expect(try files("sup") == ["sup"], "SUP alone creates no images")
     }

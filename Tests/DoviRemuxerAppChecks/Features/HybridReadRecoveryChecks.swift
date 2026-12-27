@@ -27,7 +27,7 @@ extension DoviRemuxerAppChecks {
         }
         hybrid.asset?.attachments[0].selected = false
         hybrid.donorAsset?.attachments[0].selected = true
-        let draft = hybrid.tracks
+        var draft = hybrid.tracks
         for source in [base, donor] {
             let offline = source.appendingPathExtension("offline")
             try fm.moveItem(at: source, to: offline)
@@ -59,6 +59,21 @@ extension DoviRemuxerAppChecks {
                        && hybrid.status == localized("Metadata ready. Configure processing and output."),
                        "Retrying an unchanged source retains order, metadata, selection and attachments")
         }
+        for source in [base, donor] {
+            let modified = try FileStamp(source).modified
+            defer { try? fm.setAttributes([.modificationDate: modified], ofItemAtPath: source.path) }
+            try fm.setAttributes([.modificationDate: modified.addingTimeInterval(2)], ofItemAtPath: source.path)
+            let stamp = try FileStamp(source)
+            hybrid.detect(context)
+            try await waitUntil { !hybrid.busy }
+            try expect(hybrid.tracks.map(\.title) == draft.map(\.title) && hybrid.tracks.map(\.selected) == draft.map(\.selected)
+                       && hybrid.asset?.attachments[0].selected == false && hybrid.donorAsset?.attachments[0].selected == true
+                       && hybrid.tracks.allSatisfy { $0.source != source || $0.sourceStamp == stamp },
+                       "A new date on the same tracks keeps the track draft and attachment choices")
+        }
+        hybrid.detect(context)
+        try await waitUntil { !hybrid.busy }
+        draft = hybrid.tracks
         for source in [base, donor] { try fm.moveItem(at: source, to: source.appendingPathExtension("offline")) }
         hybrid.detect(context)
         try await waitUntil { !hybrid.busy }

@@ -502,8 +502,10 @@
 "Disable line wrapping" = "Disable line wrapping";
 "Disabled" = "Disabled";
 "Disabled in settings." = "Disabled in settings.";
+"Discard" = "Discard";
 "Discard and quit" = "Discard and quit";
 "Discard unsaved subtitle edits and quit?" = "Discard unsaved subtitle edits and quit?";
+"Discard unsaved subtitle edits?" = "Discard unsaved subtitle edits?";
 "Dismiss message" = "Dismiss message";
 "Dolby Vision / RPU" = "Dolby Vision / RPU";
 "Dolby Vision Profile %lld" = "Dolby Vision Profile %lld";

@@ -48,7 +48,9 @@ extension DoviRemuxerAppChecks {
                 hybrid.options.remux.workingFiles = partial
                 let files = hybrid.diskAllocations
                 let missing = directory.appendingPathComponent(kind.rawValue).path
-                try expect(Set(files.map { $0.directory.path }) == expected.subtracting([missing]),
+                // A draft counts Base HEVC even when the full plan reuses the FEL base layer.
+                let known = Set(files.map { $0.directory.path })
+                try expect(!known.contains(missing) && known.isSuperset(of: expected.subtracting([missing])),
                            "An empty \(kind) omits only that destination in \(operation), keeping all other disk estimates")
                 let capacities = Dictionary(uniqueKeysWithValues: Set(files.map(\.directory)).map {
                     ($0, DiskCapacity(volume: $0.path, available: 0))
@@ -70,7 +72,7 @@ extension DoviRemuxerAppChecks {
         hybrid.setOperation(.generateInject)
         hybrid.options.remux.workingFiles = locations
         hybrid.tempPath = ""
-        try expect(Set(hybrid.diskAllocations.map { $0.directory.path }) == Set(complete.map { $0.directory.path }),
+        try expect(Set(hybrid.diskAllocations.map { $0.directory.path }).isSuperset(of: complete.map { $0.directory.path }),
                    "A missing shared working directory does not hide known Custom destinations")
         hybrid.options.remux.workingFiles.baseHEVC.location = .temp
         try expect(!hybrid.diskAllocations.contains { $0.name == WorkingFileKind.baseHEVC.title }

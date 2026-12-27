@@ -428,7 +428,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
             })
         }
         if let shift = knownAnalysisShift { resolvedAlignment = .init(shift: shift) }
-        else if resolvedAlignment?.usedFallback != true { resolvedAlignment = nil }
+        else if resolvedAlignment?.usedFallback != true, sampleSeconds == nil { resolvedAlignment = nil }
     }
     private func clearAnalysis() {
         generation += 1
@@ -1060,7 +1060,8 @@ struct InfoRPUAvailabilityRequest: Equatable {
             }
             if !isComparison, request.sourceStamps.count == 2, let pairShift {
                 if pairShift.usedFallback { warnings = [request.inputs[1].lastPathComponent + localized(": could not determine shift — using 0")] }
-                else { comparisonSession?.rememberShift(pairShift.shift, warning: pairShift.warning, a: request.sourceStamps[0], b: request.sourceStamps[1]) }
+                // A shift found in a sample may not fit the full videos.
+                else if request.sample == nil { comparisonSession?.rememberShift(pairShift.shift, warning: pairShift.warning, a: request.sourceStamps[0], b: request.sourceStamps[1]) }
             }
         }
     }

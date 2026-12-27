@@ -76,7 +76,7 @@ func checkTopsubsPublication(_ root: URL, source: URL, asset: MediaAsset?, tools
     do { _ = try plan.task(tools: tools, service: RPUService(tools: tools, temp: config.tempURL)).run(runner, replacement.observe) }
     catch { rejected = true; failure = error.localizedDescription }
     try expect(replacement.succeeded, "Standalone/embedded SUP reaches publication: \(failure ?? "no error")")
-    let index = sup.deletingPathExtension().appendingPathComponent("Y").appendingPathComponent(TopsubsIndex.filename)
+    let index = plan.items[0].images!.appendingPathComponent(TopsubsIndex.filename)
     try expect(rejected && !FileManager.default.fileExists(atPath: index.path), "A replacement SUP cannot supply a Topsubs index")
 }
 

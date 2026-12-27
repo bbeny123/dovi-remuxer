@@ -140,10 +140,11 @@ public struct MediaAsset: Hashable, Sendable {
         self.chapterCount = chapterCount; self.attachments = attachments
         self.title = title
     }
-    /// Compares tracks and attachments across revisions of a file.
+    /// Compares tracks and attachments across revisions of a file, whether or not attachments are selected.
     public func hasSameTracks(as other: MediaAsset) -> Bool {
         func unstamped(_ track: Track) -> Track { var track = track; track.sourceStamp = nil; return track }
-        return tracks.map(unstamped) == other.tracks.map(unstamped) && attachments == other.attachments
+        return tracks.map(unstamped) == other.tracks.map(unstamped)
+            && attachments.map(\.id) == other.attachments.map(\.id) && attachments.map(\.name) == other.attachments.map(\.name)
     }
 }
 

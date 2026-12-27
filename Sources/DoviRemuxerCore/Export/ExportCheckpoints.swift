@@ -95,13 +95,14 @@ extension ExportPlan {
            publishedOriginalRPU(for: item) != nil {
             reusable.insert(item.output)
         }
-        // Without a finished index, a recorded SUP shows that this export was interrupted.
-        for item in items {
-            guard let images = item.images, existing.contains(images), let checkpoint = try? checkpoint(for: item) else { continue }
-            let index = images.appendingPathComponent(TopsubsIndex.filename)
-            let expected = FileManager.default.fileExists(atPath: index.path)
-                ? ("Topsubs index", "", index) : (checkpoint.name, checkpoint.settings, item.output)
-            if !TaskWorkspace.publishedFiles(in: folder, input: input, matching: [expected], includingPendingPublication: true).isEmpty { reusable.insert(images) }
+        for images in items.compactMap(\.images) where existing.contains(images) {
+            guard let files = try? FileManager.default.contentsOfDirectory(atPath: images.path).filter({ !$0.hasPrefix(".") }) else { continue }
+            // Without a finished index, a recorded image shows that this export was interrupted.
+            let expected = files.contains(TopsubsIndex.filename) ? [("Topsubs index", "", images.appendingPathComponent(TopsubsIndex.filename))]
+                : files.map { ("Topsubs PNG", "", images.appendingPathComponent($0)) }
+            if files.isEmpty || !TaskWorkspace.publishedFiles(in: folder, input: input, matching: expected, includingPendingPublication: true).isEmpty {
+                reusable.insert(images)
+            }
         }
         return reusable
     }

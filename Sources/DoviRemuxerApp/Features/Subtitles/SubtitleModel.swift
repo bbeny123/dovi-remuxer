@@ -269,6 +269,14 @@ import DoviRemuxerCore
         guard panel.runModal() == .OK else { return }
         _ = acceptDrop(panel.urls, session: session, asTarget: asTarget)
     }
+    static func confirmsDiscardingEdits(_ question: String = localized("Discard unsaved subtitle edits?"), action: String = localized("Discard")) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = question
+        alert.informativeText = localized("Edits made since the last SRT export will be lost.")
+        alert.addButton(withTitle: action).hasDestructiveAction = true
+        alert.addButton(withTitle: localized("Cancel"))
+        return alert.runModal() == .alertFirstButtonReturn
+    }
     func clearSources() {
         cancel()
         for source in sources { source.undoManager.removeAllActions(); source.onEdit = nil }

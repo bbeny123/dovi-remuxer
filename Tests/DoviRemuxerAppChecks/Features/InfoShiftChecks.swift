@@ -70,9 +70,30 @@ extension DoviRemuxerAppChecks {
                    "Base-only preparation does not wait for or extract an unused Donor RPU")
         try expect(context.session.shift(base, unused) == nil && hybrid.prepared?.automaticShift == nil,
                    "An unused Donor's default zero is not shared as an automatic alignment")
+        try await checkSampleShift(context: context, root: root, cuts: cuts, shifted: shifted)
         try await checkPartialShiftWarning(context: context, root: root, cuts: cuts, cleared: cleared)
         try await checkShiftSessionChanges(context: context, root: root, cuts: cuts, shifted: shifted)
         try await checkShiftOriginalFallback(context: context, root: root, cuts: cuts, shifted: shifted)
+    }
+
+    @MainActor private static func checkSampleShift(context: RemuxModel, root: URL, cuts: URL, shifted: URL) async throws {
+        let base = root.appendingPathComponent("Sample shift Base.bin"), donor = root.appendingPathComponent("Sample shift Donor.bin")
+        try FileManager.default.copyItem(at: cuts, to: base)
+        try FileManager.default.copyItem(at: shifted, to: donor)
+        let info = InfoModel(configuration: context.configuration), queue = JobQueue(), session = SourceSession()
+        info.setInputs([base, donor], session: session)
+        info.tab = .cuts; info.fps = "24"; info.sampleSeconds = 0.97
+        info.extractRPU(context: context, queue: queue)
+        try await waitUntil { !queue.hasWork }
+        info.perform(.cuts, context: context, queue: queue)
+        try await waitUntil { !info.busy }
+        try expect(info.resolvedShift == 2 && !info.analysisShiftUsesFallback(donor), "Info aligns the sample: \(info.error ?? info.status)")
+        info.restoreShifts(session)
+        try expect(info.resolvedShift == 2 && session.shift(base, donor) == nil, "A sample shift stays in Info and is not shared as the full-video shift")
+        info.sampleSeconds = nil
+        info.perform(.cuts, context: context, queue: queue)
+        try await waitUntil { !info.busy }
+        try expect(session.shift(base, donor) == 2, "Info shares the shift of the full videos")
     }
 
     @MainActor private static func checkPartialShiftWarning(context: RemuxModel, root: URL, cuts: URL, cleared: URL) async throws {

@@ -48,17 +48,10 @@ import DoviRemuxerCore
         alert.addButton(withTitle: localized("Cancel"))
         return alert.runModal() == .alertFirstButtonReturn
     }
-    private func confirmsDiscardingEdits() -> Bool {
-        let alert = NSAlert()
-        alert.messageText = localized("Discard unsaved subtitle edits and quit?")
-        alert.informativeText = localized("Edits made since the last SRT export will be lost.")
-        alert.addButton(withTitle: localized("Discard and quit")).hasDestructiveAction = true
-        alert.addButton(withTitle: localized("Cancel"))
-        return alert.runModal() == .alertFirstButtonReturn
-    }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !terminating else { return .terminateLater }
-        guard subtitles?.hasUnsavedEdits != true || confirmsDiscardingEdits() else { return .terminateCancel }
+        guard subtitles?.hasUnsavedEdits != true
+                || SubtitleModel.confirmsDiscardingEdits(localized("Discard unsaved subtitle edits and quit?"), action: localized("Discard and quit")) else { return .terminateCancel }
         guard queue?.hasWork != true || confirmsStoppingJobs() else { return .terminateCancel }
         watcher?.stop()
         let cleanup = model?.configuration.cleanTempOnExit == true

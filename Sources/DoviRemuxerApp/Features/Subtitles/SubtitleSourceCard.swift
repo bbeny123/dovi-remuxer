@@ -55,7 +55,9 @@ struct SubtitleSourceCard: View {
                     if !source.loading, source.group != nil, source.document != nil {
                         similaritySlot.padding(.horizontal, 2)
                     }
-                    RemoveSourceButton(url: source.url, color: .secondary, yOffset: -1) { model.remove(source) }
+                    RemoveSourceButton(url: source.url, color: .secondary, yOffset: -1) {
+                        if !source.hasUnsavedEdits || SubtitleModel.confirmsDiscardingEdits() { model.remove(source) }
+                    }
                 }.fixedSize()
             }
             HStack(spacing: 0) {

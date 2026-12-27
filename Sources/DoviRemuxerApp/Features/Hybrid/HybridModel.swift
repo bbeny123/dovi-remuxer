@@ -675,26 +675,32 @@ private extension HybridOptions {
         let donorTracks = sourceTracks(donor, previous: donorAsset, nearby: nearbyDonor, donor: true)
             .filter { !baseIDs.contains($0.id) && $0.kind != .video }
         defaultTracks = baseTracks + donorTracks
+        func isUnchanged(_ loaded: MediaAsset?, _ previous: MediaAsset?) -> Bool {
+            guard let loaded, let previous, loaded.url == previous.url else { return false }
+            let stamp = loaded.tracks.first?.sourceStamp
+            return stamp != nil && stamp == previous.tracks.first?.sourceStamp || loaded.hasSameTracks(as: previous)
+        }
+        let sameBase = isUnchanged(base, asset), sameDonor = isUnchanged(donor, donorAsset)
         let loaded = (baseTracks + donorTracks).map { track in
-            if let old = previous[track.id], old.sourceStamp == track.sourceStamp { return old }
-            return track
+            guard var old = previous[track.id], old.sourceStamp == track.sourceStamp
+                    || sameBase && track.source == base?.url || sameDonor && track.source == donor?.url else { return track }
+            old.sourceStamp = track.sourceStamp
+            return old
         }
         let byID = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let retained = tracks.compactMap { byID[$0.id] }
         let retainedIDs = Set(retained.map(\.id))
         tracks = retained + loaded.filter { !retainedIDs.contains($0.id) }
-        func attachments(_ loaded: MediaAsset?, previous: MediaAsset?, selected: Bool) -> MediaAsset? {
+        func attachments(_ loaded: MediaAsset?, previous: MediaAsset?, unchanged: Bool, selected: Bool) -> MediaAsset? {
             guard var value = loaded else { return previous }
-            let unchanged = previous?.url == value.url && previous?.tracks.first?.sourceStamp != nil
-                && previous?.tracks.first?.sourceStamp == value.tracks.first?.sourceStamp
             for i in value.attachments.indices {
                 value.attachments[i].selected = unchanged
                     ? previous?.attachments.first(where: { $0.id == value.attachments[i].id })?.selected ?? selected : selected
             }
             return value
         }
-        asset = attachments(base, previous: asset, selected: defaults.attachments != .none)
-        donorAsset = attachments(donor, previous: donorAsset, selected: defaults.attachments == .both)
+        asset = attachments(base, previous: asset, unchanged: sameBase, selected: defaults.attachments != .none)
+        donorAsset = attachments(donor, previous: donorAsset, unchanged: sameDonor, selected: defaults.attachments == .both)
         donorSources = ([self.donor].compactMap { $0 } + donorTracks.map(\.source)).reduce(into: [URL]()) { if !$0.contains($1) { $0.append($1) } }
         updateCapabilities(context)
     }
