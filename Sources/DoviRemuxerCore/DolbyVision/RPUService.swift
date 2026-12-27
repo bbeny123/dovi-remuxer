@@ -217,6 +217,24 @@ public final class RPUService: @unchecked Sendable {
         guard try FileStamp(source) == stamp else { throw DoviRemuxerError(localized("Video changed while reading frame count.")) }
         lock.withLock { frameCounts[stamp.key + scope] = count }; return count
     }
+    /// Reads the whole video. Use only when neither the header nor an RPU provides the count.
+    func countVideoFrames(_ source: URL, runner: ToolRunner, log: @escaping LogSink) throws -> Int {
+        let command = ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin"] + FFmpegProgress.arguments
+            + ["-i", source.path, "-map", "0:V:0", "-c:v", "copy", "-f", "null", "-"])
+        let counted = try runCountingFrames(command, source: source, stage: localized("Frame count"), sample: false, runner: runner, log: log)
+        guard let frames = counted.frames else { throw VideoScanRequired() }
+        try rememberFrameCount(source, stamp: counted.stamp, seconds: nil, frames: frames)
+        return frames
+    }
+    func runCountingFrames(_ command: ToolCommand, source: URL, stage: String, sample: Bool,
+                           runner: ToolRunner, log: @escaping LogSink) throws -> (frames: Int?, stamp: FileStamp) {
+        let stamp = try FileStamp(source), counter = FFmpegProgress()
+        try RemuxMux.requiringCompleteInputs(sample: sample, log: log) {
+            _ = try runner.run(command, job: source.lastPathComponent, stage: stage, source: source,
+                               log: counter.sink(tool: tools["ffmpeg"].lastPathComponent, log: $0))
+        }
+        return (counter.frames, stamp)
+    }
     func rememberFrameCount(_ source: URL, stamp: FileStamp, seconds: Double?, fps: Double = MediaTime.defaultFPS, frames: Int?) throws {
         try rememberFrameCount(source, stamp: stamp, scope: Self.extractionScope(source, sample: RPUSample(seconds: seconds, fps: fps)), frames: frames)
     }
@@ -581,7 +599,6 @@ public final class RPUService: @unchecked Sendable {
                         }
                     }
                 } catch let error as ToolFailure where absent.explains(error, tools: tools) {
-                    if ffmpegCopy != nil, error.command.executable != doviTool || counter.frames == nil { throw error }
                     if error.command.executable == doviTool { try rememberSampleFrameCount() }
                     throw NoRPUMetadata()
                 }

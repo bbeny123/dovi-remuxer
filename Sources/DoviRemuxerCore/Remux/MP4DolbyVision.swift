@@ -78,7 +78,7 @@ enum MP4DolbyVision {
             ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-xerror", "-i", source.source.path, "-map", "0:\(source.index)",
                                           "-c:v", "copy", "-t", String(Inspector.dvProfileSampleSeconds), "-f", "hevc", raw.path]),
             RemuxMux.matroska(tools, ["-o", mkv.path, "--default-duration", "0:\(rate)fps", "=" + raw.path]),
-            ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-xerror", "-i", mkv.path, "-map", "0:v:0", "-c:v", "copy", "-strict", "-2", "-tag:v", "hvc1", mp4.path])
+            ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-xerror", "-i", mkv.path, "-map", "0:v:0", "-frames:v", "1", "-c:v", "copy", "-strict", "-2", "-tag:v", "hvc1", mp4.path])
         ]
         for command in commands {
             try RemuxMux.run(command, tools: tools, runner: runner, job: output,

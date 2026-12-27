@@ -56,6 +56,14 @@ public struct Track: Identifiable, Codable, Hashable, Sendable {
     public var enhancementLayer: String?
     var dvBLCompatibilityID: Int?
     var dolbyVisionHDR: DolbyVisionHDR?
+    var baseLayerHDR: DolbyVisionHDR? {
+        switch dvProfile {
+        case nil: dolbyVisionHDR
+        case 7: .hdr10
+        case 8: dvBLCompatibilityID.flatMap(DolbyVisionHDR.init)
+        default: nil
+        }
+    }
     var needsMP4ColorRecord: Bool?
     var limitedRangeVideoIndex: Int?
     var inBandHEVCParameters: Bool?

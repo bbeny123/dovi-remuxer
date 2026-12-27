@@ -318,7 +318,7 @@ func checkHybridHDR10Copy(_ root: URL, raw: URL, donor: URL, tools: Tools, runne
     let stopping = ToolRunner()
     let cancelled = HybridJob(plan: plan, tools: tools, service: service, runner: stopping) { event in
         if event.level == .command, event.tool?.hasPrefix("ffmpeg") == true, event.source == base,
-           event.message.contains("-map 0:V:0"), !event.message.contains("-frames:v 1") {
+           event.message.contains("-map 0:V:0"), !event.message.contains("-frames:v 1"), !event.message.contains("extract-rpu") {
             commands.withLock { $0.append(event.message) }
         }
         if event.stage == "Final RPU", event.level == .stage { stopping.cancel() }
@@ -328,8 +328,8 @@ func checkHybridHDR10Copy(_ root: URL, raw: URL, donor: URL, tools: Tools, runne
         throw DoviRemuxerError("Hybrid published output after cancellation")
     } catch is CancellationError {}
     let passes = commands.withLock { $0 }
-    try expect(passes.count == 1 && passes[0].contains("-f framecrc") && passes[0].contains("dovi_tool extract-rpu"),
-               "One full HDR10 Base read checks RPU and captures HEVC and PTS")
+    try expect(passes.count == 1 && passes[0].contains("-f framecrc") && passes[0].contains("-f hevc"),
+               "One full HDR10 Base read captures HEVC and PTS")
     let checkpoint = try plan.workingStore().candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(plan.workingRecipe(), losesEL: false)).first
     try expect(checkpoint?.verified == true && !FileManager.default.fileExists(atPath: plan.outputURL().path),
                "Cancellation preserves the complete Base checkpoint for resumption")

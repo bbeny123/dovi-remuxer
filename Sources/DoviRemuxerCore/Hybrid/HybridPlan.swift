@@ -183,6 +183,10 @@ extension HybridPlan {
         if resolvedOutput != .rpu, options.wholeRPU, metadataDonor != nil, profile == 5 {
             throw DoviRemuxerError(localized("Replace RPU on a Dolby Vision Profile 5 Base requires RPU output."))
         }
+        if resolvedOutput != .rpu, options.wholeRPU, metadataDonor != nil, let base = asset?.tracks.video?.baseLayerHDR,
+           let donor = donorAsset?.tracks.video?.baseLayerHDR, base != donor {
+            throw DoviRemuxerError(localized("Base and Donor use different HDR formats (HDR10 and HLG). Replace RPU needs the same format."))
+        }
     }
 
     static func fpsRate(_ override: String, detected: String?) throws -> String {
@@ -309,7 +313,9 @@ extension HybridPlan {
         else if let originalBaseSummary { frameCount = full ? originalBaseSummary.frames : min(originalBaseSummary.frames, sampleLimit ?? originalBaseSummary.frames) }
         else if let videoSampleFrames { frameCount = videoSampleFrames }
         else {
-            let count = try service.videoFrameCount(base, sample: sampling.basePrefix, runner: runner, log: log)
+            let count: Int
+            do { count = try service.videoFrameCount(base, sample: sampling.basePrefix, runner: runner, log: log) }
+            catch is VideoScanRequired where allowExtraction { count = try service.countVideoFrames(base, runner: runner, log: log) }
             frameCount = min(count, sampleLimit ?? count)
         }
         if sampleLimit == nil, needsAlignment, generatedRPU == nil, metadataDonor != nil || donorTimingForMux,

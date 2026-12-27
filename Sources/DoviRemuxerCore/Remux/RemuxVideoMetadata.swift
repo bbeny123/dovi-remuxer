@@ -94,6 +94,15 @@ struct RemuxVideoMetadata: Hashable, Codable, Sendable {
             }
         }
 
+        // A nominal rate avoids a duration averaged from rounded timestamps.
+        if suffix != "mkv", let nominal = rational(stream["r_frame_rate"] as? String, separator: "/"),
+           let average = rational(stream["avg_frame_rate"] as? String, separator: "/") {
+            let rate = Double(nominal.0) / Double(nominal.1)
+            if abs(Double(average.0) / Double(average.1) / rate - 1) < 0.001 {
+                mkvDefaultDuration = .init(nanoseconds: Int64((1_000_000_000 / rate).rounded()))
+            }
+        }
+
         let sideData = stream["side_data_list"] as? [[String: Any]] ?? []
         let crop = sideData.first { $0["crop_left"] != nil }
         let edges = ["crop_left", "crop_top", "crop_right", "crop_bottom"].map { crop?[$0] as? Int ?? 0 }

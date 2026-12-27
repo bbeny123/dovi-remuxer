@@ -121,4 +121,34 @@ extension DoviRemuxerAppChecks {
                        "A deferred extraction reconciles shared selections and does not enqueue its obsolete request")
         }
     }
+
+    /// The Base must exceed a pipe buffer, because dovi_tool stops reading it once it finds no RPU.
+    @MainActor static func checkHDR10Replacement(context configured: RemuxModel, root: URL) async throws {
+        let context = modelCopy(configured), queue = JobQueue(), directory = root.appendingPathComponent("hdr10-replacement")
+        guard let tools = context.tools else { throw DoviRemuxerError("HDR10 replacement requires tools") }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let base = directory.appendingPathComponent("HDR10.mkv"), donor = directory.appendingPathComponent("Donor.bin")
+        let service = context.rpuServiceFor(tools, temp: context.configuration.tempURL)
+        try await Task.detached {
+            let runner = ToolRunner(timeout: 30)
+            _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=24", "-frames:v", "48", "-vf", "noise=alls=40:allf=t",
+                "-c:v", "libx265", "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv420p10le",
+                "-x265-params", "log-level=error:colorprim=9:transfer=16:colormatrix=9", base.path]), job: "HDR10 replacement", stage: "Fixture")
+            try FileManager.default.copyItem(at: service.sync(RPUFixtures.file("profile8.bin"), baseFrames: 48, shift: 0, runner: runner), to: donor)
+        }.value
+        let hybrid = HybridModel(configuration: context.configuration)
+        hybrid.outputPath = directory.appendingPathComponent("output").path; hybrid.tempPath = directory.appendingPathComponent("temp").path
+        hybrid.load(base: base, donor: donor, context: context)
+        try await waitUntil { !hybrid.busy }
+        hybrid.setOperation(.donor); hybrid.options.output = .mkv; hybrid.options.fix.l5Mode = .manual
+        hybrid.setShift(0, session: context.session)
+        await hybrid.refresh(context: context, queue: queue)
+        try await waitUntil { !hybrid.analyzing }
+        try expect(hybrid.canRun(context: context), "Replace RPU is ready for an HDR10 Base: \(hybrid.error ?? hybrid.status)")
+        await hybrid.submitWhenReady(context: context, queue: queue)
+        try await waitUntil { !queue.jobs.isEmpty && !queue.hasWork }
+        guard let output = queue.jobs[0].results.first else { throw DoviRemuxerError("HDR10 replacement failed: \(queue.jobs[0].events.last?.message ?? "")") }
+        try expect(try Inspector(tools: tools, temp: context.configuration.tempURL).inspect(output, runner: ToolRunner()).tracks.first?.dvProfile == 8,
+                   "An HDR10 movie becomes Dolby Vision through Hybrid")
+    }
 }

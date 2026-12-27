@@ -126,6 +126,7 @@ import DoviRemuxerCore
             try checkHybridValidation(context: model, root: root)
             try checkHybridDiskDraft(configuration: model.configuration, root: root)
             try await checkHybridReadRecovery(context: model, root: root)
+            try await checkHDR10Replacement(context: model, root: root)
             try checkBlankOutputDirectories(context: model, root: root)
             try await checkHybridAttachmentRefresh(context: model, root: root)
             try await checkHybridChapterSelection(context: model, root: root)

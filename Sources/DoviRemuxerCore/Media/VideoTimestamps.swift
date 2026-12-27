@@ -75,10 +75,12 @@ struct VideoTimeline {
     var copyTimestamps = false
     var extractionOrigin: Double = 0
     var videoStart: Double = 0
+    /// Presentation time of RPU frame zero. In a video cut at an open GOP it precedes the first keyframe.
+    var firstFrame: Double = 0
     var muxOrigin: Double = 0
     var sourceOffset: Double = 0
 
-    static func read(video: Track, remainingTracks: [Track], output: OutputFormat, sample: Bool,
+    static func read(video: Track, remainingTracks: [Track], output: OutputFormat, sample: Bool, clipsSubtitles: Bool,
                      tools: Tools, runner: ToolRunner, log: @escaping LogSink) throws -> VideoTimeline {
         guard video.source.pathExtension.lowercased() != "hevc" else { return VideoTimeline() }
         let data = try tools.metadata.read(video.source, query: .probe, tools: tools, runner: runner, log: log)
@@ -95,22 +97,30 @@ struct VideoTimeline {
         let reportedStart = MediaTime.start(of: format) ?? 0
         let formatStart = streams.compactMap(start).first { abs($0 - reportedStart) < 0.000_001 } ?? reportedStart
         let videoStart = streams.first { ($0["index"] as? Int) == video.index }.flatMap(start) ?? formatStart
+        let prefix = try JSONSerialization.jsonObject(with: tools.metadata.read(video.source, query: .videoPacketPrefix(video.index), tools: tools, runner: runner, log: log))
+        let packets = (prefix as? [String: Any])?["packets"] as? [[String: Any]] ?? []
+        let timeBase = streams.first { ($0["index"] as? Int) == video.index }?["time_base"] ?? ""
+        let firstFrame = packets.filter { ($0["flags"] as? String)?.contains("D") != true }
+            .compactMap { $0["pts"].flatMap { start(of: ["start_pts": $0, "time_base": timeBase]) } }.min() ?? videoStart
         let formatName = format["format_name"] as? String ?? ""
         let isTransport = formatName == "mpegts"
         // Keep FFmpeg's correction of TS discontinuities, which also rebases a video-only read to its start.
         let extractionOrigin = isTransport ? videoStart : (sample ? formatStart : 0)
-        var timeline = VideoTimeline(copyTimestamps: !isTransport, extractionOrigin: extractionOrigin, videoStart: videoStart)
+        var timeline = VideoTimeline(copyTimestamps: !isTransport, extractionOrigin: extractionOrigin, videoStart: videoStart, firstFrame: min(firstFrame, videoStart))
         // MKV keeps Matroska timestamps. For TS it subtracts the transport origin.
         // FFmpeg with TS and mkvmerge with MP4 instead use the first selected track.
         let usesSelectedTracks = output == .mp4 ? isTransport : formatName.split(separator: ",").contains("mp4")
         if usesSelectedTracks {
-            let remaining = Set(remainingTracks.filter { $0.source == video.source && $0.kind != .video }.map(\.index))
-            let remainingStart = streams.compactMap { stream -> Double? in
-                guard let index = stream["index"] as? Int, remaining.contains(index) else { return nil }
-                return start(of: stream)
-            }.min() ?? videoStart
+            let remaining = remainingTracks.filter { $0.source == video.source && $0.kind != .video }
+            func earliest(_ tracks: [Track]) -> Double? {
+                streams.filter { stream in tracks.contains { $0.index == stream["index"] as? Int } }.compactMap(start).min()
+            }
+            let remainingStart = earliest(remaining) ?? videoStart
+            // mkvmerge no longer reads subtitles already clipped for a sample.
+            let clips = clipsSubtitles && output == .mkv
+            let readStart = clips ? earliest(remaining.filter { !RemuxSubtitles.clipsInMKVSample($0) }) ?? remainingStart : remainingStart
             timeline.muxOrigin = min(videoStart, remainingStart)
-            timeline.sourceOffset = remainingStart - timeline.muxOrigin
+            timeline.sourceOffset = readStart - timeline.muxOrigin
         } else {
             timeline.muxOrigin = output == .mp4 || isTransport ? formatStart : 0
         }

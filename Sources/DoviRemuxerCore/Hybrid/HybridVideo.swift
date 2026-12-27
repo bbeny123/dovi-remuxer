@@ -5,7 +5,7 @@ private struct BaseCopyDeferred: Error {}
 extension HybridPlan {
     func videoTimeline(_ video: Track, tools: Tools, runner: ToolRunner, log: @escaping LogSink) throws -> VideoTimeline {
         try VideoTimeline.read(video: video, remainingTracks: tracks.filter(\.selected),
-                               output: resolvedOutput == .mp4 ? .mp4 : .mkv, sample: false,
+                               output: resolvedOutput == .mp4 ? .mp4 : .mkv, sample: false, clipsSubtitles: options.remux.sampleSeconds != nil,
                                tools: tools, runner: runner, log: log)
     }
 
@@ -15,7 +15,7 @@ extension HybridPlan {
     }
 
     func donorFrameOffset(shift: Int, fps: String, baseTimeline: VideoTimeline?) throws -> Double {
-        let baseStart = baseTimeline.map { $0.videoStart - $0.muxOrigin } ?? 0
+        let baseStart = baseTimeline.map { $0.firstFrame - $0.muxOrigin } ?? 0
         return try baseStart - Double(shift) / MediaTime.fps(fps)
     }
 
@@ -55,8 +55,6 @@ extension HybridJob {
         default: ""
         }
     }
-    enum OriginalRPUCheck { case hdr10, dolbyVision(Int) }
-
     func copyProfile5Sample(metadata: WorkingFileMetadata, store: WorkingFileStore, recipe: String,
                             workspace: TaskWorkspace) throws -> (file: FileStamp, isMKV: Bool) {
         guard metadata.frames == 1 else {
@@ -144,15 +142,14 @@ extension HybridJob {
         guard let donor = plan.donor, plan.options.useDonorRPU,
               plan.resolvedOutput != .rpu, plan.options.remux.sampleSeconds == nil, container != "hevc",
               let video = plan.asset?.tracks.video,
-              service.cachedExtraction(plan.base, outputDirectory: store.output) == nil,
-              !service.hasNoRPU(plan.base) else { return nil }
+              service.cachedExtraction(plan.base, outputDirectory: store.output) == nil else { return nil }
         let convertP7 = plan.options.fix.convertP7
-        let check: OriginalRPUCheck
+        let profileCheck: Int?
         let outputProfile: Int
         let originalDonor: FileStamp?
-        if plan.options.fix.editorFile == nil, let baseProfile = video.dvProfile,
+        if plan.options.fix.editorFile == nil, !service.hasNoRPU(plan.base), let baseProfile = video.dvProfile,
            baseProfile == 8 || baseProfile == 7 && container == "mkv" {
-            check = .dolbyVision(baseProfile)
+            profileCheck = baseProfile
             if plan.options.wholeRPU {
                 guard donor.resolvingSymlinksInPath() != plan.base.resolvingSymlinksInPath() else { return nil }
                 // Select BL or combined HEVC using the actual Donor RPU, including when it comes from a sidecar.
@@ -171,14 +168,18 @@ extension HybridJob {
             }
         } else if plan.options.wholeRPU, plan.options.sync == .manual || plan.options.automaticShift != nil,
                   video.dolbyVisionHDR == .hdr10, video.dvProfile == nil, !video.dvSignalled {
-            check = .hdr10
+            // dovi_tool stops at the first video data without RPU, so it cannot share the full copy.
+            do {
+                _ = try service.extract(plan.base, outputDirectory: store.output, runner: runner, log: log)
+                return nil
+            } catch is NoRPUMetadata { profileCheck = nil }
             outputProfile = 8
             originalDonor = nil
         } else { return nil }
         do {
             try workspace.withInputs([originalDonor].compactMap { $0 }) {
                 _ = try rawHEVC(metadata: WorkingFileMetadata(profile: outputProfile), losesEL: video.dvProfile == 7 && outputProfile != 7,
-                                reusedBL: nil, store: store, recipe: recipe, workspace: workspace, preserveTiming: preserveTiming, originalCheck: check)
+                                reusedBL: nil, store: store, recipe: recipe, workspace: workspace, preserveTiming: preserveTiming, originalProfile: profileCheck)
             }
         } catch is BaseCopyDeferred {
             // An unexpected Original RPU may change which HEVC layers the plan needs.
@@ -187,7 +188,7 @@ extension HybridJob {
     }
 
     func rawHEVC(metadata: WorkingFileMetadata, losesEL: Bool, reusedBL: FileStamp?, store: WorkingFileStore, recipe: String,
-                 workspace: TaskWorkspace, preserveTiming: Bool = false, originalCheck: OriginalRPUCheck? = nil) throws -> (file: FileStamp, hdr: DolbyVisionHDR?) {
+                 workspace: TaskWorkspace, preserveTiming: Bool = false, originalProfile: Int? = nil) throws -> (file: FileStamp, hdr: DolbyVisionHDR?) {
         let outputColor = plan.outputHEVCColorFilter
         if let reusedBL, losesEL, outputColor == nil { workspace.emit(localized("Base HEVC"), .reused, reusedBL.path); return (reusedBL, nil) }
         if plan.base.pathExtension.lowercased() == "hevc", plan.options.remux.sampleSeconds == nil, !losesEL {
@@ -200,7 +201,7 @@ extension HybridJob {
             if metadata.profile == 5, plan.options.remux.sampleSeconds != nil, !candidate.verified || !candidate.owned { return false }
             return try service.reusableWorkingFile(candidate, runner: runner, log: log)
         }) {
-            if originalCheck != nil { throw BaseCopyDeferred() }
+            if originalProfile != nil { throw BaseCopyDeferred() }
             let saved = try accepted(candidate, store: store, recipe: recipe, workspace: workspace)
             guard let outputColor, saved.appliedHEVCColorFilter != outputColor else {
                 return (candidate.files[0], saved.bitstreamHDR)
@@ -214,7 +215,7 @@ extension HybridJob {
             return (prepared, saved.bitstreamHDR)
         }
         if let existing = plan.exportedBaseHEVC(losesEL: losesEL) {
-            if originalCheck != nil { throw BaseCopyDeferred() }
+            if originalProfile != nil { throw BaseCopyDeferred() }
             let raw = URL(fileURLWithPath: existing.path)
             workspace.emit(localized("Base HEVC"), .reused, localized("Existing HEVC from Export: ") + raw.path)
             return (existing, nil)
@@ -229,12 +230,12 @@ extension HybridJob {
             stamps = try workspace.stageFiles("Base HEVC", inputs: [plan.base], settings: ["", settings], outputs: [timing, raw]) { indices, staging in
                 let pending = Dictionary(uniqueKeysWithValues: zip(indices, staging))
                 try extractBase(raw: pending[1], timing: pending[0], losesEL: losesEL, frames: metadata.frames,
-                                hdrFilter: filter, originalCheck: originalCheck, outputDirectory: store.output, workspace: workspace)
+                                hdrFilter: filter, originalProfile: originalProfile, outputDirectory: store.output, workspace: workspace)
             }
         } else {
             stamps = try workspace.stage("Base HEVC", inputs: [plan.base], settings: settings, outputs: [raw]) { staging in
                 try extractBase(raw: staging[0], timing: nil, losesEL: losesEL, frames: metadata.frames,
-                                hdrFilter: filter, originalCheck: originalCheck, outputDirectory: store.output, workspace: workspace)
+                                hdrFilter: filter, originalProfile: originalProfile, outputDirectory: store.output, workspace: workspace)
             }
         }
         let video = stamps.last!
@@ -250,7 +251,7 @@ extension HybridJob {
     }
 
     private func extractBase(raw: URL?, timing: URL?, losesEL: Bool, frames: Int?, hdrFilter: String? = nil,
-                             originalCheck: OriginalRPUCheck? = nil, outputDirectory: URL, workspace: TaskWorkspace) throws {
+                             originalProfile: Int? = nil, outputDirectory: URL, workspace: TaskWorkspace) throws {
         let timeline = try timing == nil ? nil : plan.baseTimeline(tools: tools, runner: runner, log: log)
         var args: [String] = []
         if timeline?.copyTimestamps == true { args.append("-copyts") }
@@ -269,26 +270,22 @@ extension HybridJob {
         if let timing { args += VideoTimestamps.frameCRCArguments(timing) }
         let stage = raw == nil ? localized("Base timestamps") : losesEL ? "HEVC BL" : localized("Base HEVC")
         var frameCount = frames
-        if let originalCheck {
+        if let originalProfile {
             guard let raw else { throw BaseCopyDeferred() }
             do {
                 let original = try service.extractOriginalWhileCopyingVideo(plan.base, outputDirectory: outputDirectory, ffmpegCopy: args,
                                                                             runner: runner, log: log)
                 // Extraction may have found an existing sidecar instead of running the shared pass.
-                guard case .dolbyVision(let profile) = originalCheck, FileManager.default.fileExists(atPath: raw.path) else { throw BaseCopyDeferred() }
+                guard FileManager.default.fileExists(atPath: raw.path) else { throw BaseCopyDeferred() }
                 let summary = try service.summary(URL(fileURLWithPath: original.path), runner: runner, log: log)
-                guard summary.profile == profile else { throw BaseCopyDeferred() }
+                guard summary.profile == originalProfile else { throw BaseCopyDeferred() }
                 frameCount = summary.frames
-            } catch is NoRPUMetadata {
-                // A concurrent scan may have recorded the absence before this command ran.
-                guard case .hdr10 = originalCheck, FileManager.default.fileExists(atPath: raw.path) else { throw BaseCopyDeferred() }
-                if timing != nil { frameCount = try service.videoFrameCount(plan.base, runner: runner, log: log) }
-            }
+            } catch is NoRPUMetadata { throw BaseCopyDeferred() }
         } else {
-            try RemuxMux.requiringCompleteInputs(sample: plan.options.remux.sampleSeconds != nil, log: log) {
-                _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-stats"] + args), job: plan.base.lastPathComponent,
-                                   stage: stage, source: plan.base, log: $0)
-            }
+            let sampling = plan.options.remux.sampleSeconds != nil
+            let counted = try service.runCountingFrames(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin"] + FFmpegProgress.arguments + args),
+                                                        source: plan.base, stage: stage, sample: sampling, runner: runner, log: log)
+            if !sampling, frames == nil { try service.rememberFrameCount(plan.base, stamp: counted.stamp, seconds: nil, frames: counted.frames) }
         }
         if let timing {
             try VideoTimestamps.convertFrameCRC(timing, expectedFrames: frameCount, offset: timeline?.extractionOrigin ?? 0)
@@ -460,7 +457,7 @@ extension HybridJob {
             } else if !preserveTiming {
                 // Prepared CFR video starts at zero. Borrowed Matroska may already have an offset.
                 let inputStart = if isMKV && muxVideo == video && metadata.baseVideoStart == nil {
-                    try VideoTimeline.read(video: request.tracks[0], remainingTracks: [], output: .mkv, sample: false,
+                    try VideoTimeline.read(video: request.tracks[0], remainingTracks: [], output: .mkv, sample: false, clipsSubtitles: false,
                                            tools: tools, runner: runner, log: log).videoStart
                 } else { 0.0 }
                 request.options.sourceOffsets[muxVideo.resolvingSymlinksInPath().path] = start - inputStart

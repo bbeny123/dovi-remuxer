@@ -56,7 +56,8 @@ struct RemuxRPUJob {
             var childInputs: [FileStamp] = []
             if needsInjection || plan.joinsDV7 || repairsMKVDVRecord {
                 let timeline = try VideoTimeline.read(video: video, remainingTracks: request.chosen, output: plan.format,
-                                                      sample: request.options.sampleSeconds != nil, tools: tools, runner: runner, log: log)
+                                                      sample: request.options.sampleSeconds != nil, clipsSubtitles: plan.clipsMKVSubtitles,
+                                                      tools: tools, runner: runner, log: log)
                 let metadata = try RemuxVideoMetadata.read(video, tools: tools, runner: runner, log: log)
                 let prepared: PreparedVideo
                 if let correction, needsInjection {
@@ -248,7 +249,7 @@ struct RemuxRPUJob {
                                                            colorFilter: video.exportHEVCColorFilter) == nil,
               try changesOpeningRPU(video, service: service) else { return [] }
         let timeline = try VideoTimeline.read(video: video, remainingTracks: request.chosen, output: plan.format,
-                                              sample: false, tools: tools, runner: runner, log: log)
+                                              sample: false, clipsSubtitles: false, tools: tools, runner: runner, log: log)
         let source = try sourceVideo(video, plan: plan, rawRate: nil, convertsP7: plan.convertsP7, timeline: timeline, workspace: workspace)
         guard source.exported == nil else { return [] }
         _ = try videoAndTimestamps(video, raw: source.raw, timestamps: source.timestamps, timeline: source.timeline,

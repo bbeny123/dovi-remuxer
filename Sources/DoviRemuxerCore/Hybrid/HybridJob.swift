@@ -173,7 +173,7 @@ public struct HybridJob: Sendable {
         for source in plan.options.donorSources { options.sourceOffsets[source.resolvingSymlinksInPath().path] = donorOffset }
         if plan.donorTimingForMux, let donor = plan.donorAsset?.tracks.video {
             let timing = try plan.videoTimeline(donor, tools: tools, runner: runner, log: log)
-            let absoluteOffset = donorOffset - timing.videoStart
+            let absoluteOffset = donorOffset - timing.firstFrame
             // Embedded streams are rebased by the muxer. SRT files start from Donor frame zero.
             options.sourceOffsets[donor.source.resolvingSymlinksInPath().path] = absoluteOffset + timing.muxOrigin + timing.sourceOffset
             if options.chapterSource == donor.source { options.chapterTimestampOffset = absoluteOffset }

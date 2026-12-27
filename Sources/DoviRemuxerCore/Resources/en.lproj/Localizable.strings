@@ -188,6 +188,7 @@
 "Base RPU L5" = "Base RPU L5";
 "Base RPU L6" = "Base RPU L6";
 "Base and Donor have different frame rates. Donor audio, subtitles and chapters may drift." = "Base and Donor have different frame rates. Donor audio, subtitles and chapters may drift.";
+"Base and Donor use different HDR formats (HDR10 and HLG). Replace RPU needs the same format." = "Base and Donor use different HDR formats (HDR10 and HLG). Replace RPU needs the same format.";
 "Base attachment %@" = "Base attachment %@";
 "Base directory" = "Base directory";
 "Base frame N matches Donor frame N + shift. Leave blank for Auto or enter 0 when aligned.\n\nDetect needs full Base RPU. It uses existing full Donor RPU or a short sample. Full detect and Generate with Donor cuts extract full Donor RPU if needed." = "Base frame N matches Donor frame N + shift. Leave blank for Auto or enter 0 when aligned.\n\nDetect needs full Base RPU. It uses existing full Donor RPU or a short sample. Full detect and Generate with Donor cuts extract full Donor RPU if needed.";

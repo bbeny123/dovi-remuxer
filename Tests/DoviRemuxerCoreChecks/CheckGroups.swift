@@ -55,6 +55,8 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkIncompleteReads(folder)
     }),
     ("hybrid-generate", false, { folder, _ in try checkHybridGenerate(fixtureDirectory(in: folder.path, prefix: "hybrid-generate-")) }),
+    ("hybrid-results", false, { folder, _ in try checkHybridResults(folder) }),
+    ("remux-results", false, { folder, _ in try checkRemuxResults(folder) }),
     ("remux-p7", true, { try checkRemuxP7Conversion($0, movie: $1!) }),
     ("remux-rpu", false, { folder, _ in try checkRemuxRPU(folder) }),
     ("runner", false, { _, _ in

@@ -149,7 +149,9 @@ enum RemuxSubtitles {
         let name = format?["format_name"] as? String ?? ""
         if name == "mpegts" { return format.flatMap(MediaTime.start) ?? 0 }
         guard name.split(separator: ",").contains("mp4") else { return 0 }
-        let selected = Set(request.chosen.filter { $0.source == source }.map(\.index))
+        // mkvmerge no longer reads the clipped subtitles, unless nothing else comes from this source.
+        let chosen = request.chosen.filter { $0.source == source }, read = chosen.filter { !clipsInMKVSample($0) }
+        let selected = Set((read.isEmpty ? chosen : read).map(\.index))
         let streams = json?["streams"] as? [[String: Any]] ?? []
         return streams.compactMap { stream -> Double? in
             guard let index = stream["index"] as? Int, selected.contains(index) else { return nil }
