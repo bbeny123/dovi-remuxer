@@ -235,8 +235,7 @@ public struct ExportPlan: Equatable, Sendable {
                 else { skip(localized("\(kind.rawValue): no RPU or cuts file.")) }
             case .png:
                 guard video != nil else { skip(localized("PNG: no video.")); continue }
-                guard options.pictureTimes != nil || asset?.duration != nil else { skip(localized("PNG: no video duration. Enter timestamps manually.")); continue }
-                let requested = try options.pictureTimes ?? Self.autoPictureTimes(duration: asset?.duration).map(PictureTime.seconds)
+                guard let requested = options.pictureTimes ?? asset?.duration.map(Self.autoPictureTimes) else { skip(localized("PNG: no video duration. Enter timestamps manually.")); continue }
                 var times = requested.compactMap { $0.seconds(duration: asset?.duration) }
                 if times.count != requested.count { skip(localized("PNG percentages skipped: video duration is unknown.")) }
                 if ext == "hevc", times.contains(where: { $0 != 0 }) {
@@ -271,11 +270,9 @@ public struct ExportPlan: Equatable, Sendable {
     func hevcOutput(_ layer: HEVCLayer, sampleSeconds: Double?) -> URL {
         Self.outputFile(in: outputDirectory, basename: input.lastPathComponent, sampleSeconds: sampleSeconds, suffix: layer.fileSuffix)
     }
-    public static func autoPictureTimes(duration: Double?) throws -> [Double] {
-        guard let duration, duration.isFinite, duration > 0 else { throw DoviRemuxerError(localized("No video duration. Enter PNG timestamps manually.")) }
-        let seconds = floor(duration)
-        let times = seconds > 1800 ? [seconds / 4, seconds / 2, seconds * 3 / 4] : seconds > 600 ? [seconds / 3, seconds * 2 / 3] : [seconds / 2]
-        return times.map(floor)
+    /// Whole seconds keep the last picture of a very short clip within its frames.
+    public static func autoPictureTimes(duration: Double) -> [PictureTime] {
+        [0.25, 0.5, 0.75].map { .seconds(floor(floor(duration) * $0)) }
     }
     public static func filenameTime(_ seconds: Double) -> String { String(format: "%09.3f", seconds).replacingOccurrences(of: ".", with: "-") }
 

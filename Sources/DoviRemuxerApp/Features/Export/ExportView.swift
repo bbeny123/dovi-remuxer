@@ -111,7 +111,9 @@ struct ExportView: View {
                     Toggle(ExportKind.png.title, isOn: $export.options.kinds.contains(.png))
                     if export.options.kinds.contains(.png) {
                         frameOption(localized("Timestamps"), help: PNGTimestampField.modeHelp) { PNGTimestampPicker(automatic: $export.automaticPictures) }
-                        if !export.automaticPictures { PNGTimestampField(text: $export.pictureTimes) }
+                        if !export.automaticPictures {
+                            PNGTimestampField(text: $export.pictureTimes).padding(.trailing, 3)
+                        }
                         frameOption(localized("Tone mapping"), help: localized("Converts HDR frames to SDR. SDR video is unchanged.") + "\n" + HDRToneMap.modesHelp) {
                             PopUpPicker(title: localized("Tone mapping"), selection: $export.options.toneMap, labels: { $0.title }, values: HDRToneMap.allCases)
                         }
@@ -146,7 +148,7 @@ struct ExportView: View {
             ExportTopsubsToggles(images: images, sup: sup)
             Spacer(minLength: 0)
             if images.wrappedValue {
-                Text(localized("Max Y")).foregroundStyle(.secondary)
+                Text(localized("Max Y"))
                 TextField("600", value: $export.options.maximumY, format: .number).frame(width: 60)
                     .accessibilityLabel(localized("PGS Max Y"))
                 trailingTip(localized("Y is measured in pixels from the top of the frame: smaller values are higher. Select images with Y ≤ this threshold."))
@@ -155,14 +157,14 @@ struct ExportView: View {
     }
     private func frameOption(_ title: String, help: String, @ViewBuilder control: () -> some View) -> some View {
         HStack(spacing: 8) {
-            Text(title).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(title).accessibilityHidden(true)
             Spacer(minLength: 0)
             control().frame(width: 130)
             trailingTip(help)
         }
     }
     /// Shares its column with the filter checkmarks.
-    private func trailingTip(_ text: String) -> some View { InfoTip(text: text).frame(width: 20) }
+    private func trailingTip(_ text: String) -> some View { InfoTip(text: text).frame(width: 20).offset(x: -1) }
     private func applyFilter(_ kind: ExportKind) -> some View {
         Button { export.applyFiltersToAll(kind) } label: {
             Image(systemName: "checkmark").frame(width: 20, height: 20).contentShape(Rectangle())
@@ -173,7 +175,7 @@ struct ExportView: View {
     }
     private var fallbackFPS: some View {
         HStack(spacing: 6) {
-            Text(localized("FPS")).foregroundStyle(.secondary)
+            Text(localized("FPS"))
             DraftTextField("23.976", text: $export.options.fps).frame(width: 65).accessibilityLabel(localized("Fallback FPS"))
             InfoTip(text: localized("Fallback for inputs without a frame rate, such as RPU/BIN and TXT/EDL. Video uses its detected FPS. Leave blank for 23.976 (24000/1001). EDL uses non-drop-frame timecode: 24 nominal frames at 23.976 FPS. Cuts keep original frame numbers, without shift."))
         }.fixedSize(horizontal: true, vertical: false)

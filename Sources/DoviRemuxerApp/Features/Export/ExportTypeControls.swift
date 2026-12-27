@@ -74,7 +74,7 @@ struct ExportTopsubsToggles: View {
 struct PNGTimestampField: View {
     @Binding var text: String
     static var modeHelp: String {
-        localized("• Auto: the midpoint for videos up to 10 minutes, 1/3 and 2/3 for longer videos, and 25%, 50% and 75% for videos over 30 minutes\n• Custom: seconds, HH:MM:SS or whole percentages from 0% to 99%, separated by commas\n\nPercentages use each video's duration.")
+        localized("Auto\n• 25%, 50% and 75% of the duration\n\nCustom, separated by commas\n• Seconds: 120\n• Time: 00:20:00\n• Percentage of the duration, 0–99%: 33%")
     }
 
     var body: some View {

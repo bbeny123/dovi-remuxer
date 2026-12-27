@@ -193,7 +193,9 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     try expect(missing.items.isEmpty && missing.skipped.count == 3, "missing export types have individual reasons")
     options.kinds = [.l5]; options.sampleSeconds = .nan; options.maximumY = -1; options.fps = "invalid"
     try expect(try ExportPlan(input: referenceRPU, asset: nil, options: options).items.count == 1, "unselected export options do not block a full L5 export")
-    try expect(try ExportPlan.autoPictureTimes(duration: 2403) == [600,1201,1802] && ExportPlan.autoPictureTimes(duration: 901) == [300,600] && ExportPlan.autoPictureTimes(duration: 601) == [200,400], "PNG Auto follows Bash integer seconds and duration thresholds")
+    try expect(ExportPlan.autoPictureTimes(duration: 2403.9) == [.seconds(600), .seconds(1201), .seconds(1802)]
+               && ExportPlan.autoPictureTimes(duration: 0.3) == [.seconds(0), .seconds(0), .seconds(0)],
+               "PNG Auto captures 25%, 50% and 75% of the video in whole seconds")
     try expect(try FileStamp(source) == original, "Export never modifies the movie source")
     let replaced = try Data(contentsOf: movie); try replaced.write(to: movie, options: .atomic)
     options.kinds = [.png]; options.sampleSeconds = nil; options.fps = ""; options.pictureTimes = [.seconds(1)]

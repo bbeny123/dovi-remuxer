@@ -152,6 +152,7 @@
 "Audio order is correct." = "Audio order is correct.";
 "Audio: %lld" = "Audio: %lld";
 "Auto" = "Auto";
+"Auto\n• 25%, 50% and 75% of the duration\n\nCustom, separated by commas\n• Seconds: 120\n• Time: 00:20:00\n• Percentage of the duration, 0–99%: 33%" = "Auto\n• 25%, 50% and 75% of the duration\n\nCustom, separated by commas\n• Seconds: 120\n• Time: 00:20:00\n• Percentage of the duration, 0–99%: 33%";
 "Auto alignment failed. Using shift 0." = "Auto alignment failed. Using shift 0.";
 "Auto chooses MP4 for DV 5/8 without lossless audio, bitmap subtitles or attachments. Other cases use MKV." = "Auto chooses MP4 for DV 5/8 without lossless audio, bitmap subtitles or attachments. Other cases use MKV.";
 "Auto detect" = "Auto detect";
@@ -1105,7 +1106,6 @@
 "No usable samples." = "No usable samples.";
 "No valid commands to copy." = "No valid commands to copy.";
 "No valid plan. Fix the input and add the job again." = "No valid plan. Fix the input and add the job again.";
-"No video duration. Enter PNG timestamps manually." = "No video duration. Enter PNG timestamps manually.";
 "No video found." = "No video found.";
 "No video track available; file may be incomplete." = "No video track available; file may be incomplete.";
 "No visible Watcher results" = "No visible Watcher results";
@@ -1828,7 +1828,6 @@
 "video mastering display" = "video mastering display";
 "·" = "·";
 "—" = "—";
-"• Auto: the midpoint for videos up to 10 minutes, 1/3 and 2/3 for longer videos, and 25%, 50% and 75% for videos over 30 minutes\n• Custom: seconds, HH:MM:SS or whole percentages from 0% to 99%, separated by commas\n\nPercentages use each video's duration." = "• Auto: the midpoint for videos up to 10 minutes, 1/3 and 2/3 for longer videos, and 25%, 50% and 75% for videos over 30 minutes\n• Custom: seconds, HH:MM:SS or whole percentages from 0% to 99%, separated by commas\n\nPercentages use each video's duration.";
 "• Reinhard: balanced, compresses the whole range\n• Hable: keeps highlight detail, darker picture\n• Mobius: keeps midtones, compresses only highlights\n• Clip: keeps brightness, cuts off highlights\n• Off: no conversion, colors look washed out" = "• Reinhard: balanced, compresses the whole range\n• Hable: keeps highlight detail, darker picture\n• Mobius: keeps midtones, compresses only highlights\n• Clip: keeps brightness, cuts off highlights\n• Off: no conversion, colors look washed out";
 "≠" = "≠";
 "✓" = "✓";
