@@ -24,7 +24,7 @@ public final class RemuxJob: Sendable {
         }
         for copy in initialPlan.subtitles { try copy.checkExistingDestination() }
         let sources = Set(original.assets.map(\.url) + original.chosen.map(\.source))
-        let leases = try sources.map { try TemporarySourceLease(input: $0, root: original.options.tempDirectory, createDirectory: $0 == original.asset.url) }
+        let leases = try sources.map { try TemporarySourceLease(input: $0, root: original.options.tempDirectory, createDirectory: $0 == original.asset.url || $0 == original.chaptersSource) }
         defer { withExtendedLifetime(leases) {} }
         var request = original
         var rebuildsMKVVideo = initialPlan.rebuildsMKVVideo

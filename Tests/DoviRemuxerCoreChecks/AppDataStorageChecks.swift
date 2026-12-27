@@ -66,6 +66,22 @@ func checkAppDataStorage(_ parent: URL) throws {
     _ = try AppDataStorage.clean(includeRecovery: true)
     try expect(!manager.fileExists(atPath: derived.path) && manager.fileExists(atPath: media.path),
                "Recovery cleanup removes the derived input records after its lease ends")
+    // Later jobs must work without the removed records.
+    let film = base.appendingPathComponent("Film.mkv"), outside = base.appendingPathComponent("Existing.bin")
+    for file in [film, outside] { try Data("user".utf8).write(to: file) }
+    do {
+        let workspace = try TaskWorkspace(input: film, kind: "storage", root: working, runner: ToolRunner(), log: { _ in })
+        let artifact = workspace.folder.appendingPathComponent("Film.sample.bin"), prores = workspace.folder.appendingPathComponent("Film.ProRes.mov")
+        for file in [artifact, prores] { try Data("orphan".utf8).write(to: file) }
+        try workspace.stage("sample", inputs: [film], outputs: [artifact]) { try Data("new".utf8).write(to: $0[0]) }
+        try expect(try Data(contentsOf: artifact) == Data("new".utf8), "A working file without its record is made again")
+        for file in [outside, prores] {
+            let before = try FileStamp(file)
+            do { try workspace.stage("sample", inputs: [film], outputs: [file]) { _ in }; throw DoviRemuxerError("Existing file overwritten") }
+            catch let error as DoviRemuxerError { try expect(error.message.contains("would overwrite"), "Unexpected error: \(error.message)") }
+            try expect(try FileStamp(file) == before, "Files outside the working directory and ProRes are never discarded")
+        }
+    }
     // The following independent source exercises opt-in removal without the workspace lease.
     let recovery = try AppDataStorage.directory(source: unused, kind: "custom", recovery: true).appendingPathComponent("paths.json")
     try Data("custom path".utf8).write(to: recovery)

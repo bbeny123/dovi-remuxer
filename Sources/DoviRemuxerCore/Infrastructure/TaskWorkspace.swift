@@ -323,10 +323,7 @@ public final class TaskWorkspace {
             emit(logStage ?? name, .reused, localized("Reusing completed stage.")); return record.files
         }
         for output in outputs {
-            guard !manager.fileExists(atPath: output.path) else {
-                throw DoviRemuxerError(localized("Stage \(name) would overwrite an existing file: \(output.path)"))
-            }
-            try manager.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try prepareDestination(output, stage: name)
         }
         let staging = outputs.map { stagingURL(for: $0, key: key) }
         for file in staging where manager.fileExists(atPath: file.path) { try manager.removeItem(at: file) }
@@ -374,8 +371,9 @@ public final class TaskWorkspace {
         }
         let stamps = try inputs.map(FileStamp.init)
         let key = try Self.key(name, inputs: inputs, settings: settings, outputs: outputs)
-        if records[key] == nil {
-            for output in outputs where FileManager.default.fileExists(atPath: output.path) {
+        // An old receipt whose output is gone must not reject the new result if this run is interrupted.
+        if records[key]?.published != false {
+            for output in outputs where records[key] == nil && FileManager.default.fileExists(atPath: output.path) {
                 throw DoviRemuxerError(localized("Stage \(name) would overwrite an existing file: \(output.path)"))
             }
             records[key] = Record(destinations: outputs, files: [], published: false, retained: true)
@@ -449,6 +447,24 @@ public final class TaskWorkspace {
             try removeTemporary(file)
         }
     }
+    private func prepareDestination(_ output: URL, stage name: String) throws {
+        let manager = FileManager.default
+        if manager.fileExists(atPath: output.path) {
+            guard isOrphan(output) else {
+                throw DoviRemuxerError(localized("Stage \(name) would overwrite an existing file: \(output.path)"))
+            }
+            try manager.removeItem(at: output)
+        }
+        try manager.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+    }
+    /// App data cleanup removes records but keeps their files. Such a file in this source's working directory can be made again.
+    /// ProRes takes hours to render, so it is never discarded.
+    private func isOrphan(_ file: URL) -> Bool {
+        let path = file.resolvingSymlinksInPath().path
+        return path.hasPrefix(lease.folder.path + "/") && file.pathExtension.lowercased() != "mov"
+            && !inputStamps.contains { $0.path == path }
+            && !records.values.contains { $0.destinations.contains { $0.resolvingSymlinksInPath().path == path } }
+    }
     /// A copy of a file locked in Finder is locked too, so it could not be published or removed.
     private func unlock(_ files: [URL]) {
         for file in files { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path) }
@@ -477,10 +493,7 @@ public final class TaskWorkspace {
                 files[index] = try recordedFiles(name, inputs: inputs, settings: settings[index], outputs: [outputs[index]])[0]
                 emit(logStage ?? name, .reused, outputs[index].lastPathComponent)
             } else {
-                guard !FileManager.default.fileExists(atPath: outputs[index].path) else {
-                    throw DoviRemuxerError(localized("Stage \(name) would overwrite an existing file: \(outputs[index].path)"))
-                }
-                try FileManager.default.createDirectory(at: outputs[index].deletingLastPathComponent(), withIntermediateDirectories: true)
+                try prepareDestination(outputs[index], stage: name)
                 pending.append(index)
             }
         }

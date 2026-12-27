@@ -22,6 +22,11 @@ func checkDelegatedCheckpoint(_ root: URL) throws {
     let retained = try FileStamp(output)
     try run(ToolRunner(), interrupt: false)
     try expect(writes == 1 && (try FileStamp(output)) == retained, "parent cancellation retains and recovers the completed child without a new copy")
+    try FileManager.default.removeItem(at: output)
+    do { try run(ToolRunner(), interrupt: true); throw DoviRemuxerError("Expected cancellation") }
+    catch is CancellationError { }
+    try run(ToolRunner(), interrupt: false)
+    try expect(writes == 2 && FileManager.default.fileExists(atPath: output.path), "repeating a job after its output was deleted can be interrupted and resumed too")
     try Data("user changed this".utf8).write(to: output)
     do { try run(ToolRunner(), interrupt: false); throw DoviRemuxerError("Changed delegated output accepted") }
     catch let error as DoviRemuxerError { try expect(error.message.contains("changed"), "delegated checkpoints protect a changed final output") }
@@ -385,4 +390,36 @@ private func checkExportedHEVCReuse(_ root: URL, source: URL, asset: MediaAsset,
     try FileManager.default.removeItem(at: exported)
     try expect(TaskWorkspace.cachedFiles("Streams", inputs: [source], settings: "full|Full HEVC", folder: folder).isEmpty,
                "a missing exported HEVC is not reused")
+}
+
+/// BL without EL is a plain copy of the exported full HEVC. The volume has room for only one of them.
+func checkCopyToFullVolume(_ root: URL) throws {
+    let tools = try Tools(configuration: Configuration()), runner = ToolRunner(timeout: 30)
+    let source = root.appendingPathComponent("Noise.mkv"), image = root.appendingPathComponent("small.dmg"), volume = root.appendingPathComponent("small-volume")
+    func run(_ tool: URL, _ args: [String]) throws { _ = try runner.run(ToolCommand(tool, args), job: "Full volume", stage: "Fixture") }
+    try run(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "color=gray:size=640x360:rate=24,noise=alls=100:allf=t", "-frames:v", "24", "-c:v", "libx265",
+                              "-preset", "ultrafast", "-x265-params", "log-level=error:qp=1", source.path])
+    let size = try FileStamp(source).size
+    let hdiutil = URL(fileURLWithPath: "/usr/bin/hdiutil")
+    try run(hdiutil, ["create", "-quiet", "-size", "\(size * 3 / 2 / 1_048_576 + 2)m", "-fs", "ExFAT", "-volname", "CoreCheck", image.path])
+    try FileManager.default.createDirectory(at: volume, withIntermediateDirectories: true)
+    try run(hdiutil, ["attach", "-quiet", "-nobrowse", "-mountpoint", volume.path, image.path])
+    // The shared runner may have timed out.
+    defer { _ = try? ToolRunner(timeout: 30).run(ToolCommand(hdiutil, ["detach", "-quiet", "-force", volume.path]), job: "Full volume", stage: "Cleanup") }
+    var config = Configuration(); config.tempDirectory = root.appendingPathComponent("full-volume-temp").path; config.createSubfolder = false
+    let asset = try Inspector(tools: tools, temp: config.tempURL).inspect(source, runner: runner)
+    let service = RPUService(tools: tools, temp: config.tempURL, configuration: config)
+    func export(_ layer: HEVCLayer) throws -> [URL] {
+        var options = ExportOptions(configuration: config)
+        options.kinds = [.hevc]; options.layers = [layer]; options.outputDirectory = volume
+        return try ExportPlan(input: source, asset: asset, options: options).task(tools: tools, service: service).run(runner) { _ in }
+    }
+    let full = try export(.combined)
+    do { _ = try export(.base); throw DoviRemuxerError("BL fitted on a full volume") }
+    catch let error as NSError where error.domain == NSPOSIXErrorDomain {
+        try expect(error.code == Int(ENOSPC), "Copying to a full volume reports the missing space: \(error)")
+    }
+    try expect(FileManager.default.contentsOfDirectory(atPath: volume.path).filter { $0.hasSuffix(".hevc") } == [full[0].lastPathComponent],
+               "A failed copy leaves no partial file on the full volume")
+    print("✓ Copying to a full volume fails with an error instead of repeating the write.")
 }

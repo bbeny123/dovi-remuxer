@@ -300,7 +300,9 @@ extension ToolRunner {
         try checkCancellation()
         let state = copyfile_state_alloc()
         defer { copyfile_state_free(state) }
-        let status: copyfile_callback_t = { _, _, _, _, _, context in
+        let status: copyfile_callback_t = { what, stage, _, _, _, context in
+            // Continuing after a failed write repeats it forever, for example on a full disk.
+            if what == COPYFILE_COPY_DATA, stage == COPYFILE_ERR { return COPYFILE_QUIT }
             let runner = Unmanaged<ToolRunner>.fromOpaque(context!).takeUnretainedValue()
             return (try? runner.checkCancellation()) == nil ? COPYFILE_QUIT : COPYFILE_CONTINUE
         }

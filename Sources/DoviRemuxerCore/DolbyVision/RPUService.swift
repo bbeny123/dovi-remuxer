@@ -227,7 +227,6 @@ public final class RPUService: @unchecked Sendable {
         let lease = try TemporarySourceLease(input: source, root: temp, createDirectory: false)
         defer { withExtendedLifetime(lease) {} }
         let folder = try AppDataStorage.directory(source: source, kind: "frame-count-" + scope)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try JSONEncoder().encode(SavedFrameCount(source: stamp, frames: frames)).write(to: folder.appendingPathComponent("frame-count.json"), options: .atomic)
         lock.withLock { frameCounts[stamp.key + scope] = frames }
     }
@@ -651,7 +650,6 @@ public final class RPUService: @unchecked Sendable {
         }
         guard try FileStamp(rpu) == stamp else { throw DoviRemuxerError(localized("RPU changed during analysis.")) }
         if let cache, stored == nil {
-            try FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(SavedSummary(key: key, text: result.text)).write(to: cache, options: .atomic)
         }
         lock.withLock { summaries[key] = SummaryEntry(value: result, persisted: cache != nil) }

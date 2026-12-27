@@ -20,7 +20,6 @@ public enum WorkingFileKind: String, CaseIterable, Codable, Sendable {
     public var fileExtension: String {
         switch self { case .baseHEVC, .hybridHEVC, .felLayers: "hevc"; case .muxMKV: "mkv"; case .prores: "mov"; case .finalRPU, .generatedRPU: "bin" }
     }
-    public var retained: Bool { self == .prores || self == .finalRPU || self == .generatedRPU }
 }
 
 public struct WorkingFileDestination: Codable, Hashable, Sendable {
@@ -68,8 +67,8 @@ public struct WorkingFileMetadata: Codable, Sendable {
     public var baseProfile: Int?
     public var l5: L5Configuration?
     public var fps: String?
-    public var unchangedBaseRPU: Bool
     // The unchanged RPU has a full extraction receipt for this Base.
+    public var unchangedBaseRPU: Bool
     // First presentation time in Base's timeline for a prepared Hybrid mux input.
     var baseVideoStart: Double?
     var usesBaseTimestamps: Bool?
@@ -137,7 +136,6 @@ public struct WorkingFileStore: Sendable {
         guard !files.isEmpty else { return }
         let lease = try TemporarySourceLease(input: source, root: temp)
         defer { withExtendedLifetime(lease) {} }
-        try TemporaryStorage.prepare(temp)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var metadata = metadata
         var l5: FileStamp?

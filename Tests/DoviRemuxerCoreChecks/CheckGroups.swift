@@ -16,6 +16,7 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
     ("workspace", false, { folder, _ in
         try checkTemporaryStorage(folder)
         try checkMediaRead(folder)
+        try checkCopyToFullVolume(fixtureDirectory(in: folder.path, prefix: "full-volume-"))
         try checkL5Detection(folder)
         try checkWorkspace(folder)
         try checkRPUOperations(fixtureDirectory(in: folder.path, prefix: "rpu-operations-"))
