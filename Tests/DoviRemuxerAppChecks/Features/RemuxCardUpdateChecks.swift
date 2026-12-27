@@ -9,8 +9,7 @@ extension DoviRemuxerAppChecks {
         let model = modelCopy(configured), json = root.appendingPathComponent("card-l5.json")
         model.remux.tempPath = root.path
         try await drop(model, [movie])
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1150, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1150, 900)
         defer { window.close() }
         window.contentView = NSHostingView(rootView: RemuxView(model: model))
         let details = "Details: \(movie.lastPathComponent)"
@@ -26,7 +25,7 @@ extension DoviRemuxerAppChecks {
         model.remux.items[0].customRules.formUnion([.rpu, .l5])
         try await waitUntil { shows(original) }
         // Let the plan settle, so that only the activation can update the card.
-        try await Task.sleep(for: .milliseconds(800))
+        try await waitUntil { model.remux.displayPlanning.commandsReady }
         let edited = try write(margin: 2)
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
         try await waitUntil { shows(edited) }

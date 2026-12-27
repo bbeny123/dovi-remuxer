@@ -74,8 +74,7 @@ extension DoviRemuxerAppChecks {
                    "Render new deselects a custom ProRes without changing or deleting it")
     }
     @MainActor static func checkPreparedFELFiles(context: RemuxModel, queue: JobQueue, root: URL) async throws {
-        guard let tools = context.tools,
-              let path = CommandLine.arguments.dropFirst(2).first(where: { !$0.hasPrefix("--") }) else {
+        guard let tools = context.tools, let path = sample?.path else {
             print("SKIP: borrowed FEL layer checks require --sample with a DV7 FEL movie"); return
         }
         let source = root.appendingPathComponent("Prepared FEL.hevc")

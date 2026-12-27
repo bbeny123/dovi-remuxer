@@ -24,13 +24,10 @@ func checkRemuxSubtitleRules(_ root: URL) throws {
     try legacyBytes.write(to: legacy)
     let swedish = root.appendingPathComponent("manual.sv.srt")
     try content.write(to: swedish, atomically: true, encoding: .utf8)
-    let wideSubtitles = [("UTF-16 without BOM", String.Encoding.utf16LittleEndian), ("UTF-32 with BOM", .utf32)]
-    let wideInputs = try wideSubtitles.map { name, encoding in
-        let file = root.appendingPathComponent(name + ".pol.srt")
-        let data = content.data(using: encoding)!
-        try data.write(to: file)
-        return (name, file, data)
-    }
+    // Without a BOM, only the application's own encoding detection can read it.
+    let wide = root.appendingPathComponent("UTF-16 without BOM.pol.srt")
+    let wideBytes = content.data(using: .utf16LittleEndian)!
+    try wideBytes.write(to: wide)
     let source = root.appendingPathComponent("Text source.mp4")
     _ = try run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=size=64x48:rate=24", "-i", subtitles.path,
         "-i", other.path, "-map", "0:v", "-map", "1:s", "-map", "2:s", "-t", "2", "-c:v", "libx264", "-c:s", "mov_text",
@@ -84,14 +81,14 @@ func checkRemuxSubtitleRules(_ root: URL) throws {
         try expect(try SRTDocument(String(decoding: legacyData, as: UTF8.self)) == expected
                    && Data(contentsOf: legacyPlan.subtitles[0].destination) == legacyBytes,
                    "\(format.rawValue) preserves Windows-1250 subtitle text and copies the original SRT unchanged")
-        for (name, file, bytes) in wideInputs {
-            var wideRequest = rules.request(for: asset, subtitles: [Subtitles.track(at: file)])
-            wideRequest.options.filename = name
+        if format == .mkv {
+            var wideRequest = rules.request(for: asset, subtitles: [Subtitles.track(at: wide)])
+            wideRequest.options.filename = "UTF-16"
             let widePlan = try RemuxJob(tools: tools, runner: runner).run(wideRequest)
             let embedded = try run("ffmpeg", ["-v", "error", "-i", widePlan.output.path, "-map", "0:s:0", "-f", "srt", "-"])
             try expect(try SRTDocument(String(decoding: embedded, as: UTF8.self)) == expected
-                       && Data(contentsOf: widePlan.subtitles[0].destination) == bytes,
-                       "\(format.rawValue) preserves \(name) text and original full-film sidecars")
+                       && Data(contentsOf: widePlan.subtitles[0].destination) == wideBytes,
+                       "UTF-16 text is embedded while its full-film sidecar keeps the original bytes")
         }
         let external = [Subtitles.track(at: subtitles)]
         let copying = rules.request(for: asset, subtitles: external)

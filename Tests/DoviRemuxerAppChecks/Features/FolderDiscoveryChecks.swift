@@ -11,8 +11,7 @@ extension DoviRemuxerAppChecks {
         context.remux.clear()
         context.session.recursive = false
         let export = ExportModel(configuration: context.configuration), navigation = CheckNavigation()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1200, 900)
         defer { window.close() }
         window.contentView = NSHostingView(rootView: AppView(model: context, queue: JobQueue(),
             section: Binding(get: { navigation.section }, set: { navigation.section = $0 }), export: export))

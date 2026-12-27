@@ -45,7 +45,7 @@ extension DoviRemuxerAppChecks {
         let fm = FileManager.default
         for analysis in [false, true] {
             // Both kinds share the freshness check and differ only in the settings they write.
-            for change in analysis ? ["manual"] : ["source", "manual", "tools", "count"] {
+            try await concurrently(analysis ? ["manual"] : ["source", "manual", "tools", "count"]) { change in
                 let directory = root.appendingPathComponent("late-l5-\(analysis)-\(change)")
                 let (context, gate) = try gatedModel(configured, tool: "ffmpeg", root: directory)
                 defer { gate.release() }

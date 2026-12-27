@@ -5,8 +5,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkRPUCompare(context: RemuxModel, root: URL) async throws {
-        let local = RemuxModel(), queue = JobQueue()
-        local.configuration = context.configuration; local.tools = context.tools
+        let local = modelCopy(context), queue = JobQueue()
         let original = try RPUFixtures.file("cmv2_9_xml_with_l5_rpu.bin")
         let a = root.appendingPathComponent("compare-a.bin"), b = root.appendingPathComponent("compare-b.bin")
         try FileManager.default.copyItem(at: original, to: a)
@@ -47,8 +46,7 @@ extension DoviRemuxerAppChecks {
             // Return to a cached checksum request with the same reference, selected source and frame.
             model.comparisonTrim += 1
             model.comparisonTrim -= 1
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 550), styleMask: [.titled], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
+            let window = testWindow(1080, 550)
             window.contentView = NSHostingView(rootView: RPUComparisonView(info: model, context: local, queue: queue))
             window.orderBack(nil)
             defer { window.close() }

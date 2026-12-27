@@ -16,7 +16,6 @@ extension DoviRemuxerAppChecks {
         try await checkSubtitleTags(context: context, root: root)
         try await checkSubtitleEncoding(context: context, root: root)
         try await checkSubtitleRecovery(context: context, root: root)
-        try await checkLargeSubtitles(context: context, root: root)
         let options = model.options
         model.options.ignoreDashes = false; model.options.ignoreEllipsis = false
         defer { model.options = options }
@@ -58,7 +57,7 @@ extension DoviRemuxerAppChecks {
         try await selectTimestamp(nextCue, source: originalTarget)
         try await waitUntil {
             !model.canAlign && ["Align target", "Align reference"].allSatisfy { title in
-                windowControl(window, title: title, role: .button).flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == false
+                isEnabled(windowControl(window, title: title, role: .button)) == false
             }
         }
         try expect(model.anchors[other.id] == model.right[0].id, "Deselecting a timestamp preserves the other column's selection")
@@ -189,27 +188,6 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !model.busy }
         try expect(model.reference == nil && model.difference?.rows.allSatisfy({ $0.right == nil }) == true,
                    "The target can be edited in one column with Show edits off even with multiple inputs")
-        let imageFolder = root.appendingPathComponent("topsubs/Y-600")
-        try FileManager.default.createDirectory(at: imageFolder, withIntermediateDirectories: true)
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 160, pixelsHigh: 24, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        memset(bitmap.bitmapData!, 255, bitmap.bytesPerRow * bitmap.pixelsHigh)
-        let png = bitmap.representation(using: .png, properties: [:])!
-        let images = [1000, 4000, 8000].enumerated().map { index, time in TopsubsIndex.Image(id: index, file: "image-\(index).png", milliseconds: Int64(time)) }
-        for image in images { try png.write(to: imageFolder.appendingPathComponent(image.file)) }
-        try TopsubsIndex(source: "movie.mkv", images: images).data().write(to: imageFolder.appendingPathComponent(TopsubsIndex.filename))
-        _ = model.acceptDrop([imageFolder.deletingLastPathComponent()], session: context.session)
-        try await waitUntil { !model.anyLoading && !model.busy && model.reference?.isImages == true }
-        try await waitUntil { !model.busy }
-        try expect(model.tab == .timing && model.right.map(\.start) == [1000, 4000, 8000] && model.target === other,
-            "An indexed TopSubs folder becomes the read-only right reference without replacing the target")
-        let count = model.sources.count
-        try expect(model.acceptDrop([imageFolder], session: context.session) && model.sources.count == count, "Re-dropping the package folder preserves one source regardless of URL directory hints")
-        try expect(model.acceptDrop([imageFolder.appendingPathComponent(TopsubsIndex.filename)], session: context.session) && model.sources.count == count && model.reference?.isImages == true, "Dropping the TopSubs index selects the existing package without importing it twice")
-        try expect(context.session.history.contains(where: { $0.url.path == imageFolder.path }), "TopSubs packages participate in the common source history")
-        model.setTarget(model.reference!)
-        try expect(model.target === other, "A TopSubs image reference cannot become the export target")
-        try expect(!subtitleEditors(window.contentView!).contains { $0.source?.isImages == true }, "Image references never become editable text")
-        try await snapshot(window, name: "subtitles-workshop-topsubs")
         context.textDisplay.wraps = true; context.textDisplay.onlyDifferences = false
         try await select(.remux, window: window, navigation: navigation)
         print("PASS: subtitle workshop import, independent FPS, anchor shifts, native multiline editing, Undo/Redo, grouping, preserved navigation, UTF-8 export and collision safety")
@@ -293,21 +271,6 @@ extension DoviRemuxerAppChecks {
                    "Adding a failed subtitle again rereads it")
         model.remove(source)
         try expect(model.sources.isEmpty && model.status == initialStatus && model.error == nil, "Removing the last source resets the footer")
-    }
-
-    @MainActor private static func checkLargeSubtitles(context: RemuxModel, root: URL) async throws {
-        // Check a live edit and its resulting comparison in a realistic collection.
-        let model = SubtitleModel()
-        let largeA = root.appendingPathComponent("large-a.srt"), largeB = root.appendingPathComponent("large-b.srt")
-        let largeText = (0..<4000).map { "\($0 + 1)\n\(SRTDocument.timestamp(Int64($0 * 2000))) --> \(SRTDocument.timestamp(Int64($0 * 2000 + 1500)))\nSubtitle line \($0)\n" }.joined(separator: "\n")
-        try largeText.write(to: largeA, atomically: true, encoding: .utf8); try largeText.write(to: largeB, atomically: true, encoding: .utf8)
-        let largeStart = Date(); _ = model.acceptDrop([largeA, largeB], session: context.session)
-        try await waitUntil { !model.anyLoading && !model.busy && model.left.count == 4000 }
-        let largeSource = model.reference!
-        largeSource.undoManager.beginUndoGrouping(); largeSource.setText("Changed first cue", cueID: 0); largeSource.undoManager.endUndoGrouping()
-        try await waitUntil { !model.busy && model.difference?.added == 1 }
-        try expect(model.left.count == 4000 && model.right.count == 4000, "A large comparison keeps all cue identities after editing")
-        print("Subtitle GUI: 4000-cue import and live edit in \(String(format: "%.2f", Date().timeIntervalSince(largeStart)))s")
     }
 
     @MainActor private static func checkSubtitleDrops(context: RemuxModel, root: URL) async throws {

@@ -14,16 +14,11 @@ extension DoviRemuxerAppChecks {
             }
         }
         let host = NSHostingView(rootView: preview())
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(800, 600)
         defer { window.close() }
         window.contentView = host; window.orderBack(nil)
-        func find(_ view: NSView) -> NSScrollView? {
-            (view as? NSScrollView) ?? view.subviews.lazy.compactMap(find).first
-        }
-        try await waitUntil { host.layoutSubtreeIfNeeded(); return find(host)?.documentView?.frame.width == 4000 }
-        let scroll = find(host)!, clip = scroll.contentView
+        try await waitUntil { host.layoutSubtreeIfNeeded(); return firstView(NSScrollView.self, in: host)?.documentView?.frame.width == 4000 }
+        let scroll = firstView(NSScrollView.self, in: host)!, clip = scroll.contentView
         // Keep the viewport fixed while measuring the effect of zoom alone.
         scroll.scrollerStyle = .overlay
         scroll.tile()

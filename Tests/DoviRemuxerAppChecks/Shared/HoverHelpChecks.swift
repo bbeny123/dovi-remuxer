@@ -35,8 +35,7 @@ extension DoviRemuxerAppChecks {
         let state = HoverHelpState()
         let existingWindows = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
         let host = NSHostingView(rootView: HoverHelpFixture(state: state))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 280), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host
+        let window = testWindow(440, 280, content: host)
         window.acceptsMouseMovedEvents = true
         // Out of the user's way, but fully visible for the real pointer.
         if let screen = NSScreen.screens.first?.visibleFrame {

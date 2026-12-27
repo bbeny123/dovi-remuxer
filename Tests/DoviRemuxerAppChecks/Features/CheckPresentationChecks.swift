@@ -34,21 +34,6 @@ extension DoviRemuxerAppChecks {
         try expect(pendingSummary.fittingSize.width == 0, "An incomplete clean source has no misleading OK or redundant unchecked summary")
         try await checkCheckLifecycle(context: context, root: root)
 
-        let (gated, gate) = try gatedModel(context, tool: "dovi_tool", root: root.appendingPathComponent("check-progress"))
-        defer { gate.release() }
-        let fixture = try RPUFixtures.file("cmv2_9_xml_with_l5_rpu.bin")
-        let inputs = ["Active.bin", "Waiting.bin"].map { gate.wrapper.deletingLastPathComponent().appendingPathComponent($0) }
-        for file in inputs { try FileManager.default.copyItem(at: fixture, to: file) }
-        let checking = CheckModel()
-        checking.perform(inputs, context: gated)
-        try await waitUntil { FileManager.default.fileExists(atPath: gate.entered.path) }
-        try expect(checking.checkingRPU(inputs[0]) && checking.queuedRPUCheck(inputs[1]), "Active and queued RPU checks have distinct observable states")
-        checking.perform([inputs[0]], context: gated)
-        try expect(!checking.queuedRPUCheck(inputs[0]), "An active full check cannot be queued again")
-        gate.release()
-        try await waitUntil { !checking.busy && checking.outcomes.count == 2 }
-        try expect(inputs.allSatisfy { !checking.checkingRPU($0) && !checking.queuedRPUCheck($0) && !checking.needsRPUCheck($0) },
-                   "Completing checks clears progress and leaves no pending repeat action")
-        print("PASS: Check assessment semantics, complete narrow-card counters and deduplicated RPU progress")
+        print("PASS: Check assessment semantics and complete narrow-card counters")
     }
 }

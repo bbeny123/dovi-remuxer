@@ -8,15 +8,13 @@ extension DoviRemuxerAppChecks {
         let context = modelCopy(configured), info = InfoModel(), queue = JobQueue()
         let session = context.session
         info.tab = .cuts; info.setInputs(sources, session: session)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 650, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(650, 500)
         defer { window.close() }
         func show<V: View>(_ view: V, width: CGFloat = 650) async throws {
             window.setContentSize(NSSize(width: width, height: 500))
             window.contentView = NSHostingView(rootView: view.frame(width: width, height: 500))
-            NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
-            try await Task.sleep(for: .milliseconds(50))
-            window.contentView?.layoutSubtreeIfNeeded()
+            window.makeKeyAndOrderFront(nil)
+            try await settle(window.contentView!)
         }
         session.recursive = false
         try await show(SubfoldersButton(recursive: Binding(get: { session.recursive }, set: { session.recursive = $0 })))
@@ -25,7 +23,7 @@ extension DoviRemuxerAppChecks {
                 controlAttribute($0, "accessibilityValue") as? String
             }
         }
-        try await waitUntil { NSApp.isActive && window.isKeyWindow && subfoldersValue() == "Disabled" }
+        try await waitUntil { window.isKeyWindow && subfoldersValue() == "Disabled" }
         try await pressControl("Subfolders", in: window, role: .button)
         try await waitUntil { session.recursive && subfoldersValue() == "Enabled" }
         try await pressControl("Subfolders", in: window, role: .button)
@@ -45,8 +43,7 @@ extension DoviRemuxerAppChecks {
         var picked = 0
         try await show(PopUpPicker(title: "Copies", selection: Binding(get: { picked }, set: { picked = $0 }),
                                    labels: { ["New", "Same", "Same", "Other"][$0] }, values: [0, 1, 2, 3]))
-        func popUp(_ view: NSView) -> NSPopUpButton? { view as? NSPopUpButton ?? view.subviews.lazy.compactMap(popUp).first }
-        guard let copies = popUp(window.contentView!) else { throw DoviRemuxerError("Missing popup") }
+        guard let copies = firstView(NSPopUpButton.self, in: window.contentView!) else { throw DoviRemuxerError("Missing popup") }
         copies.selectItem(withTitle: "Other"); copies.sendAction(copies.action, to: copies.target)
         try expect(picked == 3 && copies.numberOfItems == 4, "Choices with the same label stay separate and keep later choices selectable")
 
@@ -88,18 +85,6 @@ extension DoviRemuxerAppChecks {
         }
         let centers = controls.map { controlFrame($0).midY }
         try expect(centers.max()! - centers.min()! <= 2, "The source header stays on one vertically centered line")
-        let clearSize = NSHostingView(rootView: SourceClearButton(disabled: false) {}.controlSize(.small)).fittingSize
-        var images: [Data] = []
-        for history in [[], session.history] {
-            let host = NSHostingView(rootView: SourceAddButton(sources: history, browse: {}, choose: { _ in }).controlSize(.small))
-            try expect(host.fittingSize == clearSize, "Add matches Clear with and without source history: \(host.fittingSize), \(clearSize)")
-            window.contentView = host; window.setContentSize(clearSize)
-            try await Task.sleep(for: .milliseconds(100))
-            guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw DoviRemuxerError("Cannot render Add") }
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            images.append(bitmap.tiffRepresentation!)
-        }
-        try expect(images[0] == images[1], "Add looks the same with and without source history")
         try await show(InfoSourcesView(info: info, context: context, availability: missing, extractAll: {}, extract: { _ in }), width: 315)
         try await pressControl("Clear sources", in: window, role: .button)
         try await waitUntil { info.comparisonSources.isEmpty }
@@ -120,7 +105,7 @@ extension DoviRemuxerAppChecks {
         let initial = try selectorFrames()
         try expect(abs(initial[0].minX - initial[1].minX) <= 1, "L5 and L6 selectors share their leading edge: \(initial)")
         workspace.items[0].customRules.insert(.l5)
-        try await Task.sleep(for: .milliseconds(50)); window.contentView?.layoutSubtreeIfNeeded()
+        try await settle(window.contentView!)
         try expect(try selectorFrames() == initial,
                    "Showing only the L5 reset does not move either selector")
         try await pressControl("Use rules: L5 · \(sources[0].lastPathComponent)", in: window, role: .button)

@@ -11,19 +11,13 @@ extension DoviRemuxerAppChecks {
         let report = (0..<120).map { "Field \($0): " + String(repeating: "wrapped text ", count: $0 % 7 + 1) }.joined(separator: "\n")
         let preferences = TextDisplayPreferences()
         let host = NSHostingView(rootView: TextDiffView(texts: [report, report], preferences: preferences).frame(width: 1050, height: 650))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1050, height: 650),
-                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
+        let window = testWindow(1050, 650, styleMask: [.titled, .resizable], content: host)
         window.setContentSize(NSSize(width: 1050, height: 650)); window.orderBack(nil)
         defer { window.close() }
-        func find(_ view: NSView) -> DiffColumnsView? {
-            if let diff = view as? DiffColumnsView { return diff }
-            return view.subviews.lazy.compactMap(find).first
-        }
-        try await waitUntil { find(host)?.textViews.first?.lines.count == 120 }
+        func diffView() -> DiffColumnsView? { firstView(DiffColumnsView.self, in: host) }
+        try await waitUntil { diffView()?.textViews.first?.lines.count == 120 }
         host.layoutSubtreeIfNeeded(); host.display()
-        guard var view = find(host) else { throw DoviRemuxerError("Missing hosted diff") }
+        guard var view = diffView() else { throw DoviRemuxerError("Missing hosted diff") }
         func headerImage() throws -> Data {
             host.display()
             guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw DoviRemuxerError("Cannot render diff header") }
@@ -79,9 +73,9 @@ extension DoviRemuxerAppChecks {
             .replacingOccurrences(of: "Field 21:", with: "Changed 21:")
             .replacingOccurrences(of: "Field 80:", with: "Changed 80:")
         host.rootView = TextDiffView(texts: [report, changed], preferences: preferences).frame(width: 1050, height: 650)
-        try await waitUntil { find(host)?.textViews.last?.string.contains("Changed 80:") == true }
+        try await waitUntil { diffView()?.textViews.last?.string.contains("Changed 80:") == true }
         host.layoutSubtreeIfNeeded()
-        guard let changedView = find(host) else { throw DoviRemuxerError("Missing updated diff") }
+        guard let changedView = diffView() else { throw DoviRemuxerError("Missing updated diff") }
         view = changedView
         view.scrollViews[0].contentView.scroll(to: .zero)
         func clickArrow(forward: Bool, row: Int) async throws {
@@ -109,7 +103,7 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { preferences.onlyDifferences && view.textViews[0].lines.count == 3 }
         host.rootView = TextDiffView(texts: [report], preferences: preferences).frame(width: 1050, height: 650)
         try await waitUntil {
-            guard let diff = find(host), diff.textViews.count == 1 else { return false }
+            guard let diff = diffView(), diff.textViews.count == 1 else { return false }
             return diff.textViews[0].lines.count == 120 && diff.scrollViews[0].hasHorizontalScroller
         }
         func wrapBeforeCopy(_ title: String) -> Bool {
@@ -123,17 +117,17 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { wrapBeforeCopy("Copy report") }
         host.rootView = TextDiffView(texts: [report, "No matching frame"], preferences: preferences, compares: false).frame(width: 1050, height: 650)
         try await waitUntil {
-            guard let diff = find(host), diff.textViews.count == 2 else { return false }
+            guard let diff = diffView(), diff.textViews.count == 2 else { return false }
             return diff.textViews[1].string.hasPrefix("No matching frame") && wrapBeforeCopy("Copy text B")
         }
         host.rootView = TextDiffView(texts: [report, changed], preferences: preferences).frame(width: 1050, height: 650)
         try await waitUntil {
-            guard let diff = find(host), diff.textViews.count == 2 else { return false }
+            guard let diff = diffView(), diff.textViews.count == 2 else { return false }
             return diff.textViews[0].lines.count == 3 && diff.scrollViews.allSatisfy(\.hasHorizontalScroller)
         }
         host.rootView = TextDiffView(texts: [report, changed], preferences: TextDisplayPreferences()).frame(width: 1050, height: 650)
         try await waitUntil {
-            guard let diff = find(host) else { return false }
+            guard let diff = diffView() else { return false }
             return diff.textViews[0].lines.count == 120 && diff.scrollViews.allSatisfy { !$0.hasHorizontalScroller }
         }
         print("PASS: text display preferences survive report changes, leave single reports unfiltered and reset for a new session")
@@ -141,17 +135,20 @@ extension DoviRemuxerAppChecks {
         let left = "head\nValue: 1\nend", right = "head\nValue: 2\nend"
         var appearance = DiffAppearance(); appearance.fontSize = 18
         host.rootView = TextDiffView(texts: [left, right], preferences: preferences, appearance: appearance).frame(width: 1050, height: 650)
-        try await waitUntil { find(host)?.textViews.first?.baseFont.pointSize == 18 }
+        try await waitUntil {
+            // The new font can appear before the new text, which resets the selection.
+            diffView()?.textViews.first?.baseFont.pointSize == 18 && diffView()?.textViews.first?.string.contains("Value: 1") == true
+        }
         let selection = NSRange(location: 0, length: 4)
-        find(host)!.textViews[0].setSelectedRange(selection)
+        diffView()!.textViews[0].setSelectedRange(selection)
         appearance.fontSize = 24; appearance.colorText = false; appearance.background = false; appearance.bold = false
         host.rootView = TextDiffView(texts: [left, right], preferences: preferences, appearance: appearance).frame(width: 1050, height: 650)
-        try await waitUntil { find(host)?.textViews.first?.baseFont.pointSize == 24 }
-        try expect(find(host)?.textViews.first?.selectedRange() == selection,
+        try await waitUntil { diffView()?.textViews.first?.baseFont.pointSize == 24 }
+        try expect(diffView()?.textViews.first?.selectedRange() == selection,
                    "Changing appearance in a hosted diff updates immediately without replacing the selected report")
         host.rootView = TextDiffView(texts: [left], preferences: preferences, appearance: appearance).frame(width: 1050, height: 650)
-        try await waitUntil { find(host)?.textViews.count == 1 }
-        try expect(find(host)?.textViews.first?.baseFont.pointSize == 24, "Single reports use the configured font size")
+        try await waitUntil { diffView()?.textViews.count == 1 }
+        try expect(diffView()?.textViews.first?.baseFont.pointSize == 24, "Single reports use the configured font size")
         print("PASS: hosted diff appearance changes immediately, preserves selection and sizes single reports")
 
         let large = (0..<6000).map { String($0 * 47) }.joined(separator: "\n")
@@ -162,20 +159,20 @@ extension DoviRemuxerAppChecks {
         func loading(_ view: NSView) -> Bool {
             view is NSProgressIndicator || view.subviews.contains(where: loading)
         }
-        try await waitUntil { loading(host) || find(host)?.textViews.first?.lines.count == 5700 }
+        try await waitUntil { loading(host) || diffView()?.textViews.first?.lines.count == 5700 }
         host.rootView = TextDiffView(texts: ["Latest A", "Latest B"], preferences: preferences).frame(width: 1050, height: 650)
         try await waitUntil {
-            guard let diff = find(host) else { return false }
+            guard let diff = diffView() else { return false }
             return diff.textViews.first?.string == "Latest A" && diff.textViews.last?.string == "Latest B"
         }
         host.rootView = TextDiffView(texts: [large, different], preferences: preferences).frame(width: 1050, height: 650)
-        try await waitUntil { find(host)?.textViews.first?.lines.count == 5700 }
-        try expect(find(host)?.textViews.last?.lines.count == 5700, "The large diff eventually applies the active differences filter")
+        try await waitUntil { diffView()?.textViews.first?.lines.count == 5700 }
+        try expect(diffView()?.textViews.last?.lines.count == 5700, "The large diff eventually applies the active differences filter")
 
         let cues = (0..<6000).map { "\($0),1" }.joined(separator: "\n")
         host.rootView = TextDiffView(texts: [cues, cues + "\n6000,1"], preferences: TextDisplayPreferences(), level: 1).frame(width: 1050, height: 650)
-        try await waitUntil { controlElement(host, title: "Next page", role: .button) != nil && find(host)?.textViews.first?.lines.count == 2000 }
-        guard let next = controlElement(host, title: "Next page", role: .button), let text = find(host)?.textViews.last else { throw DoviRemuxerError("Missing diff pages") }
+        try await waitUntil { controlElement(host, title: "Next page", role: .button) != nil && diffView()?.textViews.first?.lines.count == 2000 }
+        guard let next = controlElement(host, title: "Next page", role: .button), let text = diffView()?.textViews.last else { throw DoviRemuxerError("Missing diff pages") }
         let button = window.convertPoint(fromScreen: NSPoint(x: controlFrame(next).midX, y: controlFrame(next).midY))
         let visible = text.convert(text.visibleRect, to: nil)
         for (point, covered) in [(button, true), (NSPoint(x: visible.midX, y: visible.midY), false)] {
@@ -189,9 +186,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkTextSelection() throws {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 650, height: 180),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(650, 180, styleMask: [.borderless])
         defer { window.close() }
         let view = DiffColumnsView()
         window.contentView = view

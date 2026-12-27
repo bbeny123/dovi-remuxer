@@ -13,37 +13,44 @@ from concurrent.futures import ThreadPoolExecutor
 def run(command, timeout=120, **kwargs):
     return subprocess.run([str(x) for x in command], check=True, timeout=timeout, **kwargs)
 
+# Longest first, so that they do not extend the end of a full run.
+SUITES = {
+    "subtitles": "subtitle workshop",
+    "models": "models without native controls: submission, shared sources, working files",
+    "model-sessions": "models when tools, sources or settings change during a read",
+    "hybrid-l5": "L5 inspection in Hybrid and Remux",
+    "info": "Info workspace with real reports, cuts and plots",
+    "settings": "saved defaults, Settings layout, cleanup and working directories",
+    "remux": "Remux workspace from drops to real output, command previews",
+    "check": "Check workspace, automatic checks and freshness",
+    "hybrid": "Hybrid and Generate journeys with real output",
+    "l5": "L5 detection, samples and preview",
+    "sources": "source expansion, shared analysis and folder discovery",
+    "info-layout": "Info placeholders, plots menu and RPU Compare",
+    "queue": "queue, cancellation and quitting",
+    "remux-rpu": "Remux RPU rules on a generated DV8 movie",
+    "watcher": "Watcher",
+    "hybrid-tracks": "Hybrid tracks, chapters and replacement cancellation",
+    "export": "Export workspace and review",
+    "log": "log size, scrolling and Follow",
+    "background": "background work on real Dolby Vision media",
+}
+# The only suite that needs the real pointer and focus, so it runs alone at the end.
+POINTER_SUITE = "hover-help"
+NO_FIXTURES = {"log", "hover-help", "remux-rpu"}
+
 repo = Path(__file__).resolve().parents[1]
-parser = argparse.ArgumentParser(description="Check real SwiftUI input flow with isolated media fixtures (debug build; unlocked macOS desktop for mouse/focus checks).")
+parser = argparse.ArgumentParser(
+    description="Check the real SwiftUI app with isolated media fixtures (debug build, unlocked macOS desktop).",
+    formatter_class=argparse.RawDescriptionHelpFormatter,
+    epilog="Suites:\n" + "\n".join(f"  {name:15} {text}" for name, text in {**SUITES, POINTER_SUITE: "hover help; moves the real pointer and takes focus"}.items()))
+parser.add_argument("suites", nargs="*", metavar="SUITE", choices=[*SUITES, POINTER_SUITE, []], help="Suites to run; all of them by default.")
 parser.add_argument("--temp-root", type=Path, required=True)
-parser.add_argument("--sample", type=Path, help="Optional real DV movie for Info/RPU GUI checks (read only).")
+parser.add_argument("--sample", type=Path, help="Real DV movie (read only). Without it, checks of real Dolby Vision media are skipped and listed.")
 parser.add_argument("--build-root", type=Path, default=Path(os.environ.get("DOVI_REMUXER_BUILD_ROOT") or repo / ".build"))
-suite = parser.add_mutually_exclusive_group()
-suite.add_argument("--all", action="store_true", help="Run the main journey and its companion regression suites, three at a time. Without --sample, list the skipped checks at the end.")
-suite.add_argument("--background-only", action="store_true", help="Run background-operation regressions without mouse/focus checks (requires --sample).")
-suite.add_argument("--models-only", action="store_true", help="Check models and programmatic views without mouse or focus checks.")
-suite.add_argument("--log-layout-only", action="store_true", help="Check native log sizing across navigation without foreground interaction.")
-suite.add_argument("--log-follow-only", action="store_true", help="Check native log scrolling and Follow settings.")
-suite.add_argument("--hover-help-only", action="store_true", help="Check that visible hover help preserves first-click actions and text-field focus.")
-suite.add_argument("--subtitles-only", action="store_true", help="Run the subtitle workshop journeys only.")
-suite.add_argument("--folders-only", action="store_true", help="Check folder discovery, automatic Subfolders and manual checkbox overrides.")
-suite.add_argument("--settings-only", action="store_true", help="Check persistent defaults and the responsive Settings interface.")
-suite.add_argument("--detection-only", action="store_true", help="Check inherited metadata and single-source expansion across workspaces.")
-suite.add_argument("--export-review-only", action="store_true", help="Check Export analysis, filters, diagnostics and Remux shared validation.")
-suite.add_argument("--commands-only", action="store_true", help="Check asynchronous Remux command previews for multiple sources.")
-suite.add_argument("--hybrid-only", action="store_true", help="Check the merged workspace, real Generate output and ProRes reuse.")
-suite.add_argument("--hybrid-tracks-only", action="store_true", help="Check Hybrid track defaults, section resets, donor timing, Quick/Full alignment and replacement cancellation.")
-suite.add_argument("--hybrid-l5-only", action="store_true", help="Check Hybrid L5 inspection sheets, cached samples and independent output/analysis settings.")
-suite.add_argument("--queue-only", action="store_true", help="Check scoped cancellation, extraction batches and native Queue/footer controls.")
-suite.add_argument("--comparison-only", action="store_true")
-suite.add_argument("--remux-only", action="store_true", help="Check unified Remux editing, validation and real queue output.")
-suite.add_argument("--check-only", action="store_true", help="Check shared metadata, cache-only navigation, explicit RPU work and cancellation.")
-suite.add_argument("--info-placeholder-only", action="store_true", help="Check Info tab transitions and cached-report placeholders.")
-suite.add_argument("--l5-only", action="store_true", help="Run L5 auto detection and sample review journeys only.")
-suite.add_argument("--remux-rpu-only", action="store_true", help="Check Remux RPU rules and real L5 detection on a generated DV8 fixture.")
+parser.add_argument("--jobs", type=int, default=5, help="Suites to run at a time.")
+parser.add_argument("--snapshots", action="store_true", help="Save window images beside the test binary.")
 args = parser.parse_args()
-if args.background_only and not args.sample:
-    parser.error("--background-only requires --sample")
 build_root = args.build_root.resolve()
 build = (build_root / "build/debug").resolve()
 objects_file = build / "dovi_remuxer.product/Objects.LinkFileList"
@@ -58,7 +65,17 @@ fingerprint = hashlib.sha256("\n".join(f"{path}|{Path(path).stat().st_mtime_ns}|
 stamp = build / "DoviRemuxerAppChecks.inputs"
 if not binary.exists() or not stamp.exists() or stamp.read_text() != fingerprint:
     stamp.unlink(missing_ok=True)
-    run(["swiftc", "-target", "arm64-apple-macos15.0", "-parse-as-library", "-module-cache-path", build_root / "modules", "-I", build / "Modules", *sources, *objects, "-o", binary])
+    binary.unlink(missing_ok=True)
+    # Incremental compilation in parallel batches needs a fixed place for each file's output.
+    intermediates = build / "DoviRemuxerAppChecks.build"
+    intermediates.mkdir(exist_ok=True)
+    outputs = {str(path): {kind: str(intermediates / f"{path.stem}.{suffix}") for kind, suffix in
+                           [("object", "o"), ("swift-dependencies", "swiftdeps"), ("diagnostics", "dia")]} for path in sources}
+    output_map = intermediates / "output-file-map.json"
+    output_map.write_text(json.dumps(outputs | {"": {"swift-dependencies": str(intermediates / "module.swiftdeps")}}))
+    run(["swiftc", "-j", str(os.cpu_count()), "-incremental", "-enable-batch-mode", "-output-file-map", output_map,
+         "-target", "arm64-apple-macos15.0", "-parse-as-library", "-module-name", "DoviRemuxerAppChecks",
+         "-module-cache-path", build_root / "modules", "-I", build / "Modules", *sources, *objects, "-o", binary])
     stamp.write_text(fingerprint)
 
 def prepare_media_fixtures(root):
@@ -134,10 +151,10 @@ if len(sys.argv) == 2 and (root / "report.hold").exists():
     report_gate.chmod(0o755)
 
 
-def run_suite(mode, capture=False):
-    with tempfile.TemporaryDirectory(prefix="smart-drop-check-", dir=args.temp_root) as temp:
+def run_suite(suite):
+    with tempfile.TemporaryDirectory(prefix="gui-check-", dir=args.temp_root) as temp:
         root = Path(temp)
-        if mode not in {"--log-layout-only", "--log-follow-only", "--hover-help-only", "--remux-rpu-only"}:
+        if suite not in NO_FIXTURES:
             prepare_media_fixtures(root)
         config = root / "config.json"
         config.write_text(json.dumps({
@@ -146,45 +163,35 @@ def run_suite(mode, capture=False):
             "temp_directories": [str(root / "temp")],
             "storage": {"app_data_directories": [str(root / "app-data")]},
         }))
-        env = dict(os.environ, DOVI_REMUXER_CONFIG=str(config), LC_ALL="C", LANG="C")
-        timeout = 300 if mode in {None, "--models-only"} else 120
+        env = dict(os.environ, DOVI_REMUXER_CONFIG=str(config), DOVI_REMUXER_SNAPSHOTS="1" if args.snapshots else "0", LC_ALL="C", LANG="C")
         sample = [args.sample.resolve()] if args.sample else []
-        return run([binary, root, *sample, *([mode] if mode else [])], env=env, timeout=timeout,
-            **({"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True} if capture else {}))
+        return run([binary, root, suite, *sample], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
 
 
-mode = next(("--" + name.replace("_", "-") for name, enabled in vars(args).items() if name.endswith("_only") and enabled), None)
-if args.all:
-    skipped = []
+skipped = []
 
-    def attempt(mode):
-        group = mode or "main"
-        start = time.monotonic()
-        try:
-            output = run_suite(mode, capture=True).stdout
-            skipped.extend(line.removeprefix("SKIP: ") for line in output.splitlines() if line.startswith("SKIP: "))
-            print(f"Passed GUI suite {group} ({time.monotonic() - start:.0f} s)", flush=True)
-            return None
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-            output = error.stdout or ""
-            print(f"{output if isinstance(output, str) else output.decode(errors='replace')}Failed GUI suite {group}: {error}", flush=True)
-            return group
 
-    # Other focused modes rerun checks from the main journey or these companions. Longest first.
-    suites = [None, "--models-only", "--background-only", "--subtitles-only", "--hybrid-l5-only", "--settings-only", "--check-only",
-              "--detection-only", "--info-placeholder-only", "--queue-only", "--commands-only", "--hybrid-tracks-only", "--folders-only",
-              "--comparison-only", "--remux-rpu-only", "--export-review-only", "--log-follow-only", "--log-layout-only"]
-    if not args.sample:
-        suites.remove("--background-only")
-        skipped.append("--background-only requires --sample")
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        results = list(pool.map(attempt, suites))
-    # The only suite that needs the real pointer and focus.
-    results.append(attempt("--hover-help-only"))
-    if skipped:
-        print("Skipped:\n" + "\n".join("  " + reason for reason in dict.fromkeys(skipped)), flush=True)
-    failures = [group for group in results if group]
-    if failures:
-        raise SystemExit("Failed GUI suites: " + ", ".join(failures))
-else:
-    run_suite(mode)
+def attempt(suite):
+    start = time.monotonic()
+    try:
+        output = run_suite(suite)
+        skipped.extend(line.removeprefix("SKIP: ") for line in output.splitlines() if line.startswith("SKIP: "))
+        # A single suite also lists what it checked.
+        print((output if len(suites) == 1 else "") + f"Passed GUI suite {suite} ({time.monotonic() - start:.0f} s)", flush=True)
+        return True
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        output = error.stdout or ""
+        print(f"{output if isinstance(output, str) else output.decode(errors='replace')}Failed GUI suite {suite}: {error}", flush=True)
+        return False
+
+
+suites = args.suites or [*SUITES, POINTER_SUITE]
+parallel = [suite for suite in SUITES if suite in suites]
+with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+    results = dict(zip(parallel, pool.map(attempt, parallel)))
+if POINTER_SUITE in suites:
+    results[POINTER_SUITE] = attempt(POINTER_SUITE)
+if skipped:
+    print("Skipped:\n" + "\n".join("  " + reason for reason in dict.fromkeys(skipped)), flush=True)
+if failures := [suite for suite, passed in results.items() if not passed]:
+    raise SystemExit("Failed GUI suites: " + ", ".join(failures))

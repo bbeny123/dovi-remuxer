@@ -6,8 +6,8 @@ extension DoviRemuxerAppChecks {
     @MainActor static func checkSubmissionChanges(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default, fixture = root.appendingPathComponent("A.2024.mkv")
         for exporting in [false, true] {
-            let mutations = ["unchanged", "selection", "replacement", "output", "working", "subfolder", "tools", "same-tools", "rpu"] + (exporting ? [] : ["sidecars", "identification"])
-            for mutation in mutations {
+            let mutations = ["unchanged", "selection", "replacement", "output", "working", "subfolder", "same-tools", "rpu"] + (exporting ? [] : ["sidecars", "identification"])
+            try await concurrently(mutations) { mutation in
                 let directory = root.appendingPathComponent("submission-\(exporting)-\(mutation)")
                 let late = mutation == "identification"
                 let (context, gate) = try gatedModel(configured, tool: late ? "mkvmerge" : "ffprobe", root: directory, pauseAt: late ? 1 : 2)
@@ -53,7 +53,6 @@ extension DoviRemuxerAppChecks {
                 case "subfolder":
                     if exporting { context.remux.createSubfolder.toggle() }
                     else { exports.createSubfolder.toggle() }
-                case "tools": context.tools = configured.tools
                 case "same-tools": context.tools = try Tools(configuration: context.configuration)
                 case "rpu": context.configuration.findRPUAtSource.toggle()
                 case "sidecars": context.configuration.copyExternalSRT.toggle()

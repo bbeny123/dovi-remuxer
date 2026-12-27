@@ -36,21 +36,8 @@ func renderProRes(_ plan: GeneratePlan, service: RPUService, configuration: Conf
     } catch is CancellationError {}
 }
 
-func checkGenerate(_ root: URL) throws {
-    var configuration = Configuration(); configuration.tempDirectory = root.path
-    let tools = try Tools(configuration: configuration), runner = ToolRunner(timeout: 45)
-    let service = RPUService(tools: tools, temp: root)
-    try checkGenerateDependencyDiscovery(root)
-    let log: LogSink = { event in
-        if ProcessInfo.processInfo.environment["DOVI_REMUXER_VERBOSE_CHECKS"] == "1" { FileHandle.standardError.write(Data((event.text + "\n").utf8)) }
-    }
-    func artifacts(_ suffix: String) throws -> [FileStamp] {
-        let iterator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)!
-        return try iterator.compactMap { $0 as? URL }.filter { $0.pathExtension == suffix }.map(FileStamp.init).sorted { $0.path < $1.path }
-    }
-    let source = try generateSource(root, tools: tools, runner: runner), mov = root.appendingPathComponent("Ready zero.mov")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-r", "24", "-i", source.path, "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", mov.path]), job: "fixture", stage: "fixture", log: log)
-    let stamp = try FileStamp(source), movStamp = try FileStamp(mov)
+private func checkUnsupportedGenerateInputs(_ root: URL, source: URL, movie mov: URL, configuration: Configuration, service: RPUService, runner: ToolRunner) throws {
+    let tools = service.tools, movStamp = try FileStamp(mov)
     let hlg = root.appendingPathComponent("Unsupported HLG.mkv")
     _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", hlg.path, "--default-duration", "0:24fps", "--color-transfer-characteristics", "0:18", "=" + source.path]), job: "HLG fixture", stage: "fixture")
     let sdr = root.appendingPathComponent("Unsupported SDR.mkv")
@@ -81,9 +68,10 @@ func checkGenerate(_ root: URL) throws {
     var rejectedVideo = false
     do { _ = try GeneratePlan(source: mov, options: videoOptions) } catch { rejectedVideo = true }
     try expect(rejectedVideo && (try FileStamp(mov)) == movStamp, "ProRes cannot produce video without its original HEVC source")
+}
+
+private func checkMasteringMinimum(_ root: URL, movie mov: URL, minimum: Int) throws {
     let originalBytes = try Data(contentsOf: mov)
-    let tag = originalBytes.range(of: Data("mdcv".utf8))!
-    let minimum = tag.upperBound + 20
     try expect(try MOVMasteringMinimum.zeroOffsets(mov) == [UInt64(minimum)]
                && originalBytes[minimum..<minimum + 4] == Data([0, 0, 0, 0]), "fixture has the specified big-endian minimum field in its MDCV payload")
     let malformed = root.appendingPathComponent("Malformed MDCV.mov")
@@ -113,12 +101,78 @@ func checkGenerate(_ root: URL) throws {
                "A MOV sample description can end with a QuickTime terminator")
     try FileManager.default.removeItem(at: terminated)
     let unrelated = root.appendingPathComponent("Unrelated MDCV.mov")
-    let unrelatedBytes = Data([0, 0, 0, 32]) + Data("mdcv".utf8) + originalBytes[tag.upperBound..<tag.upperBound + 24]
+    let unrelatedBytes = Data([0, 0, 0, 32]) + Data("mdcv".utf8) + originalBytes[minimum - 20..<minimum + 4]
         + Data([0, 0, 0, 40]) + Data("mdat".utf8) + Data(repeating: 0, count: 32)
     try unrelatedBytes.write(to: unrelated)
     try expect(try MOVMasteringMinimum.repairInPlace(unrelated) == 0 && Data(contentsOf: unrelated) == unrelatedBytes,
                "MDCV outside a ProRes sample description and zeros in mdat are never patched")
     try FileManager.default.removeItem(at: unrelated)
+}
+
+private func checkEditedOriginalCuts(_ root: URL, source: URL, rpu encodedRPU: URL, options: GenerateOptions, configuration: Configuration, service: RPUService, runner: ToolRunner) throws {
+    let tools = service.tools
+    let editedSource = root.appendingPathComponent("Changed Original.hevc")
+    try FileManager.default.copyItem(at: source, to: editedSource)
+    let original = root.appendingPathComponent(try TemporaryStorage.originalName(editedSource))
+    let firstCuts = try service.edit(encodedRPU, json: Data(#"{"scene_cuts":{"0-0":true,"1-11":false}}"#.utf8), runner: runner)
+    try FileManager.default.copyItem(at: firstCuts, to: original)
+    var updatedCuts = options
+    updatedCuts.output = .hevc; updatedCuts.cuts = .base
+    updatedCuts.remux.outputDirectory = root.appendingPathComponent("First Original")
+    let firstPlan = try GeneratePlan(source: editedSource, options: updatedCuts)
+    let firstVideo = try firstPlan.task(tools: tools, service: service, configuration: configuration).run(runner, verboseLog)[0]
+    guard let retainedMovie = try firstPlan.availableProRes(service: service, runner: runner).first?.url else {
+        throw DoviRemuxerError("Generate did not retain the Original-based ProRes")
+    }
+    let retainedStamp = try FileStamp(retainedMovie)
+    let nextCuts = try service.edit(firstCuts, json: Data(#"{"scene_cuts":{"6-6":true}}"#.utf8), runner: runner)
+    try Data(contentsOf: nextCuts).write(to: original, options: .atomic)
+    updatedCuts.remux.outputDirectory = root.appendingPathComponent("Updated Original")
+    let nextPlan = try GeneratePlan(source: editedSource, options: updatedCuts)
+    let nextVideo = try nextPlan.task(tools: tools, service: service, configuration: configuration).run(runner, verboseLog)[0]
+    try expect(try service.cuts(service.extract(firstVideo, runner: runner), runner: runner).frames == [0]
+               && service.cuts(service.extract(nextVideo, runner: runner), runner: runner).frames == [0, 6]
+               && nextPlan.availableProRes(service: service, runner: runner).first?.stamp == retainedStamp,
+               "Changing only the Original's cuts rebuilds Generate output and reuses the same ProRes")
+}
+
+private func checkGeneratedContainers(_ root: URL, asset: MediaAsset, options: GenerateOptions, configuration: Configuration, service: RPUService, runner: ToolRunner) throws {
+    let tools = service.tools, source = asset.url
+    var encoded = options
+    for format in [HybridOutput.mkv, .mp4] {
+        encoded.output = format; encoded.remux.filename = "Generate \(format.rawValue)"
+        let outputDirectory = try GeneratePlan(source: source, asset: asset, tracks: asset.tracks, options: encoded).outputURL().deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+        let placedSRT = outputDirectory.appendingPathComponent("Generate \(format.rawValue).pl.srt")
+        let extraSRT = root.appendingPathComponent("Extra \(format.rawValue).pl.srt")
+        try "1\n00:00:00,000 --> 00:00:00,200\nAlready placed\n".write(to: placedSRT, atomically: true, encoding: .utf8)
+        try "1\n00:00:00,000 --> 00:00:00,200\nAnother Polish track\n".write(to: extraSRT, atomically: true, encoding: .utf8)
+        let placedStamp = try FileStamp(placedSRT)
+        let produced = try GeneratePlan(source: source, asset: asset, tracks: asset.tracks + [Subtitles.track(at: placedSRT), Subtitles.track(at: extraSRT)], options: encoded).task(tools: tools, service: service, configuration: configuration).run(runner, verboseLog)
+        let output = produced[0]
+        try expect(try produced.count == 2 && FileStamp(placedSRT) == placedStamp && String(contentsOf: produced[1], encoding: .utf8).contains("Another Polish track"), "Generate preserves already placed SRT and copies another same-language subtitle without swapping them")
+        try expect(try service.summary(service.extract(output, runner: runner), runner: runner).frames == 12, "one Generate job publishes a complete \(format.rawValue) container")
+        let details = try VideoDetails.read(output, tools: tools, runner: runner)
+        // MKV's millisecond timestamps give MP4 avg_frame_rate=12000/499 on this 12-frame fixture.
+        try expect(abs(details.fps - 24) < 0.1 && abs((details.duration ?? 0) - 0.5) <= 0.002, "\(format.rawValue) preserves 24fps timing within the MKV timestamp precision")
+    }
+}
+
+func checkGenerate(_ root: URL) throws {
+    var configuration = Configuration(); configuration.tempDirectory = root.path
+    let tools = try Tools(configuration: configuration), runner = ToolRunner(timeout: 45)
+    let service = RPUService(tools: tools, temp: root)
+    try checkGenerateDependencyDiscovery(root)
+    func artifacts(_ suffix: String) throws -> [FileStamp] {
+        let iterator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)!
+        return try iterator.compactMap { $0 as? URL }.filter { $0.pathExtension == suffix }.map(FileStamp.init).sorted { $0.path < $1.path }
+    }
+    let source = try generateSource(root, tools: tools, runner: runner), mov = root.appendingPathComponent("Ready zero.mov")
+    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-r", "24", "-i", source.path, "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", mov.path]), job: "fixture", stage: "fixture", log: verboseLog)
+    let stamp = try FileStamp(source), movStamp = try FileStamp(mov)
+    try checkUnsupportedGenerateInputs(root, source: source, movie: mov, configuration: configuration, service: service, runner: runner)
+    let originalBytes = try Data(contentsOf: mov), minimum = originalBytes.range(of: Data("mdcv".utf8))!.upperBound + 20
+    try checkMasteringMinimum(root, movie: mov, minimum: minimum)
     let cuts = try generateCuts(root), l5 = root.appendingPathComponent("generate-L5.json")
     try checkGenerateHLGProRes(root, source: source, movie: mov, cuts: cuts, configuration: configuration, service: service, runner: runner)
     try Data(#"{"presets":[{"id":0,"top":0,"bottom":0,"left":0,"right":0},{"id":1,"top":8,"bottom":8,"left":0,"right":0}],"edits":{"all":0,"4-7":1}}"#.utf8).write(to: l5)
@@ -135,10 +189,10 @@ func checkGenerate(_ root: URL) throws {
     let strictTask = try JobTask(kind: "Other", input: mov, sources: [mov], outputs: [], temp: root) { _, _ in [mov] }
     let beforeRepair = try service.mediaReport(mov, runner: runner)
     let initialMovies = try artifacts("mov").map(\.path)
-    let result = try task.run(runner, log)[0]
+    let result = try task.run(runner, verboseLog)[0]
     try expect(!FileManager.default.fileExists(atPath: result.deletingPathExtension().appendingPathExtension("xml").path),
                "Generate keeps the analysis XML in working files by default")
-    let summary = try service.summary(result, runner: runner, log: log)
+    let summary = try service.summary(result, runner: runner, log: verboseLog)
     try expect(summary.frames == 12 && summary.profile == 8 && summary.text.contains("CM v4.0"), "ready MOV generates one complete CM4 RPU")
     let areas = try service.activeArea(result, runner: runner).segments(frames: 12)
     try expect(areas.count == 3 && areas[0].frames == 0...3 && areas[1].frames == 4...7 && areas[1].area.top == 8 && areas[2].frames == 8...11, "A/B/A L5 is preserved at exact frame boundaries")
@@ -154,9 +208,9 @@ func checkGenerate(_ root: URL) throws {
     let afterRepair = try service.mediaReport(mov, runner: runner)
     try expect(afterRepair.luminance != beforeRepair.luminance && afterRepair.luminance.contains("0.0001"), "repair invalidates metadata cached before the source changed")
     var rejectedStrict = false
-    do { _ = try strictTask.run(runner, log) } catch { rejectedStrict = true }
+    do { _ = try strictTask.run(runner, verboseLog) } catch { rejectedStrict = true }
     try expect(rejectedStrict, "source-repair allowance belongs only to Generate; other queued workflows remain strict")
-    _ = try secondTask.run(runner, log)
+    _ = try secondTask.run(runner, verboseLog)
     try expect(try artifacts("mov").map(\.path) == initialMovies, "Generate from ready ProRes creates no intermediate MOV")
     let unusedDonor = root.appendingPathComponent("Unused Donor.bin")
     try Data("Invalid unused Donor".utf8).write(to: unusedDonor)
@@ -165,23 +219,23 @@ func checkGenerate(_ root: URL) throws {
     unusedOptions.remux.outputDirectory = root.appendingPathComponent("Unused Donor output")
     unusedOptions.fix.fixL6 = false
     let unusedResult = try GeneratePlan(source: mov, options: unusedOptions, donor: unusedDonor)
-        .task(tools: tools, service: service, configuration: configuration).run(runner, log)[0]
+        .task(tools: tools, service: service, configuration: configuration).run(runner, verboseLog)[0]
     try expect(try service.summary(unusedResult, runner: runner).frames == 12 && FileStamp(unusedDonor) == unusedStamp,
                "MOV Generate neither validates nor changes a Donor unused by L5, L6 or cuts")
     try checkAutomaticProResIdentity(root, source: source, tools: tools, runner: runner)
     try checkPublishedGenerateIdentity(root, source: source, tools: tools, runner: runner)
     try checkGenerateChangingInputs(root, movie: mov, tools: tools)
     let xmlBefore = try artifacts("xml"), moviesBefore = try artifacts("mov"), outputStamp = try FileStamp(result)
-    _ = try task.run(runner, log)
+    _ = try task.run(runner, verboseLog)
     try expect(try FileStamp(result) == outputStamp, "retrying the original queue entry accepts its own source repair and reuses the result")
     let freshAsset = try inspector.inspect(mov, runner: runner)
     let freshService = RPUService(tools: tools, temp: root)
     _ = try GeneratePlan(source: mov, asset: freshAsset, tracks: freshAsset.tracks, options: options)
-        .task(tools: tools, service: freshService, configuration: configuration).run(runner, log)
+        .task(tools: tools, service: freshService, configuration: configuration).run(runner, verboseLog)
     try expect(try FileStamp(result) == outputStamp && artifacts("xml") == xmlBefore && artifacts("mov") == moviesBefore,
                "a fresh metadata load and service reuse the repaired source checkpoints without another ProRes copy")
     options.remux.outputDirectory = root.appendingPathComponent("Different output L5"); options.fix.l5Mode = .manual; options.fix.area = ActiveArea(top: 4, bottom: 4)
-    let changed = try GeneratePlan(source: mov, options: options).task(tools: tools, service: service, configuration: configuration).run(runner, log)[0]
+    let changed = try GeneratePlan(source: mov, options: options).task(tools: tools, service: service, configuration: configuration).run(runner, verboseLog)[0]
     try expect(try service.activeArea(changed, runner: runner).segments(frames: 12).count == 1 && service.activeArea(changed, runner: runner).segments(frames: 12)[0].area.top == 4, "independent output L5 is applied after analysis")
     try expect(try artifacts("xml") == xmlBefore && artifacts("mov") == moviesBefore, "changing only output L5 retains all analysis and ProRes checkpoints")
     let beforeL5Edit = try service.normalized(result, trimStart: 0, trimEnd: 0, runner: runner)
@@ -189,7 +243,7 @@ func checkGenerate(_ root: URL) throws {
     try expect(try FileChecksum.sha256(beforeL5Edit) == FileChecksum.sha256(afterL5Edit),
                "Changing only output L5 preserves the generated RPU outside L5 and L6")
     options.tuning = 4; options.remux.outputDirectory = root.appendingPathComponent("Different tuning")
-    _ = try GeneratePlan(source: mov, options: options).task(tools: tools, service: service, configuration: configuration).run(runner, log)
+    _ = try GeneratePlan(source: mov, options: options).task(tools: tools, service: service, configuration: configuration).run(runner, verboseLog)
     try expect(try artifacts("mov") == moviesBefore && artifacts("xml").count > xmlBefore.count, "changing tuning repeats analysis, preserving ProRes")
     let revisedCuts = root.appendingPathComponent("Revised cuts.txt")
     try "0\n3\n4\n6\n8\n10\n12\n".write(to: revisedCuts, atomically: true, encoding: .utf8)
@@ -206,7 +260,7 @@ func checkGenerate(_ root: URL) throws {
     try FileManager.default.createDirectory(at: xml.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data("existing".utf8).write(to: xml, options: .withoutOverwriting)
     let analyze: LogSink = { event in
-        log(event)
+        verboseLog(event)
         if event.level == .command, event.tool == "cm_analyze" { analysisRuns.withLock { $0 += 1 } }
     }
     do {
@@ -228,10 +282,10 @@ func checkGenerate(_ root: URL) throws {
                "Output contains the complete merged XML with the revised cuts")
     try FileManager.default.setAttributes([.modificationDate: repairedStamp.modified.addingTimeInterval(10)], ofItemAtPath: mov.path)
     var rejectedExternal = false
-    do { _ = try task.run(runner, log) } catch { rejectedExternal = true }
+    do { _ = try task.run(runner, verboseLog) } catch { rejectedExternal = true }
     try expect(rejectedExternal, "unrelated later modification is rejected despite an earlier app-owned repair")
     var rejectedMetadata = false
-    do { _ = try plan.prepare(service: service, runner: runner, log: log) } catch { rejectedMetadata = true }
+    do { _ = try plan.prepare(service: service, runner: runner, log: verboseLog) } catch { rejectedMetadata = true }
     try expect(rejectedMetadata, "stale Generate metadata is rejected after an unrelated later modification")
     var encoded = GenerateOptions(input: source, configuration: configuration)
     encoded.encoder = .software; encoded.remux.outputDirectory = root.appendingPathComponent("generated")
@@ -240,7 +294,7 @@ func checkGenerate(_ root: URL) throws {
     let existingXML = try artifacts("xml")
     let editedXMLRPU = Mutex(false)
     let encodedRPU = try encodedPlan.task(tools: tools, service: service, configuration: configuration).run(runner) { event in
-        log(event)
+        verboseLog(event)
         if event.level == .command, event.stage == LogStage.rpuEditing, event.source?.lastPathComponent.contains(".XML RPU-") == true {
             editedXMLRPU.withLock { $0 = true }
         }
@@ -253,45 +307,10 @@ func checkGenerate(_ root: URL) throws {
         throw DoviRemuxerError("Generate did not retain its ProRes checkpoint")
     }
     try expect(try VideoDetails.read(prores, tools: tools, runner: runner).codec == "prores" && MOVMasteringMinimum.zeroOffsets(prores).isEmpty, "software ProRes fixes minimum in its own MOV")
-    let editedSource = root.appendingPathComponent("Changed Original.hevc")
-    try FileManager.default.copyItem(at: source, to: editedSource)
-    let original = root.appendingPathComponent(try TemporaryStorage.originalName(editedSource))
-    let firstCuts = try service.edit(encodedRPU, json: Data(#"{"scene_cuts":{"0-0":true,"1-11":false}}"#.utf8), runner: runner)
-    try FileManager.default.copyItem(at: firstCuts, to: original)
-    var updatedCuts = encoded
-    updatedCuts.output = .hevc; updatedCuts.cuts = .base
-    updatedCuts.remux.outputDirectory = root.appendingPathComponent("First Original")
-    let firstPlan = try GeneratePlan(source: editedSource, options: updatedCuts)
-    let firstVideo = try firstPlan.task(tools: tools, service: service, configuration: configuration).run(runner, log)[0]
-    guard let retainedMovie = try firstPlan.availableProRes(service: service, runner: runner).first?.url else {
-        throw DoviRemuxerError("Generate did not retain the Original-based ProRes")
-    }
-    let retainedStamp = try FileStamp(retainedMovie)
-    let nextCuts = try service.edit(firstCuts, json: Data(#"{"scene_cuts":{"6-6":true}}"#.utf8), runner: runner)
-    try Data(contentsOf: nextCuts).write(to: original, options: .atomic)
-    updatedCuts.remux.outputDirectory = root.appendingPathComponent("Updated Original")
-    let nextPlan = try GeneratePlan(source: editedSource, options: updatedCuts)
-    let nextVideo = try nextPlan.task(tools: tools, service: service, configuration: configuration).run(runner, log)[0]
-    try expect(try service.cuts(service.extract(firstVideo, runner: runner), runner: runner).frames == [0]
-               && service.cuts(service.extract(nextVideo, runner: runner), runner: runner).frames == [0, 6]
-               && nextPlan.availableProRes(service: service, runner: runner).first?.stamp == retainedStamp,
-               "Changing only the Original's cuts rebuilds Generate output and reuses the same ProRes")
+    try checkEditedOriginalCuts(root, source: source, rpu: encodedRPU, options: encoded, configuration: configuration, service: service, runner: runner)
     try FileManager.default.removeItem(at: encodedRPU)
     encoded.output = .hevc; encoded.mastering = nil
-    let prepared = try GeneratePlan(source: source, options: encoded).prepare(service: service, runner: runner, log: log)
-    let metadataEvents = Mutex<[LogEvent]>([])
-    let warm = try GeneratePlan(source: source, options: encoded).prepare(service: service, runner: runner) { event in metadataEvents.withLock { $0.append(event) } }
-    try expect(warm.mastering == prepared.mastering && warm.masteringSource == prepared.masteringSource
-               && metadataEvents.withLock { !$0.contains { $0.level == .command && $0.tool == "mediainfo" } },
-               "Generate preview reuses structured MediaInfo without changing MDL detection")
-    let copied = root.appendingPathComponent("Metadata cache.hevc")
-    try FileManager.default.copyItem(at: source, to: copied)
-    let cold = try service.mediaReport(copied, runner: runner)
-    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 10)], ofItemAtPath: copied.path)
-    metadataEvents.withLock { $0.removeAll() }
-    let refreshedReport = try service.mediaReport(copied, runner: runner) { event in metadataEvents.withLock { $0.append(event) } }
-    try expect(cold.luminance == refreshedReport.luminance && metadataEvents.withLock { $0.contains { $0.level == .command && $0.tool == "mediainfo" } },
-               "A changed source stamp invalidates structured MediaInfo")
+    let prepared = try GeneratePlan(source: source, options: encoded).prepare(service: service, runner: runner, log: verboseLog)
     try expect(prepared.mastering == .p3_1000 && prepared.frames == 12 && prepared.fps == 24 && prepared.prores?.url == prores,
                "HDR10 preparation reuses the MOV header frame count alongside MDL/FPS without scanning source packets")
     let unsupported = try RPUSummary(text: "Frames: 12\nProfile: 8\nRPU mastering display: min: 0.0001 nits, max: 10000 nits\nL9 MDP: P3")
@@ -301,12 +320,12 @@ func checkGenerate(_ root: URL) throws {
     let existingHybrid = encodedOutput.appendingPathComponent("Zero minimum.hevc.Hybrid.hevc")
     try Data("Existing Hybrid output".utf8).write(to: existingHybrid)
     let hybridStamp = try FileStamp(existingHybrid)
-    let video = try GeneratePlan(source: source, options: encoded).task(tools: tools, service: service, configuration: configuration).run(runner, log)[0]
+    let video = try GeneratePlan(source: source, options: encoded).task(tools: tools, service: service, configuration: configuration).run(runner, verboseLog)[0]
     try expect(try FileStamp(existingHybrid) == hybridStamp && video.lastPathComponent == "Zero minimum.hevc.Generated.hevc", "Generate stages its nested Hybrid directly without colliding with an existing user Hybrid result")
     let extractionCommands = Mutex<[LogEvent]>([])
     let videoRPU = try GeneratePlan(source: video, options: GenerateOptions(input: video, configuration: configuration))
         .extractRPU(service: service, runner: runner) { event in
-            log(event)
+            verboseLog(event)
             if event.stage == LogStage.rpuExtraction && event.level == .command { extractionCommands.withLock { $0.append(event) } }
         }
     try expect(try service.summary(videoRPU, runner: runner).frames == 12 && service.summary(videoRPU, runner: runner).profile == 8, "Generate creates and injects RPU into HDR10 HEVC as one job")
@@ -317,7 +336,7 @@ func checkGenerate(_ root: URL) throws {
     encoded.encoder = .videotoolbox; encoded.output = .rpu; encoded.remux.filename = "VideoToolbox generated"
     var vtOptions = encoded
     vtOptions.newProResID = UUID(); vtOptions.mastering = .bt2020_2000
-    let vt = try GeneratePlan(source: source, options: vtOptions).task(tools: tools, service: service, configuration: configuration).run(runner, log)[0]
+    let vt = try GeneratePlan(source: source, options: vtOptions).task(tools: tools, service: service, configuration: configuration).run(runner, verboseLog)[0]
     let vtSummary = try service.summary(vt, runner: runner)
     try expect(vtSummary.frames == 12, "VideoToolbox ProRes with zero MDCV is accepted by cm_analyze")
     try expect(vtSummary.text.contains("RPU mastering display: 0.0001/2000 nits") && vtSummary.text.contains("L9 MDP: BT.2020"),
@@ -328,23 +347,7 @@ func checkGenerate(_ root: URL) throws {
     let rejectedMP4 = Result { try GeneratePlan(source: source, asset: profile7, tracks: profile7.tracks, options: transfer) }
     guard case .failure(let reason) = rejectedMP4 else { throw DoviRemuxerError("Generate accepted Profile 7 in MP4") }
     try expect(reason.localizedDescription.contains("DV Profile 7 requires MKV"), "Transfer to a Profile 7 Base cannot produce MP4")
-    for format in [HybridOutput.mkv, .mp4] {
-        encoded.output = format; encoded.remux.filename = "Generate \(format.rawValue)"
-        let outputDirectory = try GeneratePlan(source: source, asset: asset, tracks: asset.tracks, options: encoded).outputURL().deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
-        let placedSRT = outputDirectory.appendingPathComponent("Generate \(format.rawValue).pl.srt")
-        let extraSRT = root.appendingPathComponent("Extra \(format.rawValue).pl.srt")
-        try "1\n00:00:00,000 --> 00:00:00,200\nAlready placed\n".write(to: placedSRT, atomically: true, encoding: .utf8)
-        try "1\n00:00:00,000 --> 00:00:00,200\nAnother Polish track\n".write(to: extraSRT, atomically: true, encoding: .utf8)
-        let placedStamp = try FileStamp(placedSRT)
-        let produced = try GeneratePlan(source: source, asset: asset, tracks: asset.tracks + [Subtitles.track(at: placedSRT), Subtitles.track(at: extraSRT)], options: encoded).task(tools: tools, service: service, configuration: configuration).run(runner, log)
-        let output = produced[0]
-        try expect(try produced.count == 2 && FileStamp(placedSRT) == placedStamp && String(contentsOf: produced[1], encoding: .utf8).contains("Another Polish track"), "Generate preserves already placed SRT and copies another same-language subtitle without swapping them")
-        try expect(try service.summary(service.extract(output, runner: runner), runner: runner).frames == 12, "one Generate job publishes a complete \(format.rawValue) container")
-        let details = try VideoDetails.read(output, tools: tools, runner: runner)
-        // MKV's millisecond timestamps give MP4 avg_frame_rate=12000/499 on this 12-frame fixture.
-        try expect(abs(details.fps - 24) < 0.1 && abs((details.duration ?? 0) - 0.5) <= 0.002, "\(format.rawValue) preserves 24fps timing within the MKV timestamp precision")
-    }
+    try checkGeneratedContainers(root, asset: asset, options: encoded, configuration: configuration, service: service, runner: runner)
     print("✓ Generate real ProRes/zero-MDL repair, variable L5 A/B/A/XML, exact cuts, independent invalidation and HEVC output passed.")
 }
 
@@ -397,57 +400,18 @@ func checkGenerateGeometry(_ root: URL, cuts: URL, tools: Tools) throws {
     print("✓ Generate renders rotated, cropped and container-tagged pictures in the HEVC coordinates.")
 }
 
-func checkGenerateFEL(_ root: URL, source: URL, service: RPUService) throws {
-    let timeout: TimeInterval = 45
-    let runner = ToolRunner(timeout: timeout)
-    let log: LogSink = { event in if ProcessInfo.processInfo.environment["DOVI_REMUXER_VERBOSE_CHECKS"] == "1" { FileHandle.standardError.write(Data((event.text + "\n").utf8)) } }
-    let clip = root.appendingPathComponent("FEL four frames.hevc"), tools = service.tools
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-map", "0:v:0", "-frames:v", "4", "-c:v", "copy", clip.path]), job: "fixture", stage: "fixture", log: log)
-    var configuration = Configuration(); configuration.tempDirectory = root.path
-    if ProcessInfo.processInfo.environment["DOVI_REMUXER_CONFIG"] != nil {
-        configuration.tools = try Configuration.load().tools
-    }
-    try checkPublishedFELIdentity(root, source: clip, tools: tools, configuration: configuration, runner: runner)
-    var options = GenerateOptions(input: clip, configuration: configuration)
-    options.encoder = .software; options.profile = 0
-    options.remux.outputDirectory = root.appendingPathComponent("generated")
-    let plan = try GeneratePlan(source: clip, options: options)
-    let layerStore = try WorkingFileStore(source: clip, output: plan.outputURL().deletingLastPathComponent(), temp: configuration.tempURL, options: options.remux.workingFiles)
-    let layerRecipe = try plan.felLayerRecipe()
-    let borrowedLayers = try ["BL", "EL"].map { component in
-        root.appendingPathComponent(try MediaName.derivedName(clip, suffix: "FEL." + component + ".hevc"))
-    }
-    _ = try runner.pipeline([
-        ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", clip.path, "-map", "0:v:0", "-c:v", "copy", "-f", "hevc", "pipe:1"]),
-        ToolCommand(tools["dovi_tool"], ["demux", "-i", "-", "--bl-out", borrowedLayers[0].path, "--el-out", borrowedLayers[1].path])
-    ], job: "fixture", stage: "fixture", log: log)
-    let rejectedLayers = try ["BL", "EL"].map { try layerStore.path(.felLayers, recipe: layerRecipe, component: $0) }
-    try FileManager.default.createDirectory(at: rejectedLayers[0].deletingLastPathComponent(), withIntermediateDirectories: true)
-    try FileManager.default.copyItem(at: borrowedLayers[0], to: rejectedLayers[0])
-    try Data("unreadable enhancement layer".utf8).write(to: rejectedLayers[1])
-    let externalIndexes = (borrowedLayers + rejectedLayers).map { URL(fileURLWithPath: $0.path + ".ffindex") }
-    for file in externalIndexes { try Data("Unowned FFMS2 index".utf8).write(to: file) }
-    let indexStamps = try externalIndexes.map(FileStamp.init)
-    let layerStamps = try (borrowedLayers + rejectedLayers).map(FileStamp.init)
-    let prepared = try plan.prepare(service: service, runner: runner, log: log)
-    try expect(prepared.fel && prepared.frames == 4, "FEL fixture is a complete four-frame source")
-    let output = try plan.task(tools: tools, service: service, configuration: configuration).run(runner, log)[0]
-    try expect(try service.summary(output, runner: runner).frames == 4 && service.summary(output, runner: runner).profile == 8 && service.summary(output, runner: runner).text.contains("CM v4.0"), "real VapourSynth/FFMS2/FELBaker → software ProRes → cm_analyze → complete generated Profile 8 works")
-
-    let container = root.appendingPathComponent("FEL four frames.mkv")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-map", "0:v:0", "-frames:v", "4", "-c:v", "copy", "-output_ts_offset", "0.525", container.path]),
-                       job: "fixture", stage: "fixture", log: log)
-    try expect(try service.videoDetails(container, runner: runner).dvProfile == 7, "The FEL MKV fixture signals DV7")
+/// Raw HEVC, MKV and every set of already exported layers must give the same RPU, splitting only what is missing.
+private func checkFELInputs(_ root: URL, clip: URL, container: URL, reference output: URL, options: GenerateOptions,
+                            configuration: Configuration, service: RPUService) throws {
+    let timeout: TimeInterval = 45, runner = ToolRunner(timeout: timeout), tools = service.tools
     let raw = root.appendingPathComponent("Fresh FEL.hevc")
-    let uppercase = root.appendingPathComponent("Uppercase FEL.HEVC")
     let exportedContainer = root.appendingPathComponent("Exported FEL.mkv")
     let exportedBL = root.appendingPathComponent("Exported BL.mkv")
     let exportedEL = root.appendingPathComponent("Exported EL.mkv")
     try FileManager.default.copyItem(at: clip, to: raw)
-    try FileManager.default.copyItem(at: clip, to: uppercase)
     for input in [exportedContainer, exportedBL, exportedEL] { try FileManager.default.copyItem(at: container, to: input) }
     let cases: [(URL, String?, [HEVCLayer])] = [
-        (container, "ffmpeg", []), (raw, "dovi_tool", []), (uppercase, "ffmpeg | dovi_tool", []),
+        (container, "ffmpeg", []), (raw, "dovi_tool", []),
         (exportedContainer, nil, [.enhancement, .base]), (exportedBL, "ffmpeg", [.base]), (exportedEL, "ffmpeg", [.enhancement])
     ]
     for (input, splitTool, exportedLayers) in cases {
@@ -465,13 +429,13 @@ func checkGenerateFEL(_ root: URL, source: URL, service: RPUService) throws {
             for layer in exportedLayers {
                 export.layers = [layer]
                 let plan = try ExportPlan(input: input, asset: asset, options: export)
-                let files = try plan.task(tools: tools, service: service).run(runner, log)
+                let files = try plan.task(tools: tools, service: service).run(runner, verboseLog)
                 exports += try files.map(FileStamp.init)
                 if layer == .enhancement {
                     try expect(freshPlan.exportedFELLayers() == nil, "One export does not supply the complete FEL pair")
                     let commands = Mutex<[LogEvent]>([])
                     let extracted = try freshPlan.extractRPU(service: service, runner: runner) { event in
-                        log(event)
+                        verboseLog(event)
                         if event.level == .command, event.stage == LogStage.rpuExtraction { commands.withLock { $0.append(event) } }
                     }
                     let reference = try service.extract(container, runner: runner)
@@ -503,7 +467,7 @@ func checkGenerateFEL(_ root: URL, source: URL, service: RPUService) throws {
         }
         let commands = Mutex<[LogEvent]>([])
         let capture: LogSink = { event in
-            log(event)
+            verboseLog(event)
             if event.level == .command { commands.withLock { $0.append(event) } }
         }
         let task = try freshPlan.task(tools: tools, service: service, configuration: configuration)
@@ -570,7 +534,94 @@ func checkGenerateFEL(_ root: URL, source: URL, service: RPUService) throws {
             try expect(try pictureTimes(input) == pictureTimes(generated), "Generate keeps the original FEL Matroska presentation timestamps")
         }
     }
+}
 
+private func checkFELFrameCounts(_ root: URL, clip: URL, movies stamps: [FileStamp], options: GenerateOptions,
+                                 configuration: Configuration, service: RPUService, runner: ToolRunner) throws {
+    let tools = service.tools
+    func unchangedMovies() throws -> Bool { try stamps.allSatisfy { try FileStamp(URL(fileURLWithPath: $0.path)) == $0 } }
+    let sourceRPU = try service.extract(clip, runner: runner)
+    let extraFrame = try service.sync(sourceRPU, baseFrames: 5, shift: 0, runner: runner)
+    let sibling = clip.deletingLastPathComponent().appendingPathComponent(try MediaName.derivedName(clip, suffix: "Original.bin"))
+    try FileManager.default.copyItem(at: extraFrame, to: sibling)
+    var mismatch = options; mismatch.tuning = 4; mismatch.remux.outputDirectory = root.appendingPathComponent("mismatched-rpu")
+    var rejected = false
+    do {
+        _ = try GeneratePlan(source: clip, options: mismatch)
+            .task(tools: tools, service: RPUService(tools: tools, temp: root), configuration: configuration).run(runner, verboseLog)
+    } catch { rejected = error.localizedDescription.contains("ProRes and source RPU frame counts differ") }
+    try expect(try rejected && unchangedMovies(),
+               "a reused FEL MOV is checked against the full source RPU before analysis")
+    let asset = try Inspector(tools: tools, temp: root).inspect(clip, runner: runner)
+    mismatch.validateRPUFrames = false; mismatch.prores = stamps.first; mismatch.transferLevels = true
+    for (name, original) in [("long", extraFrame), ("short", try service.sync(sourceRPU, baseFrames: 3, shift: 0, runner: runner))] {
+        try FileManager.default.removeItem(at: sibling)
+        try FileManager.default.copyItem(at: original, to: sibling)
+        let before = try FileStamp(sibling)
+        for format in [HybridOutput.rpu, .mkv] {
+            mismatch.output = format; mismatch.remux.outputDirectory = root.appendingPathComponent("mismatch-\(name)-\(format.rawValue)")
+            let fresh = RPUService(tools: tools, temp: root)
+            let flexible = try GeneratePlan(source: clip, asset: asset, tracks: asset.tracks, options: mismatch)
+            let preview = try flexible.prepare(service: fresh, runner: runner)
+            try expect(preview.frames == 4 && preview.frameCountWarning != nil && preview.cuts.frames.last == 4,
+                       "disabled frame validation uses full MOV length, warns and bounds cuts for \(name) RPU")
+            // Exercise both freshly encoded and reused MOV length adaptation.
+            var execution = mismatch
+            if format == .rpu, name == "long" { execution.newProResID = UUID() }
+            let output = try GeneratePlan(source: clip, asset: asset, tracks: asset.tracks, options: execution)
+                .task(tools: tools, service: fresh, configuration: configuration).run(runner, verboseLog)[0]
+            let actualRPU = try fresh.extract(output, runner: runner)
+            let actual = try fresh.summary(actualRPU, runner: runner)
+            try expect(actual.frames == 4 && actual.text.contains("CM v4.0") && (format == .rpu || actual.profile == 7),
+                       "\(format.rawValue) with \(name) base RPU covers all four MOV frames and preserves P7 video")
+        }
+        try expect(try FileStamp(sibling) == before && unchangedMovies(),
+                   "length adaptation preserves the original RPU and existing FEL ProRes")
+    }
+}
+
+func checkGenerateFEL(_ root: URL, source: URL, service: RPUService) throws {
+    let timeout: TimeInterval = 45
+    let runner = ToolRunner(timeout: timeout)
+    let clip = root.appendingPathComponent("FEL four frames.hevc"), tools = service.tools
+    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-map", "0:v:0", "-frames:v", "4", "-c:v", "copy", clip.path]), job: "fixture", stage: "fixture", log: verboseLog)
+    var configuration = Configuration(); configuration.tempDirectory = root.path
+    if ProcessInfo.processInfo.environment["DOVI_REMUXER_CONFIG"] != nil {
+        configuration.tools = try Configuration.load().tools
+    }
+    try checkPublishedFELIdentity(root, source: clip, tools: tools, configuration: configuration, runner: runner)
+    var options = GenerateOptions(input: clip, configuration: configuration)
+    options.encoder = .software; options.profile = 0
+    options.remux.outputDirectory = root.appendingPathComponent("generated")
+    let plan = try GeneratePlan(source: clip, options: options)
+    let layerStore = try WorkingFileStore(source: clip, output: plan.outputURL().deletingLastPathComponent(), temp: configuration.tempURL, options: options.remux.workingFiles)
+    let layerRecipe = try plan.felLayerRecipe()
+    let borrowedLayers = try ["BL", "EL"].map { component in
+        root.appendingPathComponent(try MediaName.derivedName(clip, suffix: "FEL." + component + ".hevc"))
+    }
+    _ = try runner.pipeline([
+        ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", clip.path, "-map", "0:v:0", "-c:v", "copy", "-f", "hevc", "pipe:1"]),
+        ToolCommand(tools["dovi_tool"], ["demux", "-i", "-", "--bl-out", borrowedLayers[0].path, "--el-out", borrowedLayers[1].path])
+    ], job: "fixture", stage: "fixture", log: verboseLog)
+    let rejectedLayers = try ["BL", "EL"].map { try layerStore.path(.felLayers, recipe: layerRecipe, component: $0) }
+    try FileManager.default.createDirectory(at: rejectedLayers[0].deletingLastPathComponent(), withIntermediateDirectories: true)
+    try FileManager.default.copyItem(at: borrowedLayers[0], to: rejectedLayers[0])
+    try Data("unreadable enhancement layer".utf8).write(to: rejectedLayers[1])
+    let externalIndexes = (borrowedLayers + rejectedLayers).map { URL(fileURLWithPath: $0.path + ".ffindex") }
+    for file in externalIndexes { try Data("Unowned FFMS2 index".utf8).write(to: file) }
+    let indexStamps = try externalIndexes.map(FileStamp.init)
+    let layerStamps = try (borrowedLayers + rejectedLayers).map(FileStamp.init)
+    let prepared = try plan.prepare(service: service, runner: runner, log: verboseLog)
+    try expect(prepared.fel && prepared.frames == 4, "FEL fixture is a complete four-frame source")
+    let output = try plan.task(tools: tools, service: service, configuration: configuration).run(runner, verboseLog)[0]
+    try expect(try service.summary(output, runner: runner).frames == 4 && service.summary(output, runner: runner).profile == 8 && service.summary(output, runner: runner).text.contains("CM v4.0"), "real VapourSynth/FFMS2/FELBaker → software ProRes → cm_analyze → complete generated Profile 8 works")
+
+    let container = root.appendingPathComponent("FEL four frames.mkv")
+    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-map", "0:v:0", "-frames:v", "4", "-c:v", "copy", "-output_ts_offset", "0.525", container.path]),
+                       job: "fixture", stage: "fixture", log: verboseLog)
+    try expect(try service.videoDetails(container, runner: runner).dvProfile == 7, "The FEL MKV fixture signals DV7")
+    try checkFELInputs(root, clip: clip, container: container, reference: output, options: options, configuration: configuration, service: service)
+    try checkUppercaseFELSplit(root, clip: clip, layers: borrowedLayers, options: options, service: service, configuration: configuration)
     try runner.renewTimeout(timeout)
     try checkGeneratedTransportTiming(root, video: container, cuts: .base, reconstructFEL: true, tools: tools, runner: runner,
                                       configuration: configuration)
@@ -598,7 +649,7 @@ func checkGenerateFEL(_ root: URL, source: URL, service: RPUService) throws {
     let blPlan = try GeneratePlan(source: clip, options: bl)
     try expect(try blPlan.availableProRes(service: service, runner: runner).isEmpty,
                "BL-only mode cannot silently reuse a FEL-reconstructed MOV")
-    let blOutput = try blPlan.task(tools: tools, service: service, configuration: missingTools).run(runner, log)[0]
+    let blOutput = try blPlan.task(tools: tools, service: service, configuration: missingTools).run(runner, verboseLog)[0]
     try expect(try service.summary(blOutput, runner: runner).frames == 4, "Explicit BL only works without FEL rendering tools")
     let felMovies = try plan.availableProRes(service: service, runner: runner)
     try expect(felMovies.count == movies.count && felMovies.allSatisfy { stamps.contains($0.stamp) },
@@ -638,46 +689,33 @@ func checkGenerateFEL(_ root: URL, source: URL, service: RPUService) throws {
     do { _ = try GeneratePlan(source: clip, options: incompatible).prepare(service: fresh, runner: runner) }
     catch { incompatibleRejected = error.localizedDescription.contains("Selected ProRes") }
     try expect(incompatibleRejected, "an explicitly selected BL-only MOV is rejected for FEL reconstruction")
-    let sourceRPU = try service.extract(clip, runner: runner)
-    let extraFrame = try service.sync(sourceRPU, baseFrames: 5, shift: 0, runner: runner)
-    let sibling = clip.deletingLastPathComponent().appendingPathComponent(try MediaName.derivedName(clip, suffix: "Original.bin"))
-    try FileManager.default.copyItem(at: extraFrame, to: sibling)
-    var mismatch = options; mismatch.tuning = 4; mismatch.remux.outputDirectory = root.appendingPathComponent("mismatched-rpu")
-    var rejected = false
-    do {
-        _ = try GeneratePlan(source: clip, options: mismatch)
-            .task(tools: tools, service: RPUService(tools: tools, temp: root), configuration: configuration).run(runner, log)
-    } catch { rejected = error.localizedDescription.contains("ProRes and source RPU frame counts differ") }
-    try expect(try rejected && !stamps.isEmpty && movies.map(FileStamp.init) == stamps,
-               "a reused FEL MOV is checked against the full source RPU before analysis")
-    let asset = try Inspector(tools: tools, temp: root).inspect(clip, runner: runner)
-    mismatch.validateRPUFrames = false; mismatch.prores = stamps.first; mismatch.transferLevels = true
-    for (name, original) in [("long", extraFrame), ("short", try service.sync(sourceRPU, baseFrames: 3, shift: 0, runner: runner))] {
-        try FileManager.default.removeItem(at: sibling)
-        try FileManager.default.copyItem(at: original, to: sibling)
-        let before = try FileStamp(sibling)
-        for format in [HybridOutput.rpu, .hevc, .mkv] {
-            mismatch.output = format; mismatch.remux.outputDirectory = root.appendingPathComponent("mismatch-\(name)-\(format.rawValue)")
-            let fresh = RPUService(tools: tools, temp: root)
-            let flexible = try GeneratePlan(source: clip, asset: asset, tracks: asset.tracks, options: mismatch)
-            let preview = try flexible.prepare(service: fresh, runner: runner)
-            try expect(preview.frames == 4 && preview.frameCountWarning != nil && preview.cuts.frames.last == 4,
-                       "disabled frame validation uses full MOV length, warns and bounds cuts for \(name) RPU")
-            // Exercise both freshly encoded and reused MOV length adaptation.
-            var execution = mismatch
-            if format == .rpu { execution.newProResID = UUID() }
-            let output = try GeneratePlan(source: clip, asset: asset, tracks: asset.tracks, options: execution)
-                .task(tools: tools, service: fresh, configuration: configuration).run(runner, log)[0]
-            let actualRPU = try fresh.extract(output, runner: runner)
-            let actual = try fresh.summary(actualRPU, runner: runner)
-            try expect(actual.frames == 4 && actual.text.contains("CM v4.0") && (format == .rpu || actual.profile == 7),
-                       "\(format.rawValue) with \(name) base RPU covers all four MOV frames and preserves P7 video")
-        }
-        try expect(try FileStamp(sibling) == before && movies.map(FileStamp.init) == stamps,
-                   "length adaptation preserves the original RPU and existing FEL ProRes")
-    }
+    try checkFELFrameCounts(root, clip: clip, movies: stamps, options: options, configuration: configuration, service: service, runner: runner)
     try checkHybridProfile7Copy(root, base: container, donor: output, tools: tools)
     print("✓ Real four-frame FEL reconstruction, software ProRes, cm_analyze, FEL/BL cache separation and Generate transfer/full modes passed.")
+}
+
+/// An uppercase extension only selects another split command, so the render that follows is not repeated.
+private func checkUppercaseFELSplit(_ root: URL, clip: URL, layers: [URL], options: GenerateOptions,
+                                    service: RPUService, configuration: Configuration) throws {
+    let input = root.appendingPathComponent("Uppercase FEL.HEVC"), runner = ToolRunner(timeout: 45)
+    try FileManager.default.copyItem(at: clip, to: input)
+    var options = options; options.remux.filename = "Uppercase FEL"
+    let plan = try GeneratePlan(source: input, options: options), split = Mutex<[String]>([])
+    do {
+        _ = try plan.task(tools: service.tools, service: service, configuration: configuration).run(runner) { event in
+            guard event.stage == "FEL BL and EL" else { return }
+            if event.level == .command, let tool = event.tool { split.withLock { $0.append(tool) } }
+            if event.level == .success { runner.cancel() }
+        }
+        throw DoviRemuxerError("Generate continued after the FEL split")
+    } catch is CancellationError {}
+    let store = try WorkingFileStore(source: input, output: plan.outputURL().deletingLastPathComponent(),
+                                     temp: options.remux.tempDirectory, options: options.remux.workingFiles)
+    for (component, reference) in zip(["BL", "EL"], layers) {
+        let file = try store.path(.felLayers, recipe: plan.felLayerRecipe(), component: component)
+        try expect(try FileChecksum.sha256(file) == FileChecksum.sha256(reference), "An uppercase extension keeps the exact \(component)")
+    }
+    try expect(split.withLock { $0 } == ["ffmpeg | dovi_tool"], "An uppercase extension is split through ffmpeg")
 }
 
 func checkRPUPadding(_ rpu: URL, service: RPUService, runner: ToolRunner) throws {

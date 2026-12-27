@@ -17,17 +17,13 @@ extension DoviRemuxerAppChecks {
         model.remux.outputPath = root.appendingPathComponent("commands-output").path
         try await drop(model, sources)
         let host = NSHostingView(rootView: ScrollView { RemuxPreview(model: model, remux: model.remux).padding(16) })
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 480), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host
+        let window = testWindow(440, 480, styleMask: [.titled, .resizable], content: host)
         defer { window.close() }
         try expect(!model.logs.contains { $0.level == .command && $0.message.contains(" -J ") }, "Collapsed Commands does not identify any sources")
-        func scrollViews(_ view: NSView) -> [NSScrollView] {
-            (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
-        }
         window.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .milliseconds(100))
         host.layoutSubtreeIfNeeded()
-        guard let scroll = scrollViews(host).first, let document = scroll.documentView else { throw DoviRemuxerError("Missing command scroll view") }
+        guard let scroll = views(NSScrollView.self, in: host).first, let document = scroll.documentView else { throw DoviRemuxerError("Missing command scroll view") }
         scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, document.bounds.height - scroll.contentSize.height)))
         scroll.reflectScrolledClipView(scroll.contentView)
         try await pressControl("Commands", in: window)
@@ -105,10 +101,10 @@ extension DoviRemuxerAppChecks {
             return text.contains(explanation) && text.contains("# C.2022.ts") && text.contains("--track-order")
         }
         model.remux.sampleSeconds = -1
-        try await waitUntil { controlElement(host, title: "Copy all Remux commands").map { controlAttribute($0, "isAccessibilityEnabled") as? Bool == false } == true }
+        try await waitUntil { isEnabled(controlElement(host, title: "Copy all Remux commands")) == false }
         try expect(controlElement(host, title: firstCopy) == nil, "An invalid shared setting exposes no per-file commands")
         model.remux.sampleSeconds = nil
-        try await waitUntil { controlElement(host, title: "Copy all Remux commands").map { controlAttribute($0, "isAccessibilityEnabled") as? Bool == true } == true }
+        try await waitUntil { isEnabled(controlElement(host, title: "Copy all Remux commands")) == true }
         model.tools = nil
         try await waitUntil { controlElement(host, title: "Check the tool paths in Settings.") != nil }
         try expect(sources.allSatisfy { controlElement(host, title: $0.lastPathComponent) == nil },

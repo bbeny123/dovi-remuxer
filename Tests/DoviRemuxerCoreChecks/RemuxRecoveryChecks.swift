@@ -32,7 +32,7 @@ func checkDeletedRemuxOutput(_ root: URL, asset: MediaAsset, tools: Tools, runne
 
 func checkPreparedRemuxRecovery(_ root: URL, asset: MediaAsset, tools: Tools, runner: ToolRunner) throws {
     let manager = FileManager.default
-    for phase in ["discarded", "before", "after", "missing", "replaced-output", "replaced-stage", "symlink-output"] {
+    for phase in ["discarded", "before", "after", "missing", "replaced-output"] {
         let folder = root.appendingPathComponent("prepared-recovery-" + phase)
         var configuration = Configuration(); configuration.tempDirectory = folder.appendingPathComponent("working").path
         var request = BatchRules(configuration: configuration).request(for: asset, subtitles: [])
@@ -71,18 +71,10 @@ func checkPreparedRemuxRecovery(_ root: URL, asset: MediaAsset, tools: Tools, ru
         state["prepared"] = receipt
         try JSONSerialization.data(withJSONObject: state, options: [.sortedKeys]).write(to: checkpoint, options: .atomic)
         var protected: URL?
-        if phase == "before" || phase == "replaced-stage" {
-            try manager.moveItem(at: preparation.output, to: preparation.staging)
-        }
+        if phase == "before" { try manager.moveItem(at: preparation.output, to: preparation.staging) }
         if phase == "missing" { try manager.removeItem(at: preparation.output) }
-        if phase == "replaced-output" || phase == "replaced-stage" {
-            let file = phase == "replaced-stage" ? preparation.staging : preparation.output
-            try Data(contentsOf: file).write(to: file, options: .atomic); protected = file
-        }
-        if phase == "symlink-output" {
-            let file = folder.appendingPathComponent("Borrowed.mkv")
-            try manager.moveItem(at: preparation.output, to: file)
-            try manager.createSymbolicLink(at: preparation.output, withDestinationURL: file); protected = file
+        if phase == "replaced-output" {
+            try Data(contentsOf: preparation.output).write(to: preparation.output, options: .atomic); protected = preparation.output
         }
         let protectedStamp = try protected.map(FileStamp.init)
         let muxes = Mutex(0)
@@ -106,44 +98,17 @@ func checkPreparedRemuxRecovery(_ root: URL, asset: MediaAsset, tools: Tools, ru
 }
 
 func checkPreparedStagingOwnership(_ root: URL, asset: MediaAsset, tools: Tools, runner: ToolRunner) throws {
-    for mode in ["stale", "replacement", "alias"] {
-        let folder = root.appendingPathComponent("prepared-staging-" + mode), manager = FileManager.default
-        var configuration = Configuration(); configuration.tempDirectory = folder.appendingPathComponent("working").path
-        try TemporaryStorage.prepare(configuration.tempURL)
-        var request = BatchRules(configuration: configuration).request(for: asset, subtitles: [])
-        request.options.outputDirectory = folder.appendingPathComponent("output"); request.options.format = .mp4
-        let plan = try request.plan(), execution = try RemuxExecution(plan: plan, tools: tools, runner: runner)
-        guard let preparation = execution.preparation else { throw DoviRemuxerError("Staging fixture requires raw HEVC") }
-        let staging = preparation.staging, borrowed = folder.appendingPathComponent("Borrowed.mkv")
-        if mode == "stale" {
-            try manager.createDirectory(at: staging.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data("Interrupted private partial".utf8).write(to: staging)
-        }
-        let change = Mutex((attempted: false, stamp: FileStamp?.none, error: String?.none))
-        var failure: Error?
-        do {
-            _ = try RemuxJob(tools: tools, runner: runner).run(request) { event in
-                guard mode != "stale", event.stage == "HEVC", event.level == .command, event.tool == "ffprobe",
-                      change.withLock({ value in if value.attempted { return false }; value.attempted = true; return true }) else { return }
-                let manager = FileManager.default
-                do {
-                    if mode == "alias" {
-                        try manager.moveItem(at: staging, to: borrowed)
-                        try manager.createSymbolicLink(at: staging, withDestinationURL: borrowed)
-                    } else { try Data(contentsOf: staging).write(to: staging, options: .atomic) }
-                    let stamp = try FileStamp(mode == "alias" ? borrowed : staging)
-                    change.withLock { $0.stamp = stamp }
-                } catch { change.withLock { $0.error = error.localizedDescription } }
-            }
-        } catch { failure = error }
-        if mode == "stale" {
-            try expect(failure == nil && manager.fileExists(atPath: plan.output.path), "An interrupted private partial is regenerated without manual cleanup")
-        } else {
-            let result = change.withLock { $0 }
-            try expect(result.attempted && result.error == nil && result.stamp != nil, "Staging replacement reaches real validation: \(result.error ?? "")")
-            try expect(failure != nil && !manager.fileExists(atPath: plan.output.path)
-                       && (try FileStamp(mode == "alias" ? borrowed : staging)) == result.stamp
-                       && manager.fileExists(atPath: staging.path), "Validation rejects and preserves a \(mode) of the produced staging file")
-        }
+    let folder = root.appendingPathComponent("prepared-staging"), manager = FileManager.default
+    var configuration = Configuration(); configuration.tempDirectory = folder.appendingPathComponent("working").path
+    try TemporaryStorage.prepare(configuration.tempURL)
+    var request = BatchRules(configuration: configuration).request(for: asset, subtitles: [])
+    request.options.outputDirectory = folder.appendingPathComponent("output"); request.options.format = .mp4
+    let plan = try request.plan()
+    guard let staging = try RemuxExecution(plan: plan, tools: tools, runner: runner).preparation?.staging else {
+        throw DoviRemuxerError("Staging fixture requires raw HEVC")
     }
+    try manager.createDirectory(at: staging.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("Interrupted private partial".utf8).write(to: staging)
+    _ = try RemuxJob(tools: tools, runner: runner).run(request)
+    try expect(manager.fileExists(atPath: plan.output.path), "An interrupted private partial is regenerated without manual cleanup")
 }

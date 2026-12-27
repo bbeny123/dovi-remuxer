@@ -6,13 +6,15 @@ func checkHybridGenerate(_ root: URL) throws {
     try checkHybridTrackDefaults()
     let tools = try Tools(configuration: Configuration()), runner = ToolRunner(timeout: 90)
     let service = RPUService(tools: tools, temp: root)
-    for base in [SourceRPUState.present, .absent, .unknown] {
-        for donor in [SourceRPUState.present, .absent, .unknown] {
-            try expect(HybridOperation.transfer.available(base: base, donor: donor, hasDonor: true) == (base == .present && donor == .present), "Transfer requires both RPUs")
-            try expect(HybridOperation.donor.available(base: base, donor: donor, hasDonor: true) == (donor == .present), "Full donor requires Donor RPU")
-            try expect(HybridOperation.generateTransfer.available(base: base, donor: donor, hasDonor: false) == (base == .present), "Generate + transfer requires Base RPU, including without Donor")
-            try expect(HybridOperation.generateInject.available(base: base, donor: donor, hasDonor: false), "Full Generate accepts a Base without RPU")
-        }
+    for (operation, base, donor, hasDonor, available) in [
+        (HybridOperation.transfer, SourceRPUState.present, SourceRPUState.present, true, true),
+        (.transfer, .present, .unknown, true, false), (.transfer, .absent, .present, true, false),
+        (.donor, .absent, .present, true, true), (.donor, .present, .absent, true, false),
+        (.generateTransfer, .present, .absent, false, true), (.generateTransfer, .unknown, .present, true, false),
+        (.generateInject, .absent, .absent, false, true)
+    ] {
+        try expect(operation.available(base: base, donor: donor, hasDonor: hasDonor) == available,
+                   "\(operation) with Base RPU \(base) and Donor RPU \(donor)")
     }
     let fixture = try RPUFixtures.file("profile8.bin")
     let repeated = try service.sync(fixture, baseFrames: 12, shift: 0, runner: runner)
@@ -283,19 +285,22 @@ private func checkShiftedSidecarPreflight(_ root: URL, base: URL, rpu: URL, tool
     }
 }
 
+func hybridRaw(_ folder: URL, tools: Tools, runner: ToolRunner) throws -> URL {
+    let raw = folder.appendingPathComponent("HDR10.hevc")
+    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "color=white:size=128x128:rate=24", "-frames:v", "6", "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-x265-params", "pools=1:frame-threads=1:log-level=error", raw.path]), job: "Hybrid", stage: "Fixture")
+    return raw
+}
+
 private func checkGeneratedRPURoles(_ root: URL, tools: Tools, runner: ToolRunner) throws {
     let directory = root.appendingPathComponent("generated-roles")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     var config = Configuration(); config.tempDirectory = directory.appendingPathComponent("temp").path
     let service = RPUService(tools: tools, temp: config.tempURL, configuration: config)
-    let raw = directory.appendingPathComponent("HDR10.hevc"), source = directory.appendingPathComponent("Base.HEVC")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "color=white:size=128x128:rate=24", "-frames:v", "6", "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-x265-params", "pools=1:frame-threads=1:log-level=error", raw.path]), job: "Generated roles", stage: "Fixture")
+    let raw = try hybridRaw(directory, tools: tools, runner: runner), source = directory.appendingPathComponent("Base.HEVC")
     let repeated = try service.sync(RPUFixtures.file("fel_rpu.bin"), baseFrames: 6, shift: 0, runner: runner)
     let original = try service.edit(repeated, json: Data(#"{"scene_cuts":{"0-0":true}}"#.utf8), runner: runner)
     _ = try runner.run(ToolCommand(tools["dovi_tool"], ["inject-rpu", "-r", original.path, "-o", source.path, raw.path]), job: "Generated roles", stage: "Fixture")
     try checkHybridDonorFreshness(directory, base: source, service: service, runner: runner)
-    try runner.renewTimeout(90)
-    try checkHybridResumption(directory, tools: tools, runner: runner, raw: raw)
     try runner.renewTimeout(90)
     let before = try FileStamp(source)
     var invalid = HybridOptions(input: raw, configuration: config)
@@ -339,7 +344,6 @@ private func checkGeneratedRPURoles(_ root: URL, tools: Tools, runner: ToolRunne
     options.donorSync = .manual; options.donorShift = 0
     let manual = try GeneratePlan(source: source, asset: baseAsset, tracks: tracks, options: options, donor: donor, donorAsset: donorAsset).preview(service: service, runner: runner)
     try expect(manual.donorShift == 0 && manual.donorRPU == nil, "Explicit zero permits Donor audio without extracting its RPU")
-    try checkHybridProfile8Copy(directory, raw: raw, tools: tools)
 }
 
 private func checkShiftPreviewAndCancellation(_ root: URL, source: URL, baseRPU: URL, tools: Tools, options: GenerateOptions) throws {

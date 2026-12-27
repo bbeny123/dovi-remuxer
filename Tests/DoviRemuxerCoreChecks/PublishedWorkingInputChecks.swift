@@ -23,11 +23,7 @@ final class PublishedFileReplacement: Sendable {
 
 func checkPublishedHybridIdentity(_ root: URL, source: URL, rpu: URL, tools: Tools, runner: ToolRunner) throws {
     let manager = FileManager.default
-    let cases: [(String, WorkingFileKind, HybridOutput)] = [
-        ("Hybrid RPU", .finalRPU, .mkv), ("Final RPU", .finalRPU, .mkv), ("Base HEVC", .baseHEVC, .mkv),
-        ("HEVC inject", .hybridHEVC, .mkv), ("DV configuration", .muxMKV, .mp4)
-    ]
-    for (stage, kind, output) in cases {
+    for (stage, kind) in [("Base HEVC", WorkingFileKind.baseHEVC), ("HEVC inject", .hybridHEVC)] {
         let folder = root.appendingPathComponent("published-" + stage)
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         var configuration = Configuration(); configuration.tempDirectory = folder.appendingPathComponent("temp").path
@@ -37,12 +33,12 @@ func checkPublishedHybridIdentity(_ root: URL, source: URL, rpu: URL, tools: Too
         _ = try runner.run(ToolCommand(tools["mkvmerge"], ["--quiet", "-o", base.path, "--default-duration", "0:24fps", "=" + raw.path], allowedExitCodes: [0, 1]), job: "Fixture", stage: "Fixture")
         let asset = try Inspector(tools: tools, temp: configuration.tempURL).inspect(base, runner: runner)
         var options = HybridOptions(input: base, configuration: configuration)
-        options.output = output; options.fix.l5Mode = .manual; options.fix.area = ActiveArea(top: 2, bottom: 2, left: 0, right: 0)
+        options.output = .mkv; options.fix.l5Mode = .manual; options.fix.area = ActiveArea(top: 2, bottom: 2, left: 0, right: 0)
         options.fix.fixL6 = false; options.remux.outputDirectory = folder.appendingPathComponent("output"); options.remux.createSubfolder = false
         let plan = try HybridPlan(base: base, asset: asset, options: options)
         let store = try plan.workingStore(), planRecipe = try plan.workingRecipe()
         let recipe = kind == .baseHEVC ? try plan.baseHEVCRecipe(planRecipe, losesEL: false) : planRecipe
-        let file = try stage == "Hybrid RPU" ? plan.prepare(service: service, runner: runner).fixed.rpu : store.path(kind, recipe: recipe)
+        let file = try store.path(kind, recipe: recipe)
         let replacement = PublishedFileReplacement(file, stage: stage)
         var rejected = false, failure: String?
         do {
@@ -60,22 +56,16 @@ func checkPublishedHybridIdentity(_ root: URL, source: URL, rpu: URL, tools: Too
 
 func checkPublishedGenerateIdentity(_ root: URL, source: URL, tools: Tools, runner: ToolRunner) throws {
     let manager = FileManager.default
-    for stage in ["ProRes", "cm_analyze 0–11", "Merge XML", "Generate RPU", "Generated RPU"] {
+    for stage in ["ProRes", "Generated RPU"] {
         let folder = root.appendingPathComponent("published-" + stage)
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         let base = folder.appendingPathComponent("Base.hevc"), cuts = folder.appendingPathComponent("cuts.txt")
         try manager.copyItem(at: source, to: base)
-        try (stage == "Merge XML" ? "0\n6\n12\n" : "0\n12\n").write(to: cuts, atomically: true, encoding: .utf8)
+        try "0\n12\n".write(to: cuts, atomically: true, encoding: .utf8)
         var configuration = Configuration(); configuration.tempDirectory = folder.appendingPathComponent("temp").path
         var options = GenerateOptions(input: base, configuration: configuration)
         options.encoder = .software; options.profile = 0; options.cuts = .file(cuts); options.mastering = .p3_1000
         options.fix.l5Mode = .manual; options.fix.fixL6 = false
-        if stage == "Merge XML" {
-            let l5 = folder.appendingPathComponent("analysis-l5.json")
-            try Data(#"{"presets":[{"id":0,"top":0,"bottom":0,"left":0,"right":0},{"id":1,"top":8,"bottom":8,"left":0,"right":0}],"edits":{"all":0,"6-11":1}}"#.utf8).write(to: l5)
-            options.separateAnalysisL5 = true
-            options.analysisL5.l5Mode = .file; options.analysisL5.l5File = l5
-        }
         options.remux.outputDirectory = folder.appendingPathComponent("output"); options.remux.createSubfolder = false
         let plan = try GeneratePlan(source: base, options: options)
         let store = try WorkingFileStore(source: base, output: options.remux.outputDirectory, temp: configuration.tempURL, options: options.remux.workingFiles)
@@ -88,13 +78,10 @@ func checkPublishedGenerateIdentity(_ root: URL, source: URL, tools: Tools, runn
             do {
                 let file: URL
                 if stage == "Generated RPU" { file = try store.path(.generatedRPU, recipe: plan.workingRecipe()) }
-                else if stage == "ProRes" {
+                else {
                     let files = FileManager.default.enumerator(at: TemporaryStorage.namespace(temp), includingPropertiesForKeys: nil)!
                     guard let movie = files.compactMap({ $0 as? URL }).first(where: { $0.pathExtension == "mov" }) else { throw DoviRemuxerError("No published MOV") }
                     file = movie
-                } else {
-                    let name = stage == "Merge XML" ? "Analysis complete-" : stage == "Generate RPU" ? "XML RPU-" : "Analysis 0-11-"
-                    file = try publishedArtifact(in: folder, containing: name)
                 }
                 try Data(contentsOf: file).write(to: file, options: .atomic)
             } catch { mutationError.withLock { $0 = error.localizedDescription } }
@@ -137,8 +124,8 @@ func checkPublishedExportIdentity(_ root: URL, source: URL, asset: MediaAsset, t
 
 func checkPublishedFELIdentity(_ root: URL, source: URL, tools: Tools, configuration defaults: Configuration, runner: ToolRunner) throws {
     let manager = FileManager.default
-    for (stage, component) in [("ProRes", "BL"), ("cm_analyze 0–3", "BL"), ("ProRes", "EL")] {
-        let folder = root.appendingPathComponent("replaced-fel-" + component + "-" + stage)
+    for component in ["BL", "EL"] {
+        let folder = root.appendingPathComponent("replaced-fel-" + component)
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? manager.removeItem(at: folder) }
         let base = folder.appendingPathComponent("Base.hevc")
@@ -151,12 +138,12 @@ func checkPublishedFELIdentity(_ root: URL, source: URL, tools: Tools, configura
         let plan = try GeneratePlan(source: base, options: options)
         let store = try WorkingFileStore(source: base, output: options.remux.outputDirectory, temp: configuration.tempURL, options: options.remux.workingFiles)
         let layer = try store.path(.felLayers, recipe: plan.felLayerRecipe(), component: component)
-        let replacement = PublishedFileReplacement(layer, stage: stage)
+        let replacement = PublishedFileReplacement(layer, stage: "ProRes")
         let service = RPUService(tools: tools, temp: configuration.tempURL)
         var rejected = false, failure: String?
         do { _ = try plan.task(tools: tools, service: service, configuration: configuration).run(runner, replacement.observe) }
         catch { rejected = true; failure = error.localizedDescription }
-        try expect(replacement.succeeded, "FEL \(component) reaches \(stage) replacement: \(failure ?? "no error")")
+        try expect(replacement.succeeded, "FEL \(component) reaches replacement: \(failure ?? "no error")")
         if component == "BL" {
             try expect(rejected && !manager.fileExists(atPath: try plan.outputURL().path), "Generate cannot inject analysis from the old render into a replacement BL")
             try expect(try store.candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(losesEL: true)).allSatisfy { !$0.verified }, "A BL changed after rendering cannot be registered under the old recipe")

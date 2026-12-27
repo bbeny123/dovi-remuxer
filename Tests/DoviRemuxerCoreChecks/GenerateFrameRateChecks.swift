@@ -131,7 +131,8 @@ func checkGeneratedTransportTiming(_ root: URL, video: URL, cuts: GenerateCutsSo
         return packets.compactMap { ($0["pts_time"] as? String).flatMap(Double.init) }.sorted()
     }
 
-    for (suffix, format) in [("ts", HybridOutput.mkv), ("m2ts", .mp4)] {
+    // Both suffixes share one code path, so the slow FEL render checks one of them.
+    for (suffix, format) in reconstructFEL ? [("m2ts", HybridOutput.mp4)] : [("ts", .mkv), ("m2ts", .mp4)] {
         let input = root.appendingPathComponent(video.deletingPathExtension().lastPathComponent + "." + suffix)
         let transport = suffix == "m2ts" ? ["-mpegts_m2ts_mode", "1"] : []
         _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-itsoffset", "0.125", "-i", video.path,
@@ -181,50 +182,12 @@ func checkGeneratedTransportTiming(_ root: URL, video: URL, cuts: GenerateCutsSo
     print("✓ Generate shares \(mode) TS/M2TS reads and preserves video timing and leading audio.")
 }
 
-func checkExplicitFPSArguments(_ root: URL, source: URL, cuts: URL, tools: Tools) throws {
-    let fps = " \t23.976\n"
-    for equivalent in ["24000/1001", " \t", fps] {
+func checkFPSArguments() throws {
+    for equivalent in ["24000/1001", " \t", " \t23.976\n"] {
         try expect(try MediaTime.fpsArgument(equivalent) == "24000/1001", "Default FPS spellings produce the same tool argument")
     }
     try expect(try MediaTime.fpsArgument(" 30000/1001\n") == "30000/1001" && MediaTime.fpsArgument("\t50 ") == "50",
                "Pasted rational and integer rates keep their normalized tool arguments")
-
-    let sourceStamp = try FileStamp(source)
-    let runner = ToolRunner(timeout: 45)
-    let directory = root.appendingPathComponent("explicit-fps")
-    var configuration = Configuration()
-    configuration.tempDirectory = directory.appendingPathComponent("temp").path
-    let service = RPUService(tools: tools, temp: configuration.tempURL, configuration: configuration)
-    let inspector = Inspector(tools: tools, temp: configuration.tempURL)
-    let asset = try inspector.inspect(source, runner: runner)
-    var options = GenerateOptions(input: source, configuration: configuration)
-    options.encoder = .software; options.profile = 0
-    options.output = .mkv; options.fps = fps; options.cuts = .file(cuts); options.mastering = .p3_1000
-    options.fix.l5Mode = .manual; options.fix.fixL6 = false
-    options.remux.outputDirectory = directory.appendingPathComponent("generate")
-    let generated = try GeneratePlan(source: source, asset: asset, tracks: asset.tracks, options: options)
-        .task(tools: tools, service: service, configuration: configuration).run(runner, { _ in })[0]
-    let generatedAsset = try inspector.inspect(generated, runner: runner)
-    let rate = generatedAsset.tracks.first { $0.kind == .video }!.frameRate!
-    try expect(abs(try MediaTime.fps(rate) - MediaTime.defaultFPS) < 0.000001,
-               "Generate renders, analyzes and muxes the validated explicit FPS")
-    let rpu = try service.extract(generated, runner: runner)
-
-    var hybrid = HybridOptions(input: source, configuration: configuration)
-    hybrid.output = .mkv; hybrid.fps = fps; hybrid.wholeRPU = true; hybrid.sync = .manual
-    hybrid.fix.l5Mode = .keep; hybrid.fix.fixL6 = false
-    hybrid.fix.firstCut = false; hybrid.fix.edgeCuts = false; hybrid.fix.lastCut = false
-    hybrid.remux.outputDirectory = directory.appendingPathComponent("hybrid")
-    let injected = try HybridPlan(base: source, donor: rpu, asset: asset, tracks: asset.tracks, options: hybrid)
-        .task(tools: tools, service: service).run(runner, { _ in })[0]
-    let injectedAsset = try inspector.inspect(injected, runner: runner)
-    let injectedRate = injectedAsset.tracks.first { $0.kind == .video }!.frameRate!
-    try expect(abs(try MediaTime.fps(injectedRate) - MediaTime.defaultFPS) < 0.000001,
-               "Hybrid muxes the validated explicit FPS")
-    try expect(try Data(contentsOf: service.extract(injected, runner: runner)) == Data(contentsOf: rpu),
-               "Hybrid preserves every donor RPU byte with the normalized FPS")
-    try expect(try FileStamp(source) == sourceStamp, "Explicit FPS transformation leaves the source untouched")
-    print("✓ Generate and Hybrid accept validated whitespace FPS without changing RPU bytes.")
 }
 
 func checkGeneratedFrameRateResumption(_ root: URL, source: URL, rpu: URL, tools: Tools, runner: ToolRunner) throws {

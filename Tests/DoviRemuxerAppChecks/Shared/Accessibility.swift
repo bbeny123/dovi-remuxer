@@ -6,6 +6,9 @@ extension DoviRemuxerAppChecks {
     @MainActor static func controlAttribute(_ node: NSObject, _ key: String) -> Any? {
         node.responds(to: NSSelectorFromString(key)) ? node.value(forKey: key) : nil
     }
+    @MainActor static func isEnabled(_ node: NSObject?) -> Bool? {
+        node.flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool }
+    }
     @MainActor static func controlFrame(_ node: NSObject) -> NSRect {
         (controlAttribute(node, "accessibilityFrame") as? NSValue)?.rectValue ?? .zero
     }
@@ -23,17 +26,16 @@ extension DoviRemuxerAppChecks {
     }
     @MainActor static func pressControl(_ title: String? = nil, in window: NSWindow, role: NSAccessibility.Role? = nil,
                                         throughApplication: Bool = false) async throws {
-        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
         do {
             try await waitUntil {
-                guard NSApp.isActive, window.isKeyWindow else { return false }
                 window.contentView?.layoutSubtreeIfNeeded()
                 guard let node = windowControl(window, title: title, role: role) else { return false }
-                return controlAttribute(node, "isAccessibilityEnabled") as? Bool == true && controlFrame(node).width > 0
+                return isEnabled(node) == true && controlFrame(node).width > 0
             }
         } catch {
             let node = windowControl(window, title: title, role: role)
-            throw DoviRemuxerError("Control unavailable: \(title ?? role?.rawValue ?? "unknown"). Active: \(NSApp.isActive), key: \(window.isKeyWindow), found: \(node != nil), frame: \(node.map(controlFrame) ?? .zero). \(error.localizedDescription)")
+            throw DoviRemuxerError("Control unavailable: \(title ?? role?.rawValue ?? "unknown"). Key: \(window.isKeyWindow), found: \(node != nil), frame: \(node.map(controlFrame) ?? .zero). \(error.localizedDescription)")
         }
         guard let node = windowControl(window, title: title, role: role) else { throw DoviRemuxerError("Missing control: " + (title ?? role?.rawValue ?? "unknown")) }
         let frame = controlFrame(node)
@@ -49,6 +51,10 @@ extension DoviRemuxerAppChecks {
     /// Opens a native menu, optionally runs one of its enabled items, and returns every item once tracking ends.
     @MainActor @discardableResult
     static func useMenu(choosing title: String? = nil, open: () async throws -> Void) async throws -> [(title: String, enabled: Bool)] {
+        // macOS tracks one menu at a time. A menu from another suite would interrupt this one and leave the window ignoring clicks.
+        let turn = Darwin.open(NSTemporaryDirectory() + "DoviRemuxerAppChecks.menu", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        defer { close(turn) }
+        try await waitUntil { flock(turn, LOCK_EX | LOCK_NB) == 0 }
         var items: [(title: String, enabled: Bool)] = [], trackingEnded = false
         let endObserver = NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { trackingEnded = true }

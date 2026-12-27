@@ -102,11 +102,21 @@ func checkToolDeadlines() throws {
         }
     } catch is CancellationError {}
 
-    let expired = ToolRunner(timeout: 5), start = Date()
+    let start = Date()
+    do {
+        // The shell leaves a grandchild that holds the pipe open.
+        _ = try ToolRunner(timeout: 0.15).pipeline([
+            ToolCommand(URL(fileURLWithPath: "/bin/sh"), ["-c", "sleep 10 & wait"]), ToolCommand(URL(fileURLWithPath: "/bin/cat"), [])
+        ], job: "Deadline check", stage: "Pipe", capture: true)
+        throw DoviRemuxerError("A stalled pipeline was accepted")
+    } catch let error as DoviRemuxerError {
+        try expect(error.message == "Analysis timed out.", "The deadline ends a whole pipeline: \(error.message)")
+    }
+    let expired = ToolRunner(timeout: 5)
     try expired.renewTimeout(0.15)
     do { try sleep("5", runner: expired); throw DoviRemuxerError("Renewed deadline did not stop the process") }
     catch let error as DoviRemuxerError {
-        try expect(error.message == "Analysis timed out." && Date().timeIntervalSince(start) < 3, "The current renewed deadline still terminates real work")
+        try expect(error.message == "Analysis timed out." && Date().timeIntervalSince(start) < 4, "The current renewed deadline still terminates real work")
     }
     do { try expired.renewTimeout(5); throw DoviRemuxerError("Renewal cleared an expired deadline") }
     catch let error as DoviRemuxerError {

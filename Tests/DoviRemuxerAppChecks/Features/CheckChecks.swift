@@ -94,10 +94,10 @@ extension DoviRemuxerAppChecks {
                    && raw.findings.contains { $0.rule == .lossless && $0.status == .skipped },
                    "Raw RPU checks are lightweight, ignore sample mode and skip container checks")
         try await snapshot(window, name: "info-check-rpu")
-        if CommandLine.arguments.count > 2 {
+        if let sample {
             let tools = context.tools!
             let movie = root.appendingPathComponent("check-dv.mkv")
-            _ = try ToolRunner().run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-i", CommandLine.arguments[2],
+            _ = try ToolRunner().run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-i", sample.path,
                 "-t", "2", "-map", "0:v:0", "-c", "copy", movie.path]), job: "fixture", stage: "Check DV")
             info.clearSources(context.session)
             info.setInputs([a, movie], session: context.session)
@@ -179,8 +179,8 @@ extension DoviRemuxerAppChecks {
     @MainActor private static func checkAvailabilityAction() async throws {
         var requests = 0
         let host = NSHostingView(rootView: RPUAvailabilityBadge(state: .missing, extract: { requests += 1 }))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 220, height: 60), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.makeKeyAndOrderFront(nil)
+        let window = testWindow(220, 60, content: host)
+        window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         for state: RPUAvailability in [.missing, .queued, .extracting, .available, .noDV] {
             host.rootView = RPUAvailabilityBadge(state: state, extract: { requests += 1 })

@@ -75,6 +75,7 @@ func checkFrameCapture(_ root: URL) throws {
         try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", image.path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]), job: "pixels", stage: "reference", capture: true)
     }
     let hdrAsset = try Inspector(tools: tools, temp: root).inspect(hdr, runner: runner)
+    try checkHDRPNGCommands(root, source: hdr, asset: hdrAsset, tools: tools, runner: runner)
     var pngs = Set<Data>()
     for map in HDRToneMap.allCases {
         let frame = try CapturedFrame.keyframe(hdr, seconds: 0, toneMap: map, tools: tools, temp: root, runner: runner)

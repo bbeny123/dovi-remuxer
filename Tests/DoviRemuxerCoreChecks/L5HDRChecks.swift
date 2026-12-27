@@ -83,13 +83,13 @@ func checkL5HDR(_ root: URL) throws {
                    "Source luminance retains faint HDR detail with \(depth)-bit \(range) levels")
         try expect(commands.withLock { $0.dropFirst(before).filter { $0.tool == "ffmpeg" }.count } == 1,
                    "One FFmpeg invocation captures the preview and source luminance together")
-        let second = try CapturedFrame.keyframe(source, seconds: 0, toneMap: .clip, tools: tools, temp: root, runner: runner, log: log)
-        try expect(try second.detectBars() == expected, "Changing preview tone mapping does not change HDR source-edge detection")
         let captures = commands.withLock { $0.filter { $0.tool == "ffmpeg" }.count }
         let cached = try CapturedFrame.keyframe(source, seconds: 0, tools: tools, temp: root, runner: runner, log: log)
         try expect(try cached.detectBars() == expected && commands.withLock { $0.filter { $0.tool == "ffmpeg" }.count } == captures,
                    "Reopening a valid paired capture does not launch FFmpeg")
         if depth == 10 && range == "tv" {
+            let clipped = try CapturedFrame.keyframe(source, seconds: 0, toneMap: .clip, tools: tools, temp: root, runner: runner)
+            try expect(try clipped.detectBars() == expected, "Changing preview tone mapping does not change HDR source-edge detection")
             var rgb = L5DetectionSettings(); rgb.hdrLuminance = false
             try expect((try? frame.detectBars(settings: rgb)) == nil,
                        "Disabling HDR source luminance restores RGB detection, including its faint-detail limitation")

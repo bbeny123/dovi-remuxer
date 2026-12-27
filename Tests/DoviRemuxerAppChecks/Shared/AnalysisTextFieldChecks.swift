@@ -9,16 +9,10 @@ extension DoviRemuxerAppChecks {
         let host = NSHostingView(rootView: AnalysisTextField("Frame", value: Binding(get: { value }, set: { value = $0; writes += 1 })) {
             submitted.append(value)
         }.frame(width: 200, height: 50))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 50), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host
+        let window = testWindow(200, 50, content: host)
         defer { window.close() }
-        @MainActor func field(_ view: NSView) -> NSTextField? {
-            if let field = view as? NSTextField { return field }
-            for child in view.subviews { if let found = field(child) { return found } }
-            return nil
-        }
-        try await waitUntil { host.layoutSubtreeIfNeeded(); return field(host)?.stringValue == "7" }
-        guard let input = field(host), let action = input.action else { throw DoviRemuxerError("Missing native analysis field action") }
+        try await waitUntil { host.layoutSubtreeIfNeeded(); return firstView(NSTextField.self, in: host)?.stringValue == "7" }
+        guard let input = firstView(NSTextField.self, in: host), let action = input.action else { throw DoviRemuxerError("Missing native analysis field action") }
         for (draft, expected) in [("42", 42), ("invalid", 42), ("0009", 9)] {
             let count = submitted.count
             input.stringValue = draft

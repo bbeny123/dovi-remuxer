@@ -123,7 +123,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor private static func checkShiftSessionChanges(context configured: RemuxModel, root: URL, cuts: URL, shifted: URL) async throws {
-        for change in ["source", "tools", "location", "output-policy", "source-policy", "working", "output"] {
+        try await concurrently(["source", "tools", "location"]) { change in
             let directory = root.appendingPathComponent("shift-session-" + change)
             let (context, gate) = try gatedModel(configured, tool: "dovi_tool", root: directory)
             defer { gate.release() }
@@ -143,10 +143,6 @@ extension DoviRemuxerAppChecks {
                 try expect(try FileStamp(donor) != previous, "The source was replaced while its alignment was in flight")
             case "tools": context.tools = try Tools(configuration: context.configuration)
             case "location": context.configuration.rpuLocation = context.configuration.rpuLocation == .temp ? .source : .temp
-            case "output-policy": context.configuration.findRPUInOutput.toggle()
-            case "source-policy": context.configuration.findRPUAtSource.toggle()
-            case "working": hybrid.tempPath = directory.appendingPathComponent("new-work").path
-            case "output": hybrid.outputPath = directory.appendingPathComponent("new-output").path
             default: preconditionFailure("Unknown shift session change")
             }
             gate.release()

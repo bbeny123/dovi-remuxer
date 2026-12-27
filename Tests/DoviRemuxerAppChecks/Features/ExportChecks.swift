@@ -145,8 +145,7 @@ extension DoviRemuxerAppChecks {
                 controlElement(window.contentView!, title: $0, role: .checkBox) != nil
             }
         }
-        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
-        try await waitUntil { NSApp.isActive && window.isKeyWindow }
+        window.makeKeyAndOrderFront(nil)
         try await snapshot(window, name: "export-filters-matching")
         let selection = controlElement(window.contentView!, title: "Export " + source.lastPathComponent)!
         let firstTrack = controlElement(window.contentView!, title: firstTrackLabel)!
@@ -212,10 +211,10 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !export.busy }
         try expect(export.items.count == 2 && export.items.allSatisfy { $0.status == .ready }, "All Export sources are inspected")
         try expect(export.items[0].trackIDs == [audio[1].id] && export.items[1].trackIDs.count == 1, "Appending preserves manual choices and applies filters only to the new source")
-        let calls = context.logs.filter { $0.level == .command }.count
+        let calls = commandCount(context)
         try expect(export.add([a, b], context: context), "Sources can be refreshed")
         try await waitUntil { !export.busy }
-        try expect(export.items[0].trackIDs == [audio[1].id] && context.logs.filter { $0.level == .command }.count == calls,
+        try expect(export.items[0].trackIDs == [audio[1].id] && commandCount(context) == calls,
                    "Refreshing unchanged inputs preserves manual choices and reuses metadata without processes")
         export.options.audioLanguages.all = false; export.options.audioLanguages.languages = ["pl"]
         try expect(export.items[0].trackIDs == [audio[1].id] && export.items[1].trackIDs.isEmpty, "Language filters preserve manual sources and update automatic sources with canonicalized codes")

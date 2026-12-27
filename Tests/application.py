@@ -18,22 +18,21 @@ with tempfile.TemporaryDirectory(prefix="app-identity-", dir=build) as directory
     }))
     env = dict(os.environ, DOVI_REMUXER_CONFIG=str(config))
     with (root / "application.log").open("w") as log:
-        process = subprocess.Popen([app / "Contents/MacOS/dovi_remuxer", "-ApplePersistenceIgnoreState", "YES"], env=env, stdout=log, stderr=log)
-        try:
-            probe = f'''import AppKit
-let deadline = Date().addingTimeInterval(10)
-var application: NSRunningApplication?
-repeat {{
-    application = NSRunningApplication(processIdentifier: {process.pid})
-    if application?.isFinishedLaunching == true {{ break }}
-    Thread.sleep(forTimeInterval: 0.05)
-}} while Date() < deadline
+        # The app takes the focus when it opens, so everything slow happens before it starts.
+        probe = root / "probe"
+        (root / "probe.swift").write_text('''import AppKit
+let deadline = Date().addingTimeInterval(10), process = pid_t(CommandLine.arguments[1])!
+while NSRunningApplication(processIdentifier: process)?.isFinishedLaunching != true, Date() < deadline { usleep(20_000) }
+let application = NSRunningApplication(processIdentifier: process)
 precondition(application?.isFinishedLaunching == true, "Application did not launch")
 precondition(application?.localizedName == "Dovi Remuxer", "Wrong macOS application name")
 precondition(application?.bundleIdentifier == "pl.chire.doviremuxer", "Wrong bundle identifier")
 precondition(application?.executableURL?.lastPathComponent == "dovi_remuxer", "Wrong executable")
-'''
-            subprocess.run(["swift", "-module-cache-path", str(build / "modules"), "-e", probe], check=True, timeout=60)
+''')
+        subprocess.run(["swiftc", "-module-cache-path", build / "modules", "-o", probe, root / "probe.swift"], check=True, timeout=60)
+        process = subprocess.Popen([app / "Contents/MacOS/dovi_remuxer", "-ApplePersistenceIgnoreState", "YES"], env=env, stdout=log, stderr=log)
+        try:
+            subprocess.run([probe, str(process.pid)], check=True, timeout=20)
             assert process.poll() is None, (root / "application.log").read_text()
             libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
             libproc.proc_name.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]

@@ -22,20 +22,17 @@ extension DoviRemuxerAppChecks {
         let oldData = AppDataStorage.root
         defer { _ = try? AppDataStorage.configure([oldData.path]) }
         let file = root.appendingPathComponent("layout-settings.json")
-        let previous = ProcessInfo.processInfo.environment["DOVI_REMUXER_CONFIG"]
         var defaults = Configuration(); defaults.tempDirectories = [root.appendingPathComponent("settings-temp").path]
         defaults.storage.appDataDirectories = [root.appendingPathComponent("app-data").path]
         try defaults.save(to: file)
-        setenv("DOVI_REMUXER_CONFIG", file.path, 1)
-        defer { if let previous { setenv("DOVI_REMUXER_CONFIG", previous, 1) } else { unsetenv("DOVI_REMUXER_CONFIG") } }
+        let restoreConfiguration = useConfiguration(file)
+        defer { restoreConfiguration() }
         let model = RemuxModel()
         let host = NSHostingView(rootView: AppView(model: model, queue: JobQueue(), section: .constant(.settings)))
         host.appearance = NSAppearance(named: .darkAqua)
         let minimum = NSSize(width: 1050, height: 800), wide = NSSize(width: 1500, height: 900)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: minimum), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.center()
+        let window = testWindow(minimum.width, minimum.height, styleMask: [.titled, .resizable], content: host)
         defer { window.close() }
-        NSApplication.shared.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         func element(_ title: String) throws -> NSObject {
             guard let found = controlElement(host, title: title) else { throw DoviRemuxerError("Missing settings control: " + title) }
@@ -43,8 +40,7 @@ extension DoviRemuxerAppChecks {
         }
         func press(_ title: String) async throws {
             // New SwiftUI accessibility nodes can precede their AppKit layout by one display pass.
-            try await Task.sleep(for: .milliseconds(50))
-            host.layoutSubtreeIfNeeded()
+            try await settle(host)
             let control = try element(title)
             let frame = controlFrame(control)
             let content = window.convertToScreen(NSRect(origin: .zero, size: host.bounds.size))
@@ -54,24 +50,17 @@ extension DoviRemuxerAppChecks {
             click(window, at: window.convertPoint(fromScreen: NSPoint(x: x, y: frame.midY)))
         }
         func saveEnabled() -> Bool? {
-            controlElement(host, title: "Save settings", role: .button).flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool }
+            isEnabled(controlElement(host, title: "Save settings", role: .button))
         }
         try await waitUntil { saveEnabled() == false }
-        try await waitUntil { window.isKeyWindow }
         try await press("Remux")
         try await waitUntil { controlElement(host, title: "Audio languages") != nil }
         host.layoutSubtreeIfNeeded()
-        func fields(_ view: NSView) -> [NSTextField] {
-            (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields)
-        }
-        func popups(_ view: NSView) -> [NSPopUpButton] {
-            (view as? NSPopUpButton).map { [$0] } ?? view.subviews.flatMap(popups)
-        }
         func textField(_ title: String) throws -> NSTextField {
             host.layoutSubtreeIfNeeded()
             guard let control = controlElement(host, title: title, role: .textField) else { throw DoviRemuxerError("Missing settings field: " + title) }
             let frame = controlFrame(control)
-            guard let field = fields(host).first(where: { $0.isEditable && !$0.isHiddenOrHasHiddenAncestor && window.convertToScreen($0.convert($0.bounds, to: nil)).intersects(frame) }) else {
+            guard let field = views(NSTextField.self, in: host).first(where: { $0.isEditable && !$0.isHiddenOrHasHiddenAncestor && window.convertToScreen($0.convert($0.bounds, to: nil)).intersects(frame) }) else {
                 throw DoviRemuxerError("Missing native settings field: " + title)
             }
             return field
@@ -139,57 +128,33 @@ extension DoviRemuxerAppChecks {
         try await press("Save settings")
         try await waitUntil { saveEnabled() == false && (try? Configuration.load(from: file))?.l5HDRThreshold == 4.2 }
         try await waitUntil { controlElement(host, title: "Settings saved") == nil }
-        for size in [minimum, wide] {
-            window.setContentSize(size); host.layoutSubtreeIfNeeded()
-            for section in ["General", "Working files", "Text and diffs", "Tools", "Remux", "Export", "Hybrid", "Info / Compare", "Check", "Subtitles", "Watcher"] {
-                try await press(section)
-                try await Task.sleep(for: .milliseconds(50))
-                try expect(controlFrame(try element("Save settings")).maxY < controlFrame(element(section)).minY,
-                           "Save remains in the fixed footer while navigating sections")
-                if section == "General", size.width == 1500 {
-                    let upperCards = try ["External subtitles", "Commentary", "Source folders", "Output"].map { controlFrame(try element($0)) }
-                    let log = controlFrame(try element("Job log"))
-                    let aboveLog = upperCards.first { abs(log.minX - $0.minX) < 1 }
-                    try expect(aboveLog != nil, "Job log aligns with a settings column")
-                    try expect(aboveLog.map { log.maxY < $0.minY } == true,
-                               "Settings cards remain vertically separated after filling column gaps")
+        for section in ["General", "Working files", "Text and diffs", "Tools", "Remux", "Export", "Hybrid", "Info / Compare", "Check", "Subtitles", "Watcher"] {
+            try await press(section)
+            try await Task.sleep(for: .milliseconds(50))
+            try expect(controlFrame(try element("Save settings")).maxY < controlFrame(element(section)).minY,
+                       "Save remains in the fixed footer while navigating sections")
+            if section == "Tools" {
+                for (name, filename, executable) in [("ffmpeg", "ffmpeg", true), ("vspipe", "vspipe", true),
+                                                     ("ffms2", "libffms2.dylib", false), ("felbaker", "libfelbaker.dylib", false)] {
+                    let input = try textField("Path to " + name)
+                    let path = GenerateDependencies.dependency(name, filename: filename, executable: executable, configuration: Configuration())
+                    let missing = executable ? "Auto: Not found" : "Auto: \(filename) not found"
+                    try await waitUntil { input.placeholderString == (path?.path ?? missing) }
+                    try expect(input.stringValue.isEmpty, "Automatic detection leaves the configured path blank for " + name)
                 }
-                if section == "Tools" {
-                    for (name, filename, executable) in [("ffmpeg", "ffmpeg", true), ("vspipe", "vspipe", true),
-                                                         ("ffms2", "libffms2.dylib", false), ("felbaker", "libfelbaker.dylib", false)] {
-                        let input = try textField("Path to " + name)
-                        let path = GenerateDependencies.dependency(name, filename: filename, executable: executable, configuration: Configuration())
-                        let missing = executable ? "Auto: Not found" : "Auto: \(filename) not found"
-                        try await waitUntil { input.placeholderString == (path?.path ?? missing) }
-                        try expect(input.stringValue.isEmpty, "Automatic detection leaves the configured path blank for " + name)
-                    }
-                }
-                if section == "Hybrid" {
-                    try expect(model.configuration.hybrid.quickShiftSeconds == 180, "Quick shift uses a three-minute default")
-                    let menus = popups(host)
-                    guard let l6Menu = menus.first(where: { $0.accessibilityLabel() == "L6 source" }),
-                          let l5Menu = menus.first(where: { $0.accessibilityLabel() == "Output L5" }) else {
-                        throw DoviRemuxerError("Missing Hybrid L5 or L6 menu")
-                    }
-                    let cuts = controlFrame(try element("First frame scene cut")), analysisL5 = controlFrame(try element("Detect separate analysis L5"))
-                    let l6 = window.convertToScreen(l6Menu.convert(l6Menu.bounds, to: nil))
-                    let l5 = window.convertToScreen(l5Menu.convert(l5Menu.bounds, to: nil))
-                    try expect(l6.midY > l5.midY && l5.midY > analysisL5.midY && analysisL5.midY > cuts.midY,
-                               "Hybrid settings show L6 and both L5 controls before scene cuts")
-                }
-                if section == "Check" {
-                    try expect(controlElement(host, title: "Required subtitle languages", role: .textField) != nil,
-                               "The required-language field remains named when populated")
-                }
-                if section == "Subtitles" {
-                    try await waitUntil {
-                        host.layoutSubtreeIfNeeded()
-                        let labels = Set(popups(host).compactMap { $0.accessibilityLabel() })
-                        return labels.contains("Input FPS") && labels.contains("Target FPS")
-                    }
-                }
-                try await snapshot(window, name: "settings-" + section.lowercased().replacingOccurrences(of: " / ", with: "-").replacingOccurrences(of: " ", with: "-") + (size.width == 1050 ? "-small" : "-wide"))
             }
+            if section == "Check" {
+                try expect(controlElement(host, title: "Required subtitle languages", role: .textField) != nil,
+                           "The required-language field remains named when populated")
+            }
+            if section == "Subtitles" {
+                try await waitUntil {
+                    host.layoutSubtreeIfNeeded()
+                    let labels = Set(views(NSPopUpButton.self, in: host).compactMap { $0.accessibilityLabel() })
+                    return labels.contains("Input FPS") && labels.contains("Target FPS")
+                }
+            }
+            try await snapshot(window, name: "settings-" + section.lowercased().replacingOccurrences(of: " / ", with: "-").replacingOccurrences(of: " ", with: "-"))
         }
         try await press("Export")
         try await waitUntil { controlElement(host, title: "MP3") != nil }

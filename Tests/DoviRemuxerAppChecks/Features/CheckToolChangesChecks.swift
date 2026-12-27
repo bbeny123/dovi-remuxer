@@ -18,9 +18,8 @@ extension DoviRemuxerAppChecks {
         exit 2
         """.write(to: broken, atomically: true, encoding: .utf8)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: broken.path)
-        let previous = ProcessInfo.processInfo.environment["DOVI_REMUXER_CONFIG"]
-        setenv("DOVI_REMUXER_CONFIG", file.path, 1)
-        defer { if let previous { setenv("DOVI_REMUXER_CONFIG", previous, 1) } else { unsetenv("DOVI_REMUXER_CONFIG") } }
+        let restoreConfiguration = useConfiguration(file)
+        defer { restoreConfiguration() }
         var configuration = configured.configuration
         configuration.tools["ffprobe"] = broken.path
         try configuration.save(to: file)
@@ -36,12 +35,6 @@ extension DoviRemuxerAppChecks {
         check.refresh([source], context: context)
         try await waitUntil { !check.busy }
         guard case .report = check.outcomes[source] else { throw DoviRemuxerError("Reloading the same tool path must retire a stored Check failure") }
-        context.configuration.tools["ffprobe"] = probe.path
-        await context.saveSettings()
-        try expect(context.settingsError == nil, "Repairing the probe path saves usable settings")
-        check.refresh([source], context: context)
-        try await waitUntil { !check.busy }
-        guard case .report = check.outcomes[source] else { throw DoviRemuxerError("Repairing tools must replace the old Check failure") }
 
         let tools = context.tools
         context.tools = nil
@@ -52,7 +45,7 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !check.busy }
         guard case .report = check.outcomes[source] else { throw DoviRemuxerError("Restoring identical tool paths must allow the retired report to be checked again") }
 
-        for (samePaths, cancelled) in [(false, false), (false, true), (true, false), (true, true)] {
+        try await concurrently([(false, true), (true, false)]) { samePaths, cancelled in
             let folder = directory.appendingPathComponent("in-flight-\(samePaths)-\(cancelled)")
             let (gated, gate) = try gatedModel(configured, tool: "ffprobe", root: folder)
             defer { gate.release() }

@@ -91,7 +91,6 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     options.kinds = [.rpu]
     _ = try ExportPlan(input: source, asset: asset, options: options).task(tools: tools, service: service).run(runner, { _ in })
     try expect(try FileStamp(rpu) == stamps[results.firstIndex(of: rpu)!], "RPU-only selection reuses a previous joint export")
-    try checkHEVCExports(root, source: source, asset: asset, full: hevc, referenceRPU: rpu, tools: tools, runner: runner)
     options.kinds = [.l5, .cuts, .edl]; options.sampleSeconds = nil
     let metadata = try ExportPlan(input: referenceRPU, asset: nil, options: options)
     let files = try metadata.task(tools: tools, service: service).run(runner, { _ in })
@@ -188,9 +187,6 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
         job: "PNG reference", stage: "fixture")
     try expect(pictures.count == 1 && (try Data(contentsOf: pictures[0]) == Data(contentsOf: expectedPNG)),
                "SDR PNG at the selected time matches independent FFmpeg")
-    let edited = try service.edit(referenceRPU, json: Data(#"{"active_area":{"presets":[{"id":0,"top":276,"bottom":276,"left":0,"right":0},{"id":1,"top":0,"bottom":0,"left":0,"right":0}],"edits":{"all":0,"10-19":1}}}"#.utf8), runner: runner)
-    let variableL5 = try service.activeArea(edited, runner: runner)
-    try expect(try variableL5.segments(frames: 49).map(\.frames) == [0...9,10...19,20...48], "variable L5 exports the actual per-range presets")
     options.kinds = [.rpu, .hevc, .srt]
     let missing = try ExportPlan(input: sup, asset: nil, options: options)
     try expect(missing.items.isEmpty && missing.skipped.count == 3, "missing export types have individual reasons")

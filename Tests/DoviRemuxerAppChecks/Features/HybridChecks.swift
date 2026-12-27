@@ -5,9 +5,8 @@ import DoviRemuxerCore
 extension DoviRemuxerAppChecks {
     @MainActor static func checkHybrid(_ hybrid: HybridModel, context: RemuxModel, queue: JobQueue, root: URL,
                                       window: NSWindow, navigation: CheckNavigation) async throws {
-        guard CommandLine.arguments.count > 2 else { print("SKIP: the Hybrid media journey requires --sample with a DV7 MKV"); return }
+        guard let source = sample else { print("SKIP: the Hybrid media journey requires --sample with a DV7 MKV"); return }
         guard let tools = context.tools else { throw DoviRemuxerError("Hybrid media checks require tools") }
-        let source = URL(fileURLWithPath: CommandLine.arguments[2])
         let service = context.rpuServiceFor(tools, temp: context.configuration.tempURL)
         let rpu = try await Task.detached { try service.extract(source, sampleSeconds: 2, runner: ToolRunner()) }.value
         try await checkSharedShifts(context: context, root: root, rpu: rpu)
@@ -29,10 +28,10 @@ extension DoviRemuxerAppChecks {
         do { try await waitUntil { !queue.hasWork && !hybrid.analyzing && hybrid.prepared != nil } }
         catch { throw DoviRemuxerError("Automatic Hybrid: " + (hybrid.error ?? hybrid.status) + "\n" + context.logs.suffix(10).map { $0.stage + ": " + $0.message }.joined(separator: "\n")) }
         try expect(hybrid.prepared?.summary.profile == 7 && hybrid.prepared?.frames == 5, "Hybrid preparation reports exact sample metadata: \(hybrid.error ?? hybrid.status)")
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(100))
         let lastLog = context.logs.last?.id
         window.contentView?.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(250))
+        try await Task.sleep(for: .milliseconds(100))
         try expect(!hybrid.analyzing && context.logs.last?.id == lastLog, "An unchanged Hybrid preview settles instead of repeatedly loading checkpoints")
         try await snapshot(window, name: "hybrid")
         let previous = queue.jobs.count

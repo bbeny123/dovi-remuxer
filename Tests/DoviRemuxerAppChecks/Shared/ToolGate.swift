@@ -35,6 +35,9 @@ struct ToolGate {
 }
 
 extension DoviRemuxerAppChecks {
+    @MainActor static func commandCount(_ context: RemuxModel, tool: String? = nil) -> Int {
+        context.logs.filter { $0.level == .command && (tool == nil || $0.tool == tool) }.count
+    }
     @MainActor static func modelCopy(_ configured: RemuxModel) -> RemuxModel {
         let context = RemuxModel()
         context.configuration = configured.configuration; context.tools = configured.tools

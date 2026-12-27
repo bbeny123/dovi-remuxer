@@ -39,10 +39,10 @@ extension DoviRemuxerAppChecks {
         generate.generationOptions.cuts = .file(cuts)
         await generate.refresh(context: context, queue: queue)
         try await waitUntil { !generate.analyzing && generate.canRun(context: context) }
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(100))
         let lastLog = context.logs.last { $0.job == movie.lastPathComponent }?.id
         window.contentView?.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(250))
+        try await Task.sleep(for: .milliseconds(100))
         try expect(!generate.analyzing && context.logs.last { $0.job == movie.lastPathComponent }?.id == lastLog, "An unchanged Generate preview settles instead of repeatedly loading metadata: " + context.logs.suffix(5).map { $0.stage + ": " + $0.message }.joined(separator: "\n"))
         try await snapshot(window, name: "generate")
         let previous = queue.jobs.count
@@ -122,7 +122,7 @@ extension DoviRemuxerAppChecks {
                    "Choosing a recorded ProRes shows its parameters and keeps the render preferences available")
         await generate.refresh(context: context, queue: queue)
         try await waitUntil { !generate.analyzing && generate.selectedProRes?.url == alternative }
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(100))
         let last = context.logs.last?.id
         await generate.refresh(context: context, queue: queue)
         try expect(!generate.analyzing && context.logs.last?.id == last && generate.selectedProRes?.profile == 1 && (try FileStamp(rendered)) == stamp,
@@ -150,16 +150,13 @@ extension DoviRemuxerAppChecks {
         let model = HybridModel(configuration: context.configuration)
         let host = NSHostingView(rootView: HybridGenerateOptionsView(hybrid: model, context: context, inspectL5: { _ in })
             .padding(20).frame(width: 340))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+        let window = testWindow(340, 900, content: host)
+        window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         host.layoutSubtreeIfNeeded()
-        func popups(_ view: NSView) -> [NSPopUpButton] {
-            (view as? NSPopUpButton).map { [$0] } ?? view.subviews.flatMap(popups)
-        }
-        try expect(popups(host).contains { $0.itemTitles == ["Render new"] },
+        try expect(views(NSPopUpButton.self, in: host).contains { $0.itemTitles == ["Render new"] },
                    "Generate offers Render new before discovering any ProRes movies")
-        guard let cuts = popups(host).first(where: { $0.itemTitles == ["Base", "TXT / EDL"] }) else {
+        guard let cuts = views(NSPopUpButton.self, in: host).first(where: { $0.itemTitles == ["Base", "TXT / EDL"] }) else {
             throw DoviRemuxerError("Missing Cuts selector")
         }
         var openedPanel = false
@@ -175,12 +172,12 @@ extension DoviRemuxerAppChecks {
                    "Choosing TXT/EDL reveals its required loader without opening a file dialog")
         try await waitUntil { controlElement(host, title: "Cuts file") != nil }
         model.loadProRes(movie)
-        try await waitUntil { popups(host).contains { $0.titleOfSelectedItem == movie.lastPathComponent } }
-        try expect(popups(host).allSatisfy { host.convert($0.bounds, from: $0).maxX <= host.bounds.maxX },
+        try await waitUntil { views(NSPopUpButton.self, in: host).contains { $0.titleOfSelectedItem == movie.lastPathComponent } }
+        try expect(views(NSPopUpButton.self, in: host).allSatisfy { host.convert($0.bounds, from: $0).maxX <= host.bounds.maxX },
                    "Generate selectors fit the 340-point column, including an explicitly loaded ProRes filename")
         model.base = movie
-        try await waitUntil { popups(host).contains { $0.titleOfSelectedItem == movie.lastPathComponent && !$0.isEnabled } }
-        try expect(!popups(host).contains { $0.itemTitles.contains("Render new") },
+        try await waitUntil { views(NSPopUpButton.self, in: host).contains { $0.titleOfSelectedItem == movie.lastPathComponent && !$0.isEnabled } }
+        try expect(!views(NSPopUpButton.self, in: host).contains { $0.itemTitles.contains("Render new") },
                    "A Base that is already ProRes is shown in a fixed selector without an unsupported re-encode option")
     }
 }

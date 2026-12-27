@@ -76,6 +76,8 @@ extension DoviRemuxerAppChecks {
         check.perform([active, queued], context: context)
         try await waitUntil { FileManager.default.fileExists(atPath: gate.entered.path) }
         try expect(check.checkingRPU(active) && check.queuedRPUCheck(queued), "Shutdown starts with active and pending checks")
+        check.perform([active], context: context)
+        try expect(!check.queuedRPUCheck(active), "An active full check cannot be queued again")
 
         context.beginShutdown()
         try await waitUntil { !check.busy && context.lightRunners.isEmpty }
@@ -125,11 +127,10 @@ extension DoviRemuxerAppChecks {
         context.session.add([source]); info.inherit(context.session); info.tab = .check
         info.check.refresh([source], context: context)
         try await waitUntil { !info.check.busy }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1200, 900)
         defer { window.contentView = nil; window.close() }
         window.contentView = NSHostingView(rootView: InfoView(info: info, context: context, queue: JobQueue(), openSubtitles: { _ in false }))
-        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
         try await waitUntil { controlElement(window.contentView!, title: "Check section: Audio") != nil }
         context.configuration.check.disabled = CheckRule.allCases.filter { $0.group == .audio }
         try await waitUntil { controlElement(window.contentView!, title: "Check section: Audio") == nil }

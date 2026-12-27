@@ -34,14 +34,13 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkNavigationControls(window: NSWindow, navigation: CheckNavigation, queue: JobQueue) async throws {
-        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
         func close(_ destination: AppSection, returningTo expected: AppSection) async throws {
             try await pressControl(destination.title, in: window, role: .button)
             do { try await waitUntil { navigation.section == expected } }
             catch { throw DoviRemuxerError("Toggling \(destination.title) left \(navigation.section.title) open. \(error.localizedDescription)") }
             // Settings replaces the footer hierarchy; let SwiftUI commit it before the next click.
-            try await Task.sleep(for: .milliseconds(50))
-            window.contentView?.layoutSubtreeIfNeeded()
+            try await settle(window.contentView!)
         }
         let sections: [AppSection] = [.remux, .export, .hybrid, .info, .comparison, .subtitles, .watcher]
         for width in [1050.0, 1200.0] {
@@ -86,8 +85,7 @@ extension DoviRemuxerAppChecks {
         let countedFrame = controlFrame(controlElement(window.contentView!, title: "Queue", role: .button)!)
         try expect(!queue.jobs.isEmpty, "Counter geometry is checked with completed job history")
         for job in queue.jobs { queue.remove(job) }
-        try await Task.sleep(for: .milliseconds(50))
-        window.contentView?.layoutSubtreeIfNeeded()
+        try await settle(window.contentView!)
         let emptyFrame = controlFrame(controlElement(window.contentView!, title: "Queue", role: .button)!)
         try expect(countedFrame == emptyFrame, "Showing or hiding the counter must preserve the Queue button's size and position")
         print("PASS: footer geometry, Queue/Settings clicks and direct workspace navigation")

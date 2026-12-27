@@ -91,3 +91,90 @@ func checkDerivedNames(_ root: URL) throws {
     try expect(CheckFacts().evaluate(source: intermediate, options: CheckOptions()).first { $0.rule == .filename }?.status == .skipped, "Check does not demand clean names from derived RPU")
     print("✓ Source filenames in derived outputs, clean final containers, subtitle discovery and nested temporary artifacts passed.")
 }
+
+func checkAudioNames() throws {
+    for (format, channels, layout, expected) in [
+        ("DTS-UHD", 8, "L R C LFE Ls Rs Lb Rb", "DTS:X IMAX 7.1"),
+        ("DTS XLL X IMAX", 8, "L R C LFE Ls Rs Lb Rb", "DTS:X IMAX 7.1"),
+        ("DTS XLL X", 8, "L R C LFE Ls Rs Lb Rb", "DTS:X 7.1"),
+        ("DTS XLL", 6, "L R C LFE Ls Rs", "DTS-HD MA 5.1"),
+        ("DTS-ES", 7, "L R C LFE Ls Rs Cb", "DTS-ES 6.1"),
+        ("DTS", 6, "L R C LFE Ls Rs", "DTS 5.1"),
+        ("MLP FBA 16-ch", 8, "L R C LFE Ls Rs Lb Rb", "TrueHD Atmos 7.1"),
+        ("MLP FBA", 6, "L R C LFE Ls Rs", "TrueHD 5.1"),
+        ("TrueHD", 2, "L R", "TrueHD 2.0"),
+        ("E-AC-3 JOC", 6, "L R C LFE Ls Rs", "EAC-3 Atmos 5.1"),
+        ("E-AC-3", 6, "L R C LFE Ls Rs", "EAC-3 5.1"),
+        ("E-AC-3 Dep", 8, "L R C LFE Ls Rs Lb Rb", "EAC-3 7.1"),
+        ("E-AC-3 Dep JOC", 8, "L R C LFE Ls Rs Lb Rb", "EAC-3 Atmos 7.1"),
+        ("AC-3", 2, "L R", "AC-3 2.0"),
+        ("AC-3", 6, "L R C Ls Rs Cb", "AC-3 6.0")
+    ] {
+        try expect(AudioTrackName.make(format: format, channels: channels, layout: layout) == expected, "Bash audio naming: \(format)")
+    }
+    for (format, title) in [("AC-3", "AC-3 5.1-EX"), ("E-AC-3", "EAC-3 5.1-EX")] {
+        try expect(AudioTrackName.make(format: format, channels: 6, layout: "L R C LFE Ls Rs", mode: "Dolby Surround EX") == title, "EX title for \(format)")
+    }
+    try expect(AudioTrackName.make(format: "AAC LC", channels: 2, layout: "L R") == nil, "unrecognized audio keeps its source title")
+    try expect(AudioTrackName.make(format: "AC-3", channels: nil, layout: "") == "AC-3", "missing channel count is not invented")
+}
+
+func checkMovieNames() throws {
+    for (source, title) in [("Blade.Runner.2049.2017.2160p.mkv", "Blade Runner 2049"), ("1917.2019.2160p.mkv", "1917"), ("Series.S01E02.2160p.mkv", "Series S01E02"), ("The.100.2014.S01E02.2160p.mkv", "The 100 S01E02")] {
+        try expect(MediaName(URL(fileURLWithPath: "/" + source)).title == title, "clean title for \(source)")
+    }
+    try expect(MediaName(URL(fileURLWithPath: "/Series.S01E02.2160p.mkv")).episode == "S01E02", "episode folder token")
+    for (file, title) in [("Blade.Runner.2049.2160p", "Blade Runner"), ("Dune.2021.2160p", "Dune"),
+                          ("Blade Runner 2049", "Blade Runner 2049"), ("Wonder Woman 1984", "Wonder Woman 1984")] {
+        try expect(MediaName(URL(fileURLWithPath: "/\(file).mkv")).title == title, "title of \(file)")
+    }
+}
+
+func checkSubtitleNames() throws {
+    func matchesSubtitle(_ file: String, _ title: String, year: String? = nil) -> Bool {
+        SubtitleName(URL(fileURLWithPath: "/\(file).srt")).matches(SubtitleName.normalized(title), year: year)
+    }
+    try expect(matchesSubtitle("Example.Film.pol", "Example Film"), "matching subtitle")
+    try expect(!matchesSubtitle("ExampleXFilm.pol", "Example Film"), "dots are literal")
+    for (subtitle, title, year, expected) in [("Avatar.The.Way.of.Water.2022.pl", "Avatar", "2009", false), ("Rocky.II.1979.en", "Rocky", "1976", false),
+                                              ("Avatar.2009.pl", "Avatar", "2009", true), ("Avatar.pl", "Avatar", "2009", true),
+                                              ("Avatar.2022.pl", "Avatar", nil, true), ("Blade.Runner.2049.2017.pl", "Blade Runner 2049", "2017", true),
+                                              ("1917.2019.pl", "1917", "2019", true), ("Film.2010.Remastered.2015.pl", "Film", "2010", true)] {
+        try expect(matchesSubtitle(subtitle, title, year: year) == expected,
+                   "subtitle \(subtitle) for \(title) \(year ?? "without a year")")
+    }
+    try expect(!matchesSubtitle("Example.Film2.pol", "Example Film"), "title boundary")
+    try expect(matchesSubtitle("Film.[Cut].eng", "Film [Cut]"), "regex metacharacters are literal")
+    for name in ["Film.pol.forced.srt", "Film-FORCED.pl.srt", "Film.FORCED.pol.srt"] {
+        let track = Subtitles.track(at: URL(fileURLWithPath: "/" + name))
+        try expect(track.language == "pol" && track.forced, "language and forced are independent: \(name)")
+    }
+    for (name, language, sdh) in [("Film.en.hi.srt", "eng", true), ("Film.en.sdh.srt", "eng", true), ("Film.en.cc.srt", "eng", true), ("Film.en.srt", "eng", false), ("Film.hi.srt", "hin", false)] {
+        let track = Subtitles.track(at: URL(fileURLWithPath: "/" + name))
+        try expect(track.language == language && track.hearingImpaired == sdh, "HI beside a language means hearing impaired: \(name) \(track.language)")
+    }
+    try expect(!Subtitles.track(at: URL(fileURLWithPath: "/Forced.Notice.pol.srt")).forced, "forced in the movie title is not a suffix flag")
+    // The language, flags and release name must survive the "Edited" copy.
+    for (source, stem, language) in [
+        ("The Devil Wears Prada 2.pl.srt", "The Devil Wears Prada 2.Edited.pl", "pol"),
+        ("Film.srt", "Film.Edited", "und"), ("Film.1080p.srt", "Film.1080p.Edited", "und"),
+        ("Film.POL.forced.srt", "Film.Edited.POL.forced", "pol"), ("Film.forced.pl.srt", "Film.Edited.forced.pl", "pol"),
+        ("Film.pt-BR.sdh.srt", "Film.Edited.pt-BR.sdh", "por"), ("Film.en.sdh.track-2.srt", "Film.Edited.en.sdh.track-2", "eng"),
+        ("Film.hi.srt", "Film.Edited.hi", "hin"), ("Film.en.hi.srt", "Film.Edited.en.hi", "eng"), ("Film.vi.forced.srt", "Film.Edited.vi.forced", "vie"),
+        ("Film-pl.srt", "Film.Edited-pl", "pol"), ("Film_pl.srt", "Film.Edited_pl", "pol"), ("Film forced-pl.srt", "Film.Edited forced-pl", "pol"),
+        ("Film.DV-pl.srt", "Film.DV.Edited-pl", "pol"), ("Film.HI-pl.srt", "Film.Edited.HI-pl", "pol"), ("Film.pl-en.srt", "Film.pl.Edited-en", "eng"),
+        ("Film.SD-pl.srt", "Film.SD.Edited-pl", "pol"), ("Film.sd-PL.srt", "Film.Edited.sd-PL", "snd"), ("Film.SD-Latn-PL.srt", "Film.Edited.SD-Latn-PL", "snd"),
+        ("Film.es-419.srt", "Film.Edited.es-419", "spa"), ("Film.zh-Hant-TW.srt", "Film.Edited.zh-Hant-TW", "zho")
+    ] {
+        let input = URL(fileURLWithPath: "/" + source), edited = Subtitles.editedFilenameStem(for: input)
+        let before = Subtitles.track(at: input), after = Subtitles.track(at: URL(fileURLWithPath: "/" + edited + ".srt"))
+        try expect(edited == stem, "Edited subtitle save stem for \(source): \(edited)")
+        try expect(before.language == language && after.language == language && before.forced == after.forced && before.hearingImpaired == after.hearingImpaired,
+                   "Subtitle language and flags survive an Edited save for \(source): \(before.language)")
+    }
+    try expect(Language.filenameCode("../../outside") == "und", "invalid language metadata cannot become an output path")
+
+    for (code, expected) in [("pol", "pl"), ("eng", "en"), ("ger", "de"), ("fre", "fr"), ("cze", "cs"), ("dut", "nl"), ("chi", "zh"), ("ukr", "uk"), ("pl", "pl"), ("und", "und"), ("fil", "fil")] {
+        try expect(Language.filenameCode(code) == expected, "sidecar language code: \(code)")
+    }
+}

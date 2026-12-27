@@ -4,7 +4,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkMetadataBatchDeadlines(context configured: RemuxModel, root: URL) async throws {
-        for workspace in ["Export", "Hybrid", "Info"] {
+        try await concurrently(["Export", "Hybrid", "Info"]) { workspace in
             let folder = root.appendingPathComponent("metadata-deadline-" + workspace)
             let (context, gate) = try gatedModel(configured, tool: "mediainfo", root: folder)
             defer { gate.release() }

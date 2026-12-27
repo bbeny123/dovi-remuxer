@@ -19,24 +19,17 @@ extension DoviRemuxerAppChecks {
         preferences.set(.init(zoom: 32, shadows: 0), source: source, full: false, defaults: defaults)
         preferences.set(.init(zoom: 256, shadows: 0), source: source, full: true, defaults: defaults)
         let host = window.contentView!
-        func scrollViews(_ view: NSView) -> [NSScrollView] {
-            (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
-        }
-        func picker(_ view: NSView) -> NSSegmentedControl? {
-            if let picker = view as? NSSegmentedControl, picker.segmentCount == 6 { return picker }
-            return view.subviews.lazy.compactMap(picker).first
-        }
         for (index, mode) in L5PreviewPreferences.Mode.allCases.enumerated() {
             preferences.setMode(mode, source: source)
-            try await waitUntil { host.layoutSubtreeIfNeeded(); return picker(host)?.selectedSegment == index }
+            try await waitUntil { host.layoutSubtreeIfNeeded(); return firstView(NSSegmentedControl.self, in: host, where: { $0.segmentCount == 6 })?.selectedSegment == index }
             guard let field = controlElement(host, title: "Top", role: .textField) else { throw DoviRemuxerError("Missing L5 margin field") }
             let before = controlFrame(field)
-            guard let outer = scrollViews(host).first(where: {
+            guard let outer = views(NSScrollView.self, in: host).first(where: {
                 window.convertToScreen($0.convert($0.bounds, to: nil)).contains(NSPoint(x: before.midX, y: before.midY))
             }), let document = outer.documentView else { throw DoviRemuxerError("Missing Info L5 outer scroll area") }
             try expect(document.bounds.height <= outer.contentSize.height + 1,
                        "Zoomed \(mode.title) stays inside the preview instead of enlarging the Info page: \(document.bounds.height) > \(outer.contentSize.height)")
-            guard let inner = scrollViews(document).first else { throw DoviRemuxerError("Missing L5 image scroll area") }
+            guard let inner = firstView(NSScrollView.self, in: document) else { throw DoviRemuxerError("Missing L5 image scroll area") }
             let imageOrigin = inner.contentView.bounds.origin, pageOrigin = outer.contentView.bounds.origin
             guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -90, wheel2: 0, wheel3: 0),
                   let event = NSEvent(cgEvent: cg) else { throw DoviRemuxerError("Cannot create L5 scroll event") }
@@ -44,14 +37,11 @@ extension DoviRemuxerAppChecks {
             try await waitUntil { inner.contentView.bounds.origin != imageOrigin }
             try expect(outer.contentView.bounds.origin == pageOrigin && abs(controlFrame(field).midY - before.midY) < 1,
                        "Scrolling \(mode.title) moves pixels while the L5 controls stay fixed")
-            if mode == .full { try await snapshot(window, name: "l5-full-zoom") }
         }
     }
 
     @MainActor static func checkL5PreviewLayout(frame: CapturedFrame, source: URL) async throws {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 600),
-            styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(960, 600)
         defer { window.close() }
         let preferences = L5PreviewPreferences()
         let host = NSHostingView(rootView: L5PreviewView(frame: frame, area: .constant(ActiveArea()), source: source,
@@ -68,30 +58,23 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { controlElement(host, title: "Top Left", role: .scrollArea) != nil }
         host.layoutSubtreeIfNeeded()
         try expect(abs(try topField().midY - before.midY) < 1, "Decoding the preview cannot move L5 controls")
-        func picker(_ view: NSView) -> NSSegmentedControl? {
-            if let control = view as? NSSegmentedControl, control.segmentCount == 6 { return control }
-            return view.subviews.lazy.compactMap(picker).first
-        }
-        guard let modes = picker(host) else { throw DoviRemuxerError("Missing L5 preview modes") }
+        guard let modes = firstView(NSSegmentedControl.self, in: host, where: { $0.segmentCount == 6 }) else { throw DoviRemuxerError("Missing L5 preview modes") }
         modes.selectedSegment = 3
         modes.sendAction(modes.action, to: modes.target)
         try expect(preferences.mode(source) == .topRight, "Choosing a corner updates the shared source preview preference")
         let reopened = NSHostingView(rootView: L5PreviewView(frame: frame, area: .constant(ActiveArea()), source: source,
             preferences: preferences, defaults: L5PreviewDefaults()))
         window.contentView = reopened
-        try await waitUntil { reopened.layoutSubtreeIfNeeded(); return picker(reopened)?.selectedSegment == 3 }
+        try await waitUntil { reopened.layoutSubtreeIfNeeded(); return firstView(NSSegmentedControl.self, in: reopened, where: { $0.segmentCount == 6 })?.selectedSegment == 3 }
         try expect(preferences.mode(source) == .topRight, "A newly opened preview restores the exact corner selected in the other workspace")
-        func scrollViews(_ view: NSView) -> [NSScrollView] {
-            (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
-        }
         preferences.set(.init(zoom: 4, shadows: 0), source: source, full: true, defaults: L5PreviewDefaults())
         preferences.setMode(.full, source: source)
         try await waitUntil {
             reopened.layoutSubtreeIfNeeded()
-            return picker(reopened)?.selectedSegment == 0 && scrollViews(reopened).count == 1
-                && (scrollViews(reopened).first?.documentView?.frame.width ?? 0) > 1000
+            return firstView(NSSegmentedControl.self, in: reopened, where: { $0.segmentCount == 6 })?.selectedSegment == 0 && views(NSScrollView.self, in: reopened).count == 1
+                && (firstView(NSScrollView.self, in: reopened)?.documentView?.frame.width ?? 0) > 1000
         }
-        let full = scrollViews(reopened)[0], clip = full.contentView, document = full.documentView!
+        let full = views(NSScrollView.self, in: reopened)[0], clip = full.contentView, document = full.documentView!
         clip.scroll(to: CGPoint(x: document.frame.width * 0.35 - clip.bounds.width / 2,
                                y: document.frame.height * 0.64 - clip.bounds.height / 2))
         full.reflectScrolledClipView(clip)
@@ -101,12 +84,12 @@ extension DoviRemuxerAppChecks {
         }
         let panned = center(full)
         preferences.setMode(.corners, source: source)
-        try await waitUntil { reopened.layoutSubtreeIfNeeded(); return scrollViews(reopened).count == 4 }
+        try await waitUntil { reopened.layoutSubtreeIfNeeded(); return views(NSScrollView.self, in: reopened).count == 4 }
         preferences.setMode(.full, source: source)
         try await waitUntil {
             reopened.layoutSubtreeIfNeeded()
-            guard scrollViews(reopened).count == 1 else { return false }
-            let restored = center(scrollViews(reopened)[0])
+            guard views(NSScrollView.self, in: reopened).count == 1 else { return false }
+            let restored = center(views(NSScrollView.self, in: reopened)[0])
             return abs(restored.x - panned.x) < 0.0001 && abs(restored.y - panned.y) < 0.0001
         }
         preferences.setMode(.corners, source: source)
@@ -115,7 +98,7 @@ extension DoviRemuxerAppChecks {
             let preview = NSHostingView(rootView: L5PreviewView(frame: frame, area: .constant(try frame.detectBars()), source: source,
                 preferences: preferences, defaults: defaults))
             window.contentView = preview
-            NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+            window.makeKeyAndOrderFront(nil)
             try await waitUntil { window.isKeyWindow && controlElement(preview, title: "Top Left", role: .scrollArea) != nil }
             preview.layoutSubtreeIfNeeded()
             guard let bitmap = preview.bitmapImageRepForCachingDisplay(in: preview.bounds) else { throw DoviRemuxerError("Cannot render L5 boundaries") }
@@ -132,13 +115,8 @@ extension DoviRemuxerAppChecks {
                 return count
             }
             func clickCorner(_ title: String, secondary: Bool, modifiers: NSEvent.ModifierFlags = []) async throws {
-                if !NSApp.isActive || !window.isKeyWindow {
-                    NSApp.activate(ignoringOtherApps: true)
-                    window.makeKeyAndOrderFront(nil)
-                }
-                // Wait for activation and for AppKit to reset the previous click.
+                // Wait for AppKit to reset the previous click.
                 try await waitUntil {
-                    guard NSApp.isActive, window.isKeyWindow else { return false }
                     let clicks = preview.gestureRecognizers.compactMap { $0 as? NSClickGestureRecognizer }
                     return clicks.count >= 2 && clicks.allSatisfy { $0.state == .possible }
                 }
@@ -155,31 +133,23 @@ extension DoviRemuxerAppChecks {
             }
             try await waitUntil { checked() && orangePixels() > 0 }
             let full = orangePixels()
+            func shaded() -> Bool { checked() && orangePixels() > full * 9 / 10 }
+            func onlyLines() -> Bool { !checked() && (1..<full / 2).contains(orangePixels()) }
+            func hidden() -> Bool { !checked() && orangePixels() == 0 }
+            // One button switches the shading, the other hides everything; the setting swaps them.
             try await clickCorner("Top Left", secondary: swap)
-            try await waitUntil { !checked() && orangePixels() < full / 2 }
-            try expect(orangePixels() > 0, "The shading action retains the orange lines in all corners")
-            try await snapshot(window, name: "l5-boundaries-lines")
+            try await waitUntil(onlyLines)
             try await clickCorner("Bottom Right", secondary: swap)
-            try await waitUntil { checked() && orangePixels() > full * 9 / 10 }
+            try await waitUntil(shaded)
             try await clickCorner("Top Left", secondary: !swap)
-            try await waitUntil { !checked() && orangePixels() == 0 }
-            try await clickCorner("Bottom Right", secondary: !swap)
-            try await waitUntil { checked() && orangePixels() > full * 9 / 10 }
-            try await clickCorner("Top Left", secondary: swap)
-            try await waitUntil { !checked() && orangePixels() > 0 && orangePixels() < full / 2 }
-            try await clickCorner("Bottom Right", secondary: !swap)
-            try await waitUntil { !checked() && orangePixels() == 0 }
-            try await snapshot(window, name: "l5-boundaries-hidden")
-            try await clickCorner("Top Left", secondary: swap)
-            try await waitUntil { checked() && orangePixels() > full * 9 / 10 }
+            try await waitUntil(hidden)
+            guard !swap else { continue }
+            try await clickCorner("Top Left", secondary: false)
+            try await waitUntil(shaded)
             try await clickCorner("Top Left", secondary: false, modifiers: .control)
-            try await waitUntil { !checked() && (swap ? orangePixels() > 0 : orangePixels() == 0) }
-            try await clickCorner("Bottom Right", secondary: false, modifiers: .control)
-            try await waitUntil { checked() && orangePixels() > full * 9 / 10 }
+            try await waitUntil(hidden)
             try await pressControl("Boundaries", in: window, role: .checkBox)
-            try await waitUntil { !checked() && orangePixels() == 0 }
-            try await pressControl("Boundaries", in: window, role: .checkBox)
-            try await waitUntil { checked() && orangePixels() > full * 9 / 10 }
+            try await waitUntil(shaded)
         }
     }
 

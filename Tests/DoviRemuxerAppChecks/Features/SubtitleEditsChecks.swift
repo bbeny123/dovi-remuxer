@@ -14,13 +14,18 @@ extension DoviRemuxerAppChecks {
         let target = model.target!, reference = model.reference!
         model.select(target)
         let host = NSHostingView(rootView: SubtitleView(model: model, context: context))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 850, height: 390), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.makeKeyAndOrderFront(nil)
+        let window = testWindow(850, 390, content: host)
+        window.makeKeyAndOrderFront(nil)
         defer { window.close() }
 
+        // Without user events nothing separates one edit from the next, so each gets its own undo group.
+        func edit(_ source: SubtitleSource, _ change: () -> Void) {
+            source.undoManager.groupsByEvent = false
+            source.undoManager.beginUndoGrouping(); change(); source.undoManager.endUndoGrouping()
+        }
         func showEditsEnabled() -> Bool? {
             host.layoutSubtreeIfNeeded()
-            return windowControl(window, title: "Show edits", role: .button).flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool }
+            return isEnabled(windowControl(window, title: "Show edits", role: .button))
         }
         func editor() -> SubtitleTextView? { subtitleEditors(host).first { $0.source === target && $0.cueID == 0 } }
         func original() -> SubtitleTextView? { subtitleEditors(host).first { !$0.isEditable && $0.cueID == 0 } }
@@ -30,9 +35,7 @@ extension DoviRemuxerAppChecks {
                    "Clean solo preview shows disabled Show edits in place of Ignore")
         let initialEditor = editor()!
         window.makeFirstResponder(initialEditor)
-        target.undoManager.beginUndoGrouping()
-        initialEditor.insertText("", replacementRange: NSRange(location: 0, length: initialEditor.string.utf16.count))
-        target.undoManager.endUndoGrouping()
+        edit(target) { initialEditor.insertText("", replacementRange: NSRange(location: 0, length: initialEditor.string.utf16.count)) }
         try await waitUntil { !model.busy && showEditsEnabled() == true && target.cues[0].text.isEmpty }
         try expect(!model.showsEdits && original() == nil && window.firstResponder === initialEditor && editor() === initialEditor,
                    "First edit enables Show edits without opening Original or disturbing the editor")
@@ -56,16 +59,14 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { shownCues() == [0] }
         let filteredEditor = editor()!
         window.makeFirstResponder(filteredEditor)
-        target.undoManager.beginUndoGrouping()
-        filteredEditor.insertText("Opening line", replacementRange: NSRange(location: 0, length: filteredEditor.string.utf16.count))
-        target.undoManager.endUndoGrouping()
+        edit(target) { filteredEditor.insertText("Opening line", replacementRange: NSRange(location: 0, length: filteredEditor.string.utf16.count)) }
         try await waitUntil { !model.busy && model.difference?.removed == 0 && model.difference?.added == 0 }
         try await Task.sleep(for: .milliseconds(50))
         try expect(shownCues() == [0] && window.firstResponder === filteredEditor && filteredEditor.window === window,
                    "Differences only keeps the cue being edited when its text matches the original again")
         window.makeFirstResponder(nil)
         try await waitUntil { shownCues().isEmpty }
-        target.setText("", cueID: 0)
+        edit(target) { target.setText("", cueID: 0) }
         try await waitUntil { !model.busy && shownCues() == [0] }
         try await pressControl("Differences only", in: window, role: .button)
         try await waitUntil { shownCues() == [0, 1] }
@@ -80,7 +81,7 @@ extension DoviRemuxerAppChecks {
         try expect(!model.showsEdits, "Returning to a clean target clears and disables Show edits")
 
         model.select(reference)
-        target.setText("Edited alongside Reference", cueID: 0)
+        edit(target) { target.setText("Edited alongside Reference", cueID: 0) }
         try await waitUntil { !model.busy && model.reference === reference }
         model.select(target)
         try await waitUntil { model.difference?.comparesOriginal == true && showEditsEnabled() == true }
@@ -92,15 +93,15 @@ extension DoviRemuxerAppChecks {
         try expect(!model.showsEdits, "Manual opt-out is remembered after returning to an edited target")
         try await pressControl("Show edits", in: window, role: .button)
         try await waitUntil { model.difference?.comparesOriginal == true }
-        target.setText("Opening line", cueID: 0)
+        edit(target) { target.setText("Opening line", cueID: 0) }
         try await waitUntil { !model.busy && model.difference?.removed == 0 && model.difference?.added == 0 }
         try await pressControl("Show edits", in: window, role: .button)
         try await waitUntil { !model.busy && showEditsEnabled() == false && original() == nil }
         try expect(!model.showsEdits, "Manually closing the empty comparison also disables Show edits")
-        target.setText("Another edit", cueID: 0)
+        edit(target) { target.setText("Another edit", cueID: 0) }
         try await pressControl("Show edits", in: window, role: .button)
         model.select(reference)
-        target.setText("Opening line", cueID: 0)
+        edit(target) { target.setText("Opening line", cueID: 0) }
         model.select(target)
         try await waitUntil { !model.busy && showEditsEnabled() == false }
         try expect(!model.showsEdits, "Reverting the final edit while a reference is selected keeps the clean target closed")
@@ -117,7 +118,7 @@ extension DoviRemuxerAppChecks {
         model.select(clean)
         try await waitUntil { !model.busy && showEditsEnabled() != nil }
         try expect(!clean.modified && showEditsEnabled() == false, "Show edits stays disabled for a clean target in the source-list layout")
-        clean.setText("Edited", cueID: 0)
+        edit(clean) { clean.setText("Edited", cueID: 0) }
         try await waitUntil { !model.busy && showEditsEnabled() == true }
         print("PASS: Show edits starts on re-entry, compares cleared cues, keeps the editor on undo and remembers manual opt-outs")
     }

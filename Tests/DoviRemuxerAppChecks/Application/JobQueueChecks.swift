@@ -50,10 +50,10 @@ extension DoviRemuxerAppChecks {
         try await drop(model, [a])
         try expect(first.status == .running && queue.active?.id == first.id && !model.busy, "Input inspection runs beside heavy execution")
         switchSection(.remux)
-        try await Task.sleep(for: .milliseconds(50)); window.contentView?.layoutSubtreeIfNeeded()
+        try await settle(window.contentView!)
         let submittedIDs = queue.jobs.map(\.id)
         model.remux.clear()
-        try await Task.sleep(for: .milliseconds(50)); window.contentView?.layoutSubtreeIfNeeded()
+        try await settle(window.contentView!)
         try expect(queue.jobs.map(\.id) == submittedIDs && first.status == .running, "Clearing the Remux source list preserves active and waiting jobs")
         try await drop(model, [a])
         model.remux.items[0].title = "Changed after enqueue"; model.remux.items[0].filename = "Changed after enqueue"
@@ -61,8 +61,8 @@ extension DoviRemuxerAppChecks {
         try expect(first.value?.request.options.title == "Captured title" && first.value?.output == original.output && second.value?.request.options.filename == "Captured-two", "Active and waiting requests are immutable snapshots")
         try expect(first.tools["mkvmerge"] == tools["mkvmerge"] && model.tools?["mkvmerge"] != first.tools["mkvmerge"], "Enqueued tool paths stay captured")
         switchSection(.queue)
-        try await Task.sleep(for: .milliseconds(50)); window.contentView?.layoutSubtreeIfNeeded()
-        guard let split = splitViews(in: window.contentView!).first(where: { !$0.isVertical }) else { throw DoviRemuxerError("Shared log splitter missing") }
+        try await settle(window.contentView!)
+        guard let split = firstView(NSSplitView.self, in: window.contentView!, where: { !$0.isVertical }) else { throw DoviRemuxerError("Shared log splitter missing") }
         // Keep the row used for pinning visible after navigating through different editor layouts.
         split.setPosition(split.bounds.height - 250, ofDividerAt: 0)
         try await snapshot(window, name: "queue-active")
@@ -79,6 +79,7 @@ extension DoviRemuxerAppChecks {
                        "The log panel shows the pinned completed remux while a different job runs")
         }
         try await pressControl("Completed · Collapsed", in: window, role: .button)
+        try await waitUntil { controlElement(window.contentView!, title: "Completed · Expanded", role: .button) != nil }
         try await checkPinnedLog()
         try await snapshot(window, name: "queue-pinned")
         queue.stop(first)
@@ -157,15 +158,9 @@ extension DoviRemuxerAppChecks {
         }
         let job = try queue.enqueue([task], tools: tools)[0]
         defer { queue.stopAll() }
-        var asked = false
-        let answer = Timer(timeInterval: 0.05, repeats: false) { _ in
-            MainActor.assumeIsolated {
-                asked = NSApp.modalWindow != nil
-                NSApp.stopModal(withCode: .alertSecondButtonReturn)
-            }
-        }
-        RunLoop.main.add(answer, forMode: .modalPanel)
-        try expect(delegate.applicationShouldTerminate(NSApp) == .terminateCancel && asked && job.status == .running,
+        SimulatedFocus.alertAnswer = .alertSecondButtonReturn
+        let shown = SimulatedFocus.alertsShown
+        try expect(delegate.applicationShouldTerminate(NSApp) == .terminateCancel && SimulatedFocus.alertsShown == shown + 1 && job.status == .running,
                    "Cancelling the quit confirmation keeps the queue running")
 
         let model = RemuxModel()
@@ -174,10 +169,7 @@ extension DoviRemuxerAppChecks {
         model.directories = DirectorySession(configuration: model.configuration)
         delegate.model = model
         let owner = try TemporarySourceLease(input: source, root: model.directories.workingDirectory).folder
-        let confirm = Timer(timeInterval: 0.05, repeats: false) { _ in
-            MainActor.assumeIsolated { NSApp.stopModal(withCode: .alertFirstButtonReturn) }
-        }
-        RunLoop.main.add(confirm, forMode: .modalPanel)
+        SimulatedFocus.alertAnswer = .alertFirstButtonReturn
         try expect(delegate.applicationShouldTerminate(NSApp) == .terminateLater, "Quitting waits for the running tool")
         try expect(FileManager.default.fileExists(atPath: owner.path), "Working files stay until the tool ends")
         try await waitUntil { !FileManager.default.fileExists(atPath: owner.path) }
@@ -191,16 +183,9 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !subtitles.anyLoading && !subtitles.busy }
         delegate.subtitles = subtitles
         func quit(answer: NSApplication.ModalResponse) -> (reply: NSApplication.TerminateReply, asked: Bool) {
-            var asked = false
-            let timer = Timer(timeInterval: 0.05, repeats: false) { _ in
-                MainActor.assumeIsolated {
-                    asked = NSApp.modalWindow != nil
-                    if asked { NSApp.stopModal(withCode: answer) }
-                }
-            }
-            RunLoop.main.add(timer, forMode: .modalPanel)
-            defer { timer.invalidate() }
-            return (delegate.applicationShouldTerminate(NSApp), asked)
+            SimulatedFocus.alertAnswer = answer
+            let shown = SimulatedFocus.alertsShown
+            return (delegate.applicationShouldTerminate(NSApp), SimulatedFocus.alertsShown > shown)
         }
         let source = subtitles.sources[0]
         try expect(quit(answer: .alertSecondButtonReturn) == (.terminateNow, false), "Unedited subtitles quit without asking")
@@ -212,15 +197,13 @@ extension DoviRemuxerAppChecks {
         source.setText("Edited again", cueID: 0)
         try expect(quit(answer: .alertSecondButtonReturn) == (.terminateCancel, true), "Edits made after an export ask again")
 
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(200, 100, styleMask: [.titled, .closable])
         window.contentView = NSHostingView(rootView: Color.clear.background(WindowTitlebar(leading: AnyView(EmptyView()), trailing: AnyView(EmptyView()))))
         let appDelegate = NSApp.delegate
         NSApp.delegate = delegate
         defer { NSApp.delegate = appDelegate; window.close() }
         window.orderFront(nil); window.contentView?.layoutSubtreeIfNeeded()
-        let timer = Timer(timeInterval: 0.05, repeats: false) { _ in MainActor.assumeIsolated { NSApp.stopModal(withCode: .alertSecondButtonReturn) } }
-        RunLoop.main.add(timer, forMode: .modalPanel)
+        SimulatedFocus.alertAnswer = .alertSecondButtonReturn
         window.performClose(nil)
         try expect(window.isVisible, "Cancelling keeps the window with its unsaved edits open")
         delegate.subtitles = nil

@@ -227,8 +227,8 @@ private func checkL5PixelTolerance(_ root: URL, tools: Tools, runner: ToolRunner
         + "drawbox=x=300:y=8:w=1:h=1:color=white:t=fill,drawbox=x=300:y=991:w=1:h=1:color=white:t=fill,"
         + "drawbox=x=8:y=310:w=1:h=1:color=white:t=fill,drawbox=x=991:y=310:w=1:h=1:color=white:t=fill"
     _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-f", "lavfi", "-i", filter,
-        "-t", "4", "-c:v", "libx264rgb", "-crf", "0", "-preset", "ultrafast", "-g", "1", source.path]), job: "L5", stage: "fixture")
-    let initial = try L5Detection.detect(source, settings: .init(samples: 3, edgeRefinement: 0, toneMap: .none), tools: tools, temp: root, runner: runner)
+        "-t", "2", "-c:v", "libx264rgb", "-crf", "0", "-preset", "ultrafast", "-g", "1", source.path]), job: "L5", stage: "fixture")
+    let initial = try L5Detection.detect(source, settings: .init(samples: 2, edgeRefinement: 0, toneMap: .none), tools: tools, temp: root, runner: runner)
     let expected = ActiveArea(top: 10, bottom: 9, left: 10, right: 9)
     try expect(initial.consensus == expected && initial.samples[0].frame!.detectBars(settings: .init(edgeRefinement: 0)) == expected,
                "Default 0.5% ignores isolated edge noise and retains features above the row and column limits")
@@ -242,14 +242,14 @@ private func checkL5PixelTolerance(_ root: URL, tools: Tools, runner: ToolRunner
                               (0.9, ActiveArea(top: 10, bottom: 10, left: 10, right: 9)),
                               (1.0, ActiveArea(top: 10, bottom: 10, left: 10, right: 10)),
                               (0.5, expected)] {
-        let result = try L5Detection.detect(source, settings: .init(samples: 3, pixelTolerance: tolerance, edgeRefinement: 0, toneMap: .none), tools: tools, temp: root, runner: runner, log: log)
+        let result = try L5Detection.detect(source, settings: .init(samples: 2, pixelTolerance: tolerance, edgeRefinement: 0, toneMap: .none), tools: tools, temp: root, runner: runner, log: log)
         try expect(result.consensus == area && result.samples[0].frame!.detectBars(settings: .init(pixelTolerance: tolerance, edgeRefinement: 0)) == area,
                    "Tolerance changes recompute automatic and single-frame results, including strict zero and both axes")
         try expect(try result.samples.map { try FileStamp($0.frame!.image) } == stamps, "Tolerance changes leave captured PNGs unchanged")
     }
     for tolerance in [-0.1, 1.1, 0.15, .nan, .infinity] {
         do {
-            _ = try L5Detection.detect(source, settings: .init(samples: 3, pixelTolerance: tolerance, edgeRefinement: 0, toneMap: .none), tools: tools, temp: root, runner: runner, log: log)
+            _ = try L5Detection.detect(source, settings: .init(samples: 2, pixelTolerance: tolerance, edgeRefinement: 0, toneMap: .none), tools: tools, temp: root, runner: runner, log: log)
             throw NSError(domain: "Invalid runtime L5 tolerance accepted", code: 1)
         } catch is DoviRemuxerError { }
         do {

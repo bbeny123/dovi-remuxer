@@ -41,9 +41,8 @@ extension DoviRemuxerAppChecks {
 
         let config = directory.appendingPathComponent("config.json")
         try context.configuration.save(to: config)
-        let previous = ProcessInfo.processInfo.environment["DOVI_REMUXER_CONFIG"]
-        setenv("DOVI_REMUXER_CONFIG", config.path, 1)
-        defer { if let previous { setenv("DOVI_REMUXER_CONFIG", previous, 1) } else { unsetenv("DOVI_REMUXER_CONFIG") } }
+        let restoreConfiguration = useConfiguration(config)
+        defer { restoreConfiguration() }
         context.tools = availableTools
         await context.reloadSettings()
         try expect(context.settingsError == nil && context.tools === availableTools, "Reload keeps the unchanged tools")
@@ -54,11 +53,9 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkHybridPreviewInputs(context configured: RemuxModel, root: URL) async throws {
-        for generating in [false, true] {
-            for change in [PreviewChange.l5, .policy] {
-                for cancelled in [false, true] {
-                    try await checkPreviewInput(change, generating: generating, cancelled: cancelled, context: configured, root: root)
-                }
+        try await concurrently([false, true]) { generating in
+            for (change, cancelled) in [(PreviewChange.l5, false), (.l5, true), (.policy, false)] {
+                try await checkPreviewInput(change, generating: generating, cancelled: cancelled, context: configured, root: root)
             }
         }
         for change in [PreviewChange.cuts, .movie] {

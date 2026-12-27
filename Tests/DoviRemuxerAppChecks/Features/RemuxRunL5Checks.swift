@@ -12,15 +12,14 @@ extension DoviRemuxerAppChecks {
         config.l5BlackThreshold = 6 // Exercise a non-default threshold in the Run/preflight fixture.
         config.remux.keepAttachments = false
         try config.save(to: file)
-        let original = ProcessInfo.processInfo.environment["DOVI_REMUXER_CONFIG"]
-        setenv("DOVI_REMUXER_CONFIG", file.path, 1)
-        defer { if let original { setenv("DOVI_REMUXER_CONFIG", original, 1) } else { unsetenv("DOVI_REMUXER_CONFIG") } }
+        let restoreConfiguration = useConfiguration(file)
+        defer { restoreConfiguration() }
         let model = await readyModel(), draft = model.remux
         draft.outputPath = root.appendingPathComponent("run-l5-output").path
         let a = root.appendingPathComponent("Run A.mkv"), b = root.appendingPathComponent("Run B.mkv"), c = root.appendingPathComponent("Run C.mkv")
         for input in [a,b,c] { try FileManager.default.copyItem(at: movie, to: input) }
         try await drop(model, [a,b,c])
-        func captures() -> Int { model.logs.filter { $0.level == .command && $0.tool == "ffmpeg" }.count }
+        func captures() -> Int { commandCount(model, tool: "ffmpeg") }
         try expect(captures() == 0 && draft.useDetectedL5 && draft.items.allSatisfy { !$0.hasL5DetectionAttempt },
                    "A saved Detection rule performs no video analysis on import")
         draft.items[1].useConstantL5(ActiveArea(top: 2, bottom: 2))
@@ -137,11 +136,10 @@ extension DoviRemuxerAppChecks {
             draft.items[index].customRules.remove(.l5)
         }
         let host = NSHostingView(rootView: AppView(model: model, queue: queue, section: .constant(.remux)))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.makeKeyAndOrderFront(nil)
+        let window = testWindow(1200, 900, content: host)
+        window.makeKeyAndOrderFront(nil)
         defer { queue.stopAll(); window.close() }
-        func fields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
-        func top() -> NSTextField? { fields(host).first { $0.placeholderString == "0" && $0.stringValue == "2" } }
+        func top() -> NSTextField? { firstView(NSTextField.self, in: host) { $0.placeholderString == "0" && $0.stringValue == "2" } }
         try await waitUntil { host.layoutSubtreeIfNeeded(); return top() != nil && model.canRun }
         window.makeFirstResponder(top())
         try await Task.sleep(for: .milliseconds(50))

@@ -4,8 +4,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkModels(context configured: RemuxModel, root: URL) async throws {
-        let context = RemuxModel()
-        context.configuration = configured.configuration; context.tools = configured.tools
+        let context = modelCopy(configured)
         guard let tools = context.tools else { throw DoviRemuxerError("Model checks require tools") }
         try await checkAnalysisTextField()
         try await checkSubtitleEditorReuse(root: root)
@@ -73,20 +72,23 @@ extension DoviRemuxerAppChecks {
         try await checkRemuxL5SessionChanges(context: context, root: root)
         try await checkHybridSources(context: context, root: root)
         try await checkAutomaticCheckLifecycle(context: context, root: root)
+        print("PASS: working paths, deferred extraction, Donor detection, shared sources and subtitle previews")
+    }
+
+    /// Changes of tools, sources and settings while reads are running.
+    @MainActor static func checkModelSessions(context configured: RemuxModel, root: URL) async throws {
+        let context = modelCopy(configured)
         try await checkServiceCaches(context: context, root: root)
         try await checkInfoSourceIdentity(context: context, root: root)
         try await checkInfoRawSampleRate(context: context, root: root)
         try await checkInfoStoragePolicy(context: context, root: root)
         try await checkInfoToolSession(context: context, root: root)
+        try await checkCancelledReport(context: context, root: root)
         try await checkComparisonFallbackPolicy(context: context, root: root)
         try await checkComparisonOriginalSelection(context: context, root: root)
         try await checkComparisonCancellation(context: context, root: root)
-        try await checkWatcherStopAndRestart(context: context, root: root)
-        try await checkWatcherLimitAndGrowth(context: context, root: root)
         try await checkInfoReadIndependence(context: context, root: root)
         try await checkGrowingSourceCheck(context: context, root: root)
         try await checkConcurrentProfiles(context: context, root: root)
-        try await checkWatcherRefresh(context: context, root: root)
-        print("✓ Model regressions: working paths, deferred extraction, Donor detection, Watcher, shift and subtitle preview passed.")
     }
 }

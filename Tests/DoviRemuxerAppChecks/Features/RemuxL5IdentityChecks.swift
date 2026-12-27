@@ -16,11 +16,11 @@ extension DoviRemuxerAppChecks {
         inspection.start(context: context)
         try await waitUntil { !inspection.busy }
         guard let frame = inspection.frame else { throw DoviRemuxerError(inspection.captureError ?? "Missing inspection frame") }
-        let captures = context.logs.filter { $0.level == .command && $0.tool == "ffmpeg" }.count
+        let captures = commandCount(context, tool: "ffmpeg")
         inspection.capture(context: context)
         try await waitUntil { !inspection.busy }
         try expect(inspection.frame?.image == frame.image && inspection.manualArea == inspection.area
-                   && context.logs.filter { $0.level == .command && $0.tool == "ffmpeg" }.count == captures,
+                   && commandCount(context, tool: "ffmpeg") == captures,
                    "Capture at the displayed keyframe reuses the image and its detected L5")
         let detection = L5Detection(video: frame.video, samples: [L5Sample(requestedSeconds: frame.seconds, frame: frame, area: inspection.area)])
         let adopted = L5Inspection(video: source, temp: temp, result: detection, detectionStamp: original)
@@ -42,12 +42,10 @@ extension DoviRemuxerAppChecks {
         let changing = gate.entered.deletingLastPathComponent().appendingPathComponent("Movie.mkv")
         try fm.copyItem(at: root.appendingPathComponent("l5-bars.mkv"), to: changing)
         let pending = L5Inspection(video: changing, temp: try gated.directories.info.workingDirectory, result: nil, detectionStamp: nil)
-        let loadingWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 720),
-            styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        loadingWindow.isReleasedWhenClosed = false
+        let loadingWindow = testWindow(960, 720, styleMask: [.titled, .closable])
         defer { loadingWindow.close() }
         loadingWindow.contentView = NSHostingView(rootView: L5InspectionView(inspection: pending, context: gated, apply: { _ in }))
-        NSApp.activate(ignoringOtherApps: true); loadingWindow.makeKeyAndOrderFront(nil)
+        loadingWindow.makeKeyAndOrderFront(nil)
         pending.start(context: gated)
         try await waitUntil { fm.fileExists(atPath: gate.entered.path) }
         try await waitUntil { controlElement(loadingWindow.contentView!, title: "Loading frame…") != nil }
@@ -77,16 +75,14 @@ extension DoviRemuxerAppChecks {
         context.session.add([source])
         _ = try await context.analysis.read(source, context: context)
         let inspection = L5Inspection(video: source, temp: root.appendingPathComponent("inspect-slider-frames"), result: nil, detectionStamp: nil)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 720), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(960, 720)
         defer { window.contentView = nil; window.close() }
         window.contentView = NSHostingView(rootView: L5InspectionView(inspection: inspection, context: context, apply: { _ in }))
-        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
         try await waitUntil { fm.fileExists(atPath: gate.entered.path) }
         try await waitUntil { controlElement(window.contentView!, title: "L5 sample position", role: .slider) != nil }
         func sliderEnabled() -> Bool? {
-            controlElement(window.contentView!, title: "L5 sample position", role: .slider)
-                .flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool }
+            isEnabled(controlElement(window.contentView!, title: "L5 sample position", role: .slider))
         }
         try await waitUntil { sliderEnabled() == false }
         try expect(inspection.duration == 4 && inspection.busy,
@@ -109,15 +105,13 @@ extension DoviRemuxerAppChecks {
         draft.items = [RemuxSource(url: source)]; draft.rpu.enabled = true
         let binding = Binding(get: { draft.items[0] }, set: { draft.items[0] = $0 })
         var removed = false
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 750, height: 440),
-                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(750, 440, styleMask: [.titled, .closable])
         defer { window.close() }
         window.contentView = NSHostingView(rootView: VStack {
             RemuxSourceRPUView(source: binding, rules: draft.rules, detect: {}, chooseJSON: {}, saveExample: {})
             RemuxSourceCard(source: binding, rules: draft.rules, preview: nil, add: { _ in }, drop: { _ in false }, remove: { removed = true })
         }.padding(16))
-        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
         for rule in [RemuxRule.l5, .l6] {
             let title = "Use rules: \(rule.title) · \(source.lastPathComponent)"
             try await waitUntil { controlElement(window.contentView!, title: "Information") != nil }

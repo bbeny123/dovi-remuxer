@@ -15,14 +15,12 @@ extension DoviRemuxerAppChecks {
         local.remux = RemuxWorkspace(configuration: configuration)
         let info = InfoModel(configuration: configuration), comparison = InfoModel(configuration: configuration, comparison: true)
         let export = ExportModel(configuration: configuration), hybrid = HybridModel(configuration: configuration)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1200, 900)
         defer { window.close() }
         window.contentView = NSHostingView(rootView: AppView(model: local, queue: queue,
             section: Binding(get: { navigation.section }, set: { navigation.section = $0 }), info: info, comparison: comparison,
             export: export, hybrid: hybrid))
-        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
-        try await waitUntil { NSApp.isActive && window.isKeyWindow }
+        window.makeKeyAndOrderFront(nil)
         window.contentView?.layoutSubtreeIfNeeded()
         // SwiftUI drops onChange actions for good after a few changes of one value in the same display frame.
         // Leave a frame between steps, as they come much faster here than from a user.

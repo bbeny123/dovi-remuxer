@@ -12,22 +12,21 @@ extension DoviRemuxerAppChecks {
         let queue = JobQueue(), navigation = CheckNavigation()
         navigation.section = .export
         context.session.add(sources)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1200, 900, styleMask: [.titled, .resizable])
         defer { window.close() }
         window.contentView = NSHostingView(rootView: AppView(model: context, queue: queue,
             section: Binding(get: { navigation.section }, set: { navigation.section = $0 }), export: export))
-        window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
-        try await waitUntil { NSApp.isActive && window.isKeyWindow && export.items.count == 2 && !export.busy }
+        window.makeKeyAndOrderFront(nil)
+        try await waitUntil { window.isKeyWindow && export.items.count == 2 && !export.busy }
         try await waitUntil { export.items.allSatisfy { $0.status == .ready } && !context.analysis.busy }
         try expect(controlElement(window.contentView!, title: "Analyze", role: .button) == nil,
                    "Shared metadata loads automatically without a manual Analyze action")
-        let count = context.logs.filter { $0.level == .command }.count
+        let count = commandCount(context)
         export.items[1].selected = false
         export.inherit(context)
         try expect(!export.busy && export.items[1].status == .ready,
                    "Unchecking a source retains its shared metadata")
-        try expect(context.logs.filter { $0.level == .command }.count == count,
+        try expect(commandCount(context) == count,
                    "Completed metadata is reused when inclusion changes")
         export.items[1].selected = true
         try await pressControl("Tracks for " + sources[1].lastPathComponent, in: window)
@@ -40,19 +39,21 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { controlElement(window.contentView!, title: "Retry analysis for " + sources[0].lastPathComponent) != nil }
         export.busy = true
         try await waitUntil {
-            controlElement(window.contentView!, title: "Retry analysis for " + sources[0].lastPathComponent)
-                .flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == false
+            isEnabled(controlElement(window.contentView!, title: "Retry analysis for " + sources[0].lastPathComponent)) == false
         }
         export.busy = false
         // The idle view recovers this source from the shared read, so fail it again for Retry.
         try await waitUntil { export.items[0].status != .failed && !export.busy }
         export.items[0].status = .failed; export.items[0].error = "Earlier metadata analysis failed."
         try await waitUntil {
-            controlElement(window.contentView!, title: "Retry analysis for " + sources[0].lastPathComponent)
-                .flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == true
+            isEnabled(controlElement(window.contentView!, title: "Retry analysis for " + sources[0].lastPathComponent)) == true
         }
         try await pressControl("Retry analysis for " + sources[0].lastPathComponent, in: window)
-        try await waitUntil { !export.busy && export.items[0].status == .ready && export.items[0].error == nil }
+        // The view moves up once its error is gone.
+        try await waitUntil {
+            !export.busy && export.items[0].status == .ready && export.items[0].error == nil
+                && controlElement(window.contentView!, title: "Retry analysis for " + sources[0].lastPathComponent) == nil
+        }
         try expect(export.items[1].status == .ready && queue.jobs.isEmpty,
                    "The failed-source Retry action retries metadata without requiring track export or starting jobs")
 
@@ -72,7 +73,7 @@ extension DoviRemuxerAppChecks {
         try expect(!export.canRun(tools: context.tools), "Export blocks submission without tools even with ready metadata")
         try await waitUntil { controlElement(window.contentView!, title: toolError.withoutFinalPeriod, role: .button) != nil }
         try await waitUntil {
-            controlElement(window.contentView!, title: "Run / resume").flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == false
+            isEnabled(controlElement(window.contentView!, title: "Run / resume")) == false
         }
         context.configuration.tools = savedPaths
         await context.saveSettings()
@@ -117,7 +118,8 @@ extension DoviRemuxerAppChecks {
         try Data("Existing output".utf8).write(to: output)
         export.submit(context: context, queue: queue)
         try await waitUntil { !export.submitting }
-        try expect(queue.jobs.isEmpty, "Run rechecks an output that appeared after planning")
+        try expect(try queue.jobs.isEmpty && Data(contentsOf: output) == Data("Existing output".utf8),
+                   "Run rechecks an output that appeared after planning and leaves it untouched")
         try await waitUntil {
             if case .failure(let error) = export.currentPlanning?.previews[sources[0]] { return error is RemuxConflict }
             return false
@@ -184,24 +186,7 @@ extension DoviRemuxerAppChecks {
         try expect(!export.canRun(tools: context.tools), "Replacing the output invalidates the GUI checkpoint")
         export.pictureTimes = "0"
 
-        let conflict = root.appendingPathComponent("UnreadConflict.2025.mkv")
-        try FileManager.default.copyItem(at: sources[0], to: conflict)
-        context.session.add([conflict])
-        try await waitUntil { !export.busy && export.items.contains { $0.url == conflict && $0.status == .ready } }
-        for item in export.items { item.selected = item.url == conflict }
-        let expected = try ExportPlan(input: conflict, asset: export.items.first { $0.url == unread }?.asset, options: export.resolvedOptions()).outputs[0]
-        let sentinel = Data("Existing output".utf8)
-        try FileManager.default.createDirectory(at: expected.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try sentinel.write(to: expected)
-        let queued = queue.jobs.count
-        export.submit(context: context, queue: queue)
-        try await waitUntil { !export.busy && export.items.first { $0.url == conflict }?.status == .ready }
-        try expect(queue.jobs.count == queued && !export.canRun(tools: context.tools) && export.error == nil,
-                   "An output conflict discovered during Run remains a source error and queues nothing")
-        try expect(try Data(contentsOf: expected) == sentinel, "Run preflight preserves the existing PNG")
-
-        context.session.remove([conflict])
-        try await checkRemuxReview(context: context, root: root, sources: sources, window: window, navigation: navigation)
+        try await checkRemuxReview(context: context, root: root, source: sources[0], window: window, navigation: navigation)
         print("PASS: Export per-source analysis, PNG percentages, source conflicts, no-op HEVC and global Export/Remux validation")
     }
 }

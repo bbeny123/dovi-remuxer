@@ -17,12 +17,10 @@ extension DoviRemuxerAppChecks {
         try await drop(model, [movie])
         model.remux.items[0].expanded = true
         model.remux.items[0].title = "Draft"
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1150, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1150, 900)
         defer { window.close() }
         window.contentView = NSHostingView(rootView: RemuxView(model: model))
-        func fields(_ view: NSView) -> [NSTextField] { [view as? NSTextField].compactMap { $0 } + view.subviews.flatMap(fields) }
-        func title() -> NSTextField? { fields(window.contentView!).first { $0.isEditable && $0.stringValue.hasPrefix("Draft") } }
+        func title() -> NSTextField? { firstView(NSTextField.self, in: window.contentView!) { $0.isEditable && $0.stringValue.hasPrefix("Draft") } }
         try await waitUntil { title() != nil && model.remux.displayPlanning.commandsReady }
         func type(_ text: String) throws {
             let field = title()!

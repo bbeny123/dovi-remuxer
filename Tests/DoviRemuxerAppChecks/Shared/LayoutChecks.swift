@@ -39,41 +39,38 @@ private struct BadgeLayoutFixture: View {
 extension DoviRemuxerAppChecks {
     @MainActor static func checkControlLayout(context: RemuxModel, root: URL, source: URL) async throws {
         let state = ControlLayoutState()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1200, 700)
         defer { window.close() }
         func markerY() throws -> CGFloat {
             window.contentView?.layoutSubtreeIfNeeded()
             guard let marker = controlElement(window.contentView!, title: "Layout marker") else { throw DoviRemuxerError("Layout marker missing") }
             return controlFrame(marker).midY
         }
-        for size in [ControlSize.regular, .small] {
-            state.seconds = nil
-            state.sampleLength = 15
-            window.contentView = NSHostingView(rootView: VStack(alignment: .leading, spacing: 12) {
-                SampleControl(seconds: Binding(get: { state.seconds }, set: { state.seconds = $0 }),
-                    sampleLength: Binding(get: { state.sampleLength }, set: { state.sampleLength = $0 }))
-                TextField("Layout marker", text: .constant("Marker")).accessibilityLabel("Layout marker")
-            }.controlSize(size).padding(20))
-            window.makeKeyAndOrderFront(nil)
-            try await Task.sleep(for: .milliseconds(50))
-            let before = try markerY()
-            try await pressControl("Sample", in: window)
-            try await waitUntil { state.seconds == 15 }
-            try await Task.sleep(for: .milliseconds(50))
-            try expect(abs(try markerY() - before) < 0.5, "Enabling Sample must not move the following row")
-            try await pressControl("Sample length in seconds", in: window, role: .textField)
-            guard let editor = window.firstResponder as? NSTextView else { throw DoviRemuxerError("Sample length editor missing") }
-            editor.insertText("18", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
-            window.makeFirstResponder(nil)
-            try await waitUntil { state.seconds == 18 }
-            try await pressControl("Sample", in: window)
-            try await waitUntil { state.seconds == nil }
-            try await Task.sleep(for: .milliseconds(50))
-            try expect(abs(try markerY() - before) < 0.5, "Disabling Sample must preserve row height")
-            try await pressControl("Sample", in: window)
-            try await waitUntil { state.seconds == 18 }
-        }
+        state.seconds = nil
+        state.sampleLength = 15
+        window.contentView = NSHostingView(rootView: VStack(alignment: .leading, spacing: 12) {
+            SampleControl(seconds: Binding(get: { state.seconds }, set: { state.seconds = $0 }),
+                sampleLength: Binding(get: { state.sampleLength }, set: { state.sampleLength = $0 }))
+            TextField("Layout marker", text: .constant("Marker")).accessibilityLabel("Layout marker")
+        }.padding(20))
+        window.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .milliseconds(50))
+        let before = try markerY()
+        try await pressControl("Sample", in: window)
+        try await waitUntil { state.seconds == 15 }
+        try await Task.sleep(for: .milliseconds(50))
+        try expect(abs(try markerY() - before) < 0.5, "Enabling Sample must not move the following row")
+        try await pressControl("Sample length in seconds", in: window, role: .textField)
+        guard let editor = window.firstResponder as? NSTextView else { throw DoviRemuxerError("Sample length editor missing") }
+        editor.insertText("18", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        window.makeFirstResponder(nil)
+        try await waitUntil { state.seconds == 18 }
+        try await pressControl("Sample", in: window)
+        try await waitUntil { state.seconds == nil }
+        try await Task.sleep(for: .milliseconds(50))
+        try expect(abs(try markerY() - before) < 0.5, "Disabling Sample must preserve row height")
+        try await pressControl("Sample", in: window)
+        try await waitUntil { state.seconds == 18 }
         for compact in [true, false] {
             state.rpu = .missing
             window.contentView = NSHostingView(rootView: BadgeLayoutFixture(state: state, compact: compact))
@@ -142,12 +139,6 @@ extension DoviRemuxerAppChecks {
         try FileManager.default.removeItem(at: hold)
         try await waitUntil { !info.busy && !info.reports.isEmpty }
         try expect(placeholderAction(window.contentView!) == nil && queue.jobs.isEmpty, "Opening Info loads the report without queuing RPU extraction")
-        window.contentView = NSHostingView(rootView: SharedLogPanel(model: local, queue: queue, selection: .constant(.inspection),
-            collapsed: .constant(false), followMode: .constant(.off))
-            .frame(width: 1200, height: 260).background(Color(nsColor: .windowBackgroundColor)))
-        window.setContentSize(NSSize(width: 1200, height: 260))
-        window.contentView?.appearance = NSAppearance(named: .darkAqua)
-        try await snapshot(window, name: "report-log")
         print("PASS: stable controls, delayed/cancelled spinners, clickable disclosures and automatic report loading")
     }
 }

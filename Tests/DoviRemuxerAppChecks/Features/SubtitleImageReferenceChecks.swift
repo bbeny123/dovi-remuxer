@@ -36,6 +36,13 @@ extension DoviRemuxerAppChecks {
         try expect(model.acceptDrop([folder], session: context.session), "Indexed image reference is accepted")
         try await waitUntil { !model.scanning && !model.anyLoading && !model.busy && model.reference?.isImages == true }
         let reference = model.reference!
+        for package in [folder, folder.appendingPathComponent(TopsubsIndex.filename)] {
+            try expect(model.acceptDrop([package], session: context.session) && model.sources.count == 2 && model.reference === reference,
+                       "Dropping the package or its index again selects the existing source")
+        }
+        model.setTarget(reference)
+        try expect(model.target?.url == input, "Images cannot become the export target")
+        try expect(context.session.history.contains { $0.url.path == folder.path }, "Image packages join the common source history")
         model.targetFPS = "25"; model.target!.fps = "25"; reference.fps = "50"
         model.setOffset("100", for: reference)
         for (style, expected) in [(EllipsisStyle.dots, "<i>Hello...\nAgain...</i>"), (.character, "<i>Hello…\nAgain…</i>")] {

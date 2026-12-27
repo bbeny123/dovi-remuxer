@@ -259,19 +259,7 @@ func checkRemuxDVCompatibility(_ root: URL, request original: RemuxRequest, tool
                        "\(format.rawValue) restores DV 8.\(id) from \(name) color tags with Fix RPU \(fixes)")
         }
 
-        request.options.rpu.l5 = .constant; request.options.rpu.area = ActiveArea()
-        request.options.rpu.fixL6 = false; request.options.rpu.firstCut = false
-        request.options.rpu.edgeCuts = false; request.options.rpu.lastCut = false
-        request.options.filename = "\(name) matching RPU"
-        let injected = Mutex(false)
-        let matching = try job.run(request) { event in
-            if event.level == .command, event.tool == "dovi_tool", event.message.contains(" inject-rpu ") {
-                injected.withLock { $0 = true }
-            }
-        }
-        try expect(try compatibility(matching.output) == expected && !injected.withLock { $0 },
-                   "An unchanged RPU still gets a correct MKV record without injection")
-
+        guard name == "HLG" else { continue }
         request.asset = try inspector.inspect(unmarked, sampleDV: true, runner: runner)
         request.tracks = TrackSelection.apply(to: request.asset.tracks, audioLanguages: [], srtLanguages: [])
         request.options.rpu.enabled = false

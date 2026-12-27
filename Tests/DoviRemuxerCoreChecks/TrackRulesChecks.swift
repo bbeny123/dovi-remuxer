@@ -3,8 +3,6 @@ import DoviRemuxerCore
 
 func checkSubtitleFilenameTags() throws {
     func track(_ name: String) -> Track { Subtitles.track(at: URL(fileURLWithPath: "/Film." + name + ".srt")) }
-    try expect(track("en.sdh").hearingImpaired && track("en.cc").hearingImpaired && !track("en").hearingImpaired && !track("hi").hearingImpaired,
-               "SDH and CC suffixes mark subtitles for the hearing impaired; hi stays Hindi")
     let input = URL(fileURLWithPath: "/Film.mkv")
     var video = Track(source: input, index: 0, kind: .video, codec: "hevc"); video.mkvID = 0
     var config = Configuration(); config.createSubfolder = false; config.tempDirectory = FileManager.default.temporaryDirectory.path

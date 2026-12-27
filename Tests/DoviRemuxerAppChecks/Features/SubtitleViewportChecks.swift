@@ -53,11 +53,8 @@ extension DoviRemuxerAppChecks {
         _ = model.acceptDrop(files, session: SourceSession())
         try await waitUntil { !model.anyLoading && !model.busy && model.reference != nil && model.difference != nil }
         let hosting = NSHostingView(rootView: AnyView(SubtitleTimingView(model: model, appearance: DiffAppearance())))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = hosting
+        let window = testWindow(580, 480, content: hosting)
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
         defer { window.close() }
         try await waitUntil { window.isKeyWindow && model.visibleTargetCues.contains(3) && model.visibleReferenceCues.contains(3) }
 
@@ -95,7 +92,7 @@ extension DoviRemuxerAppChecks {
             try await waitUntil { model.targetScrollCue == cue }
         }
         try await waitUntil { (model.visibleTargetCues.min() ?? 0) > 0 && model.visibleTargetCues.contains(2) }
-        guard let targetScroll = subtitleScrollViews(hosting).filter({ !$0.hasHorizontalScroller })
+        guard let targetScroll = views(NSScrollView.self, in: hosting).filter({ !$0.hasHorizontalScroller })
             .min(by: { $0.convert(.zero, to: nil).x < $1.convert(.zero, to: nil).x }) else {
             throw DoviRemuxerError("Missing target scroll view")
         }
@@ -134,14 +131,12 @@ extension DoviRemuxerAppChecks {
         try expect(model.acceptDrop(files, session: session), "Viewport accepts real subtitle sources")
         try await waitUntil { !model.anyLoading && !model.busy && model.difference != nil }
         let hosting = NSHostingView(rootView: AnyView(SubtitleTimingView(model: model, appearance: DiffAppearance())))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 340), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = hosting
+        let window = testWindow(800, 340, content: hosting)
         window.orderFront(nil)
         defer { window.close() }
         try await waitUntil { !model.visibleTargetCues.isEmpty && !model.visibleReferenceCues.isEmpty }
         func verticalScrolls() -> [NSScrollView] {
-            subtitleScrollViews(hosting).filter { !$0.hasHorizontalScroller }
+            views(NSScrollView.self, in: hosting).filter { !$0.hasHorizontalScroller }
                 .sorted { $0.convert(.zero, to: nil).x < $1.convert(.zero, to: nil).x }
         }
         func firstVisibleCue(for source: SubtitleSource?) -> Int? {
@@ -177,7 +172,7 @@ extension DoviRemuxerAppChecks {
         window.setContentSize(NSSize(width: 488, height: 340))
         hosting.rootView = AnyView(SubtitleTimingView(model: model, appearance: DiffAppearance()))
         func button(_ title: String) -> NSObject? { windowControl(window, title: title, role: .button) }
-        func enabled(_ title: String) -> Bool? { button(title).flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool } }
+        func enabled(_ title: String) -> Bool? { isEnabled(button(title)) }
         try await waitUntil { enabled("Next <i> in Target") == true && enabled("Next <i> in Reference") == false }
         try expect(enabled("Previous <i> in Reference") == false && enabled("Next an8 in Reference") == true &&
                    enabled("Align target") == false && enabled("Align reference") == false,
@@ -225,8 +220,8 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !model.anyLoading && !model.busy && model.difference != nil }
         var appearance = DiffAppearance()
         let host = NSHostingView(rootView: SubtitleDiffView(model: model, difference: model.difference!, preferences: preferences, appearance: appearance) { EmptyView() })
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 340), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
+        let window = testWindow(360, 340, content: host)
+        window.orderFront(nil)
         defer { window.close() }
 
         func checkWidth(_ characters: Int) async throws {
@@ -264,8 +259,8 @@ extension DoviRemuxerAppChecks {
         _ = model.acceptDrop(files, session: SourceSession())
         try await waitUntil { !model.anyLoading && !model.busy && model.reference != nil && model.difference != nil }
         let host = NSHostingView(rootView: SubtitleDiffView(model: model, difference: model.difference!, preferences: preferences, appearance: DiffAppearance()) { EmptyView() })
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 420), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
+        let window = testWindow(580, 420, content: host)
+        window.orderFront(nil)
         defer { window.close() }
         try await waitUntil {
             host.layoutSubtreeIfNeeded()
@@ -276,7 +271,7 @@ extension DoviRemuxerAppChecks {
         let topGap = clip.convert(clip.bounds, to: nil).maxY - editor.convert(editor.bounds, to: nil).maxY
         try expect(topGap >= 0 && topGap < 40, "Short filtered subtitles start at the top with Wrap off, gap: \(topGap)")
 
-        func horizontalScrolls(_ view: NSView) -> [NSScrollView] { subtitleScrollViews(view).filter(\.hasHorizontalScroller) }
+        func horizontalScrolls(_ view: NSView) -> [NSScrollView] { views(NSScrollView.self, in: view).filter(\.hasHorizontalScroller) }
         func editors() -> [SubtitleTextView] {
             [model.target, model.reference].compactMap { source in
                 subtitleEditors(host).first { $0.source === source && $0.cueID == changedCue }
@@ -289,8 +284,6 @@ extension DoviRemuxerAppChecks {
                    "Both overflowing subtitles scroll horizontally in fixed half-width columns, origins: \(start)")
         let right = editors()[1]
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        try await waitUntil { window.isKeyWindow }
         let rightFrame = right.convert(right.bounds, to: nil)
         click(window, at: NSPoint(x: rightFrame.minX + 16, y: rightFrame.midY))
         try expect(window.firstResponder === right, "The overflowing left editor does not intercept clicks in the right column")
@@ -350,18 +343,16 @@ extension DoviRemuxerAppChecks {
                        "Subtitle navigation has a paired comparison with isolated changed blocks")
             let preferences = TextDisplayPreferences(); preferences.onlyDifferences = filtered
             let host = NSHostingView(rootView: SubtitleDiffView(model: model, difference: model.difference!, preferences: preferences, appearance: DiffAppearance()) { EmptyView() })
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 340), styleMask: [.titled], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false; window.contentView = host; window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            let window = testWindow(800, 340, content: host)
+            window.makeKeyAndOrderFront(nil)
             defer { window.close() }
             try await waitUntil { host.layoutSubtreeIfNeeded(); return subtitleScrollView(host)?.documentView != nil && !subtitleEditors(host).isEmpty }
             let scroll = subtitleScrollView(host)!
-            try await waitUntil { NSApp.isActive && window.isKeyWindow && controlElement(host, title: "Next change", role: .button) != nil }
+            try await waitUntil { window.isKeyWindow && controlElement(host, title: "Next change", role: .button) != nil }
             func press(_ forward: Bool) async throws {
                 try await pressControl(forward ? "Next change" : "Previous change", in: window)
                 // Allow the native scroll transaction to settle, including a clamped/no-op jump.
-                try await Task.sleep(for: .milliseconds(50))
-                host.layoutSubtreeIfNeeded()
+                try await settle(host)
             }
             func showsCue(_ id: Int) -> Bool {
                 subtitleEditors(host).contains { $0.cueID == id && !$0.visibleRect.isEmpty }
@@ -394,9 +385,8 @@ extension DoviRemuxerAppChecks {
         _ = model.acceptDrop(files, session: SourceSession())
         try await waitUntil { !model.anyLoading && !model.busy && model.reference != nil && model.difference != nil }
         let host = NSHostingView(rootView: SubtitleDiffView(model: model, difference: model.difference!, preferences: preferences, appearance: DiffAppearance()) { EmptyView() })
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 420), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        let window = testWindow(580, 420, content: host)
+        window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         try await waitUntil {
             host.layoutSubtreeIfNeeded()
@@ -429,12 +419,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor private static func subtitleScrollView(_ view: NSView, horizontal: Bool = false) -> NSScrollView? {
-        subtitleScrollViews(view).first { $0.hasHorizontalScroller == horizontal }
+        views(NSScrollView.self, in: view).first { $0.hasHorizontalScroller == horizontal }
     }
 
-    @MainActor private static func subtitleScrollViews(_ view: NSView) -> [NSScrollView] {
-        let descendants = view.subviews.flatMap(subtitleScrollViews)
-        if let scroll = view as? NSScrollView { return [scroll] + descendants }
-        return descendants
-    }
 }

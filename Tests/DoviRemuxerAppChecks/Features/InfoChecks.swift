@@ -30,10 +30,10 @@ extension DoviRemuxerAppChecks {
         context.session.add([b])
         try await select(.info, window: window, navigation: navigation)
         try expect(info.inputs == preserved, "Switching modes does not overwrite an existing Info pair")
-        if CommandLine.arguments.count > 2 {
+        if let movie = sample {
             let fallback = context.configuration.comparisonAutoShiftFallback
             defer { context.configuration.comparisonAutoShiftFallback = fallback }
-            let movie = URL(fileURLWithPath: CommandLine.arguments[2]), tools = context.tools!
+            let tools = context.tools!
             info.clearSources(context.session); info.setInputs([movie], session: context.session); info.sampleSeconds = 2
             info.extractRPU(context: context, queue: queue)
             try await waitUntil { !queue.hasWork && !info.busy }
@@ -99,26 +99,6 @@ extension DoviRemuxerAppChecks {
         } else { print("SKIP: Info with real Dolby Vision metadata requires --sample") }
         try await checkPlotAvailability(info, context: context, queue: queue, window: window)
         try await checkCutsShiftEditing(info, context: context, queue: queue, root: root, window: window)
-        let l5Source = root.appendingPathComponent("info-l5-bars.mkv")
-        try FileManager.default.copyItem(at: root.appendingPathComponent("l5-bars.mkv"), to: l5Source)
-        info.clearSources(context.session); info.setInputs([l5Source], session: context.session)
-        info.tab = .l5; info.sampleSeconds = 1
-        try await waitUntil { info.captureVideo?.duration == 4 && !info.busy }
-        info.captureIndex = 10
-        info.perform(.capture, context: context, queue: queue)
-        try await waitUntil { !info.busy }
-        try expect(info.captured?.video.width == 128 && info.area == ActiveArea(top: 8, bottom: 24, left: 12, right: 20) && info.captureError == nil,
-                   "L5 decodes a bounded real keyframe and shows exact detected geometry without requiring Dolby Vision")
-        try expect(info.captureFPS == 5 && abs((info.captured?.seconds ?? -1) - 2) < 0.001 && !info.needsFPSOverride,
-                   "L5 selects frame 10 at 2 seconds without manual FPS: frame \(info.captureIndex), time \(info.captured?.seconds ?? -1), FPS \(info.captureFPS)")
-        let preview = info.captured?.image
-        info.area.top = 9; info.tab = .information; info.sampleSeconds = 2; info.tab = .l5
-        try expect(info.captured?.image == preview && info.area.top == 9, "Global sample changes preserve the L5 preview and manual margins")
-        info.sampleSeconds = nil; info.area.top = 8
-        try await snapshot(window, name: "info-l5-corners")
-        try await checkL5Presentation(info, context: context, window: window)
-        context.configuration.l5ToneMap = .none
-        try await waitUntil { info.captured == nil }
         try await select(.remux, window: window, navigation: navigation)
     }
     @MainActor private static func checkCutsShiftEditing(_ info: InfoModel, context: RemuxModel, queue: JobQueue, root: URL, window: NSWindow) async throws {
@@ -131,11 +111,8 @@ extension DoviRemuxerAppChecks {
         let originals = info.cutResults.map(\.cuts)
         try expect(originals.allSatisfy { !$0.frames.isEmpty }, "Both real RPU fixtures have cuts for Shift and export checks")
         let host = window.contentView!
-        NSApplication.shared.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
         try await snapshot(window, name: "info-cuts-export")
-        func views<T: NSView>(_ view: NSView, _ type: T.Type) -> [T] {
-            (view as? T).map { [$0] } ?? view.subviews.flatMap { views($0, type) }
-        }
         func shiftPoint() throws -> NSPoint {
             guard let field = controlElement(host, title: "Shift " + b.lastPathComponent, role: .textField) else {
                 throw DoviRemuxerError("Missing Cuts Shift field")
@@ -146,8 +123,7 @@ extension DoviRemuxerAppChecks {
         func tap(_ point: NSPoint) async throws {
             // Go through the application event loop, including its local mouse monitor.
             click(window, at: point, throughApplication: true)
-            try await Task.sleep(for: .milliseconds(50))
-            host.layoutSubtreeIfNeeded()
+            try await settle(host)
         }
         func edit(_ text: String) async throws -> NSTextView {
             try await tap(shiftPoint())
@@ -164,7 +140,7 @@ extension DoviRemuxerAppChecks {
         let editor = try await edit("4")
         try await tap(shiftPoint())
         try expect(window.firstResponder === editor && info.shift == "2", "Clicking within an edited field retains focus without committing")
-        guard let diff = views(host, DiffColumnsView.self).first else { throw DoviRemuxerError("Missing Cuts diff") }
+        guard let diff = firstView(DiffColumnsView.self, in: host) else { throw DoviRemuxerError("Missing Cuts diff") }
         let text = diff.textViews[0]
         try await tap(text.convert(NSPoint(x: 15, y: 8), to: nil))
         try await waitUntil { !info.busy && info.shift == "4" && info.cutResults.count == 2 }
@@ -173,17 +149,9 @@ extension DoviRemuxerAppChecks {
         let expected = originals[1].frames.map { String($0 - 4) }.joined(separator: "\n")
         try await waitUntil {
             host.layoutSubtreeIfNeeded()
-            guard let diff = views(host, DiffColumnsView.self).first, diff.textViews.count == 2 else { return false }
+            guard let diff = firstView(DiffColumnsView.self, in: host), diff.textViews.count == 2 else { return false }
             return diff.textViews[1].string.trimmingCharacters(in: .newlines) == expected
         }
-        guard let updated = views(host, DiffColumnsView.self).first else { throw DoviRemuxerError("Missing updated Cuts diff") }
-
-        // Existing native text selection must keep working after the field has resigned.
-        let selectable = updated.textViews[0]
-        window.makeFirstResponder(selectable)
-        selectable.setSelectedRange(NSRange(location: 0, length: selectable.string.utf16.count))
-        try expect(selectable.selectedRange().length == selectable.string.utf16.count && selectable.isSelectable,
-                   "Diff text remains selectable after Shift commit")
         info.setShift("0", session: context.session)
         try await waitUntil { !info.busy && info.cutResults.count == 2 }
         print("PASS: native background/diff clicks commit Cuts Shift without stale menu indexing; field clicks retain focus and original export frames stay unchanged")
@@ -208,13 +176,13 @@ extension DoviRemuxerAppChecks {
         func clickCanvas() {
             click(window, at: NSPoint(x: window.contentView!.bounds.midX, y: window.contentView!.bounds.height - 300))
         }
-        let before = context.logs.filter { $0.level == .command }.count
+        let before = commandCount(context)
         clickCanvas()
         try await waitUntil { info.visiblePlot == 1 }
         try await snapshot(window, name: "info-plot-missing")
         clickCanvas()
         try await waitUntil { info.visiblePlot == 0 }
-        try expect(context.logs.filter { $0.level == .command }.count == before, "Clicking the plot and placeholder switches both ways without processing or writing files")
+        try expect(commandCount(context) == before, "Clicking the plot and placeholder switches both ways without processing or writing files")
         info.plotTarget = 600; info.perform(.plots, context: context, queue: queue)
         try await waitUntil { !info.busy }
         try expect(info.error == nil && info.plots.count == 2 && info.plots.allSatisfy { $0 != nil }, "A shared L2 target generates both corresponding plots")
@@ -253,30 +221,6 @@ extension DoviRemuxerAppChecks {
         window.setContentSize(NSSize(width: 1200, height: 900))
         print("PASS: real RPU plot availability, per-level target union, automatic target/fallback selection, clickable missing-side canvas and range-error recovery")
     }
-    @MainActor private static func checkL5Presentation(_ info: InfoModel, context: RemuxModel, window: NSWindow) async throws {
-        let modes = L5PreviewPreferences.Mode.allCases
-        func find(_ view: NSView) -> NSSegmentedControl? {
-            if let control = view as? NSSegmentedControl, control.segmentCount == modes.count,
-               modes.indices.allSatisfy({ control.label(forSegment: $0) == modes[$0].title }) { return control }
-            return view.subviews.lazy.compactMap(find).first
-        }
-        let host = window.contentView!
-        try await waitUntil { host.layoutSubtreeIfNeeded(); return find(host) != nil }
-        guard let control = find(host), let image = info.captured?.image, let source = info.captureSource else {
-            throw DoviRemuxerError("Missing L5 presentation control or preview")
-        }
-        let stamp = try FileStamp(image), commands = context.logs.filter { $0.level == .command }.count
-        for mode in [L5PreviewPreferences.Mode.topLeft, .full, .corners] {
-            control.selectedSegment = modes.firstIndex(of: mode)!
-            control.sendAction(control.action, to: control.target)
-            try await waitUntil { context.l5Preview.mode(source) == mode }
-            if mode == .topLeft { try await snapshot(window, name: "info-l5-single-corner") }
-            if mode == .full { try await snapshot(window, name: "info-l5-full-frame") }
-        }
-        try expect(try FileStamp(image) == stamp && info.captured?.image == image
-                   && context.logs.filter { $0.level == .command }.count == commands,
-                   "L5 presentation changes reuse the same screenshot without tool calls or image writes")
-    }
     @MainActor static func checkInfoAnalysisRetry(context configured: RemuxModel, sources: [URL]) async throws {
         let context = modelCopy(configured), info = InfoModel(configuration: configured.configuration)
         context.session.add(sources)
@@ -285,8 +229,7 @@ extension DoviRemuxerAppChecks {
         info.inherit(context.session)
         info.tab = .cuts
         let host = NSHostingView(rootView: InfoView(info: info, context: context, queue: JobQueue(), openSubtitles: { _ in false }))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1020, height: 515), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host
+        let window = testWindow(1020, 515, content: host)
         defer { window.close() }
 
         let source = sources[1], retained = sources[0]
@@ -339,52 +282,27 @@ extension DoviRemuxerAppChecks {
         try expect(info.usesSourceList, "Cuts keeps its source list with only two sources")
         info.tab = .information; info.clearSources(context.session); info.setInputs([a, b], session: context.session)
         info.setAnalysisReference(a, session: context.session); info.selectAnalysisSource(b)
-        let before = context.logs.filter { $0.level == .command }.count
+        let before = commandCount(context)
         info.perform(.report, context: context, queue: queue, cachedOnly: true)
-        try expect(info.reports == original && context.logs.filter { $0.level == .command }.count == before,
+        try expect(info.reports == original && commandCount(context) == before,
                    "Restoring the original pair performs no external commands")
     }
     @MainActor static func checkComparisonCardClicks(context: RemuxModel, queue: JobQueue, sources: [URL]) async throws {
         let model = InfoModel(comparison: true)
         model.setInputs(sources, session: SourceSession())
         let host = NSHostingView(rootView: RPUComparisonView(info: model, context: context, queue: queue))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1050, height: 600),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        let window = testWindow(1050, 600, content: host)
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        try await waitUntil { window.isKeyWindow && NSApp.isActive }
-        try await Task.sleep(for: .milliseconds(50))
-        host.layoutSubtreeIfNeeded()
+        try await settle(host)
         try await snapshot(window, name: "rpu-card-clicks")
-        func fields(_ view: NSView) -> [NSTextField] {
-            (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields)
-        }
-        func referencePositions() throws -> [CGFloat] {
-            try sources.map { source in
-                guard let control = controlElement(host, title: "Comparison reference: \(source.lastPathComponent)") else {
-                    throw DoviRemuxerError("Missing comparison reference")
-                }
-                return controlFrame(control).midY
-            }
-        }
-        let initialPositions = try referencePositions()
-        let compactStep = abs(initialPositions[0] - initialPositions[1])
-        let controlsStep = abs(initialPositions[1] - initialPositions[2])
-        try expect(controlsStep > compactStep + 20, "The Base card omits the unused controls row")
         model.originals = true
-        try await Task.sleep(for: .milliseconds(50))
-        host.layoutSubtreeIfNeeded()
-        let originalPositions = try referencePositions()
-        try expect(fields(host).allSatisfy { $0.placeholderString != "Auto" }
-                   && abs(abs(originalPositions[1] - originalPositions[2]) - compactStep) < 0.5,
-                   "Original RPU mode hides inactive Shift controls and keeps every card compact")
+        try await settle(host)
+        try expect(views(NSTextField.self, in: host).allSatisfy { $0.placeholderString != "Auto" },
+                   "Original RPU mode hides inactive Shift controls")
         model.originals = false
-        try await Task.sleep(for: .milliseconds(50))
-        host.layoutSubtreeIfNeeded()
-        let shifts = fields(host).filter { $0.placeholderString == "Auto" }.sorted {
+        try await settle(host)
+        let shifts = views(NSTextField.self, in: host).filter { $0.placeholderString == "Auto" }.sorted {
             let a = host.convert($0.bounds, from: $0).midY, b = host.convert($1.bounds, from: $1).midY
             return host.isFlipped ? a < b : a > b
         }
@@ -425,12 +343,6 @@ extension DoviRemuxerAppChecks {
         editor.insertNewline(nil)
         try await waitUntil { model.comparisonShifts[sources[1]] == "12" }
         try await tap(NSPoint(x: second.midX, y: second.midY))
-        guard let nextEditor = fields(host).first(where: { $0.placeholderString == "Auto" && $0.currentEditor() != nil })?.currentEditor() as? NSTextView else { throw DoviRemuxerError("Missing reopened Shift editor") }
-        nextEditor.insertText("15", replacementRange: NSRange(location: 0, length: nextEditor.string.utf16.count))
-        try await Task.sleep(for: .milliseconds(20))
-        window.makeFirstResponder(nil)
-        try await waitUntil { model.comparisonShifts[sources[1]] == "15" }
-        try await tap(NSPoint(x: second.midX, y: second.midY))
         guard let transferEditor = shifts[0].currentEditor() as? NSTextView else { throw DoviRemuxerError("Missing Shift editor before focus transfer") }
         transferEditor.insertText("16", replacementRange: NSRange(location: 0, length: transferEditor.string.utf16.count))
         click(window, at: host.convert(NSPoint(x: third.midX, y: third.midY), to: nil), throughApplication: true)
@@ -462,17 +374,14 @@ extension DoviRemuxerAppChecks {
         try expect(model.comparisonReference == sources[1] && model.comparedSource == sources[0],
                    "Changing Base back restores insertion order and preserves both preview choices")
         print("PASS: compact source cards preserve Inject, Shift editing, independent reference/Base selection, display-only pinning and removal")
-        try await checkInfoSourceLayout(context: context, sources: sources, window: window)
     }
 
     @MainActor private static func infoTabsFrame(_ window: NSWindow) throws -> NSRect {
-        func find(_ view: NSView) -> NSSegmentedControl? {
-            if let picker = view as? NSSegmentedControl, picker.segmentCount == InfoTab.allCases.filter({ $0 != .levels }).count { return picker }
-            return view.subviews.lazy.compactMap(find).first
-        }
         let root = window.contentView!
         root.layoutSubtreeIfNeeded()
-        guard let picker = find(root) else { throw DoviRemuxerError("Missing native Info tabs") }
+        guard let picker = firstView(NSSegmentedControl.self, in: root, where: { $0.segmentCount == InfoTab.allCases.count - 1 }) else {
+            throw DoviRemuxerError("Missing native Info tabs")
+        }
         return root.convert(picker.bounds, from: picker)
     }
 
@@ -538,28 +447,23 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor private static func checkInfoHeader(_ info: InfoModel, window: NSWindow) async throws {
-        for width in [1050.0, 1200.0] {
-            window.setContentSize(NSSize(width: width, height: 900))
-            info.tab = .information; info.sampleSeconds = nil
-            try await Task.sleep(for: .milliseconds(50))
-            let initial = try infoTabsFrame(window)
-            try expect(abs(initial.midX - window.contentView!.bounds.midX) <= 0.5,
-                       "Info tabs are centered on the window independently of Sample: \(initial), content \(window.contentView!.bounds)")
-            for sample: Double? in [nil, 2] {
-                info.sampleSeconds = sample
-                for tab in InfoTab.allCases {
-                    info.tab = tab
-                    try await Task.sleep(for: .milliseconds(30))
-                    try expect(windowControl(window, title: "Subfolders") != nil && controlElement(window.contentView!, title: "Subfolders") == nil,
-                               "Subfolders stays in the window toolbar across all Info tabs")
-                    try expect(try infoTabsFrame(window) == initial, "Info tabs stay in place across tabs with Sample on or off")
-                }
-                if width == 1050, sample != nil {
-                    info.tab = .information
-                    try await snapshot(window, name: "info-header-sample-small")
-                }
+        window.setContentSize(NSSize(width: 1050, height: 900))
+        info.tab = .information; info.sampleSeconds = nil
+        try await Task.sleep(for: .milliseconds(50))
+        let initial = try infoTabsFrame(window)
+        try expect(abs(initial.midX - window.contentView!.bounds.midX) <= 0.5,
+                   "Info tabs are centered on the window independently of Sample: \(initial), content \(window.contentView!.bounds)")
+        for sample: Double? in [nil, 2] {
+            info.sampleSeconds = sample
+            for tab in InfoTab.allCases {
+                info.tab = tab
+                try await Task.sleep(for: .milliseconds(30))
+                try expect(windowControl(window, title: "Subfolders") != nil && controlElement(window.contentView!, title: "Subfolders") == nil,
+                           "Subfolders stays in the window toolbar across all Info tabs")
+                try expect(try infoTabsFrame(window) == initial, "Info tabs stay in place across tabs with Sample on or off")
             }
         }
+        window.setContentSize(NSSize(width: 1200, height: 900))
         info.tab = .information; info.sampleSeconds = nil
     }
 

@@ -13,12 +13,11 @@ extension DoviRemuxerAppChecks {
         let export = ExportModel(configuration: configuration)
         export.options.kinds = [.mp3, .srt]
         navigation.section = .info
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1200, 900, styleMask: [.titled, .resizable])
         window.contentView = NSHostingView(rootView: AppView(model: model, queue: queue, section: Binding(get: { navigation.section }, set: { navigation.section = $0 }), export: export))
-        window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        try await waitUntil { NSApp.isActive && window.isKeyWindow && windowControl(window, title: "Remux", role: .button) != nil }
+        try await waitUntil { window.isKeyWindow && windowControl(window, title: "Remux", role: .button) != nil }
         let a = root.appendingPathComponent("A.2024.mkv"), b = root.appendingPathComponent("B.2023.mp4")
         model.session.add([a])
         try await waitUntil { model.remux.items.count == 1 && export.items.count == 1 }
@@ -41,12 +40,12 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !export.busy }
         try expect(export.items[0].asset != nil && export.items[0].tracksExpanded,
                    "Export opens a sole inherited source when cached metadata is available")
-        let commands = model.logs.filter { $0.level == .command }.count
+        let commands = commandCount(model)
         export.items[0].tracksExpanded = false
         try await select(.info, window: window, navigation: navigation)
         try await select(.export, window: window, navigation: navigation)
         try await waitUntil { !export.busy }
-        try expect(!export.items[0].tracksExpanded && model.logs.filter { $0.level == .command }.count == commands,
+        try expect(!export.items[0].tracksExpanded && commandCount(model) == commands,
                    "Revisiting Export preserves a manual collapse and reuses metadata")
         try await select(.remux, window: window, navigation: navigation)
         model.remux.items[0].expanded = false
@@ -62,7 +61,7 @@ extension DoviRemuxerAppChecks {
         try expect(export.items[0].tracksExpanded && !model.remux.items[0].expanded,
                    "A direct Export add opens only Export while Remux is inactive")
         try await select(.remux, window: window, navigation: navigation)
-        try await waitUntil { !model.busy }
+        try await waitUntil { !model.busy && model.remux.items[0].asset != nil }
         try expect(model.remux.items[0].asset != nil && model.remux.items[0].expanded,
                    "Remux opens an inherited source after reading cached metadata")
 
@@ -73,10 +72,11 @@ extension DoviRemuxerAppChecks {
             model.session.add([source])
             try await waitUntil { model.remux.items.count == 1 && export.items.count == 1 }
             try await select(section, window: window, navigation: navigation)
-            try await waitUntil { !model.busy && !export.busy }
-            try expect(section == .remux ? model.remux.items[0].expanded && model.remux.items[0].asset != nil
-                                        : export.items[0].tracksExpanded && export.items[0].asset != nil,
-                       "Automatic detection opens the sole inherited source in \(section.title)")
+            // The workspace is idle until it notices the source, and again before it expands the result.
+            try await waitUntil {
+                !model.busy && !export.busy && (section == .remux ? model.remux.items[0].expanded && model.remux.items[0].asset != nil
+                                                                  : export.items[0].tracksExpanded && export.items[0].asset != nil)
+            }
         }
         export.clear()
         try await waitUntil { model.remux.items.isEmpty }

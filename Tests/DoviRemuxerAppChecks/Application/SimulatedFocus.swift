@@ -7,6 +7,9 @@ import AppKit
     private static weak var key: NSWindow?
     // Copy and paste checks must neither replace the user's clipboard nor meet in suites running in parallel.
     private static let pasteboard = NSPasteboard.withUniqueName()
+    // An alert appears in the middle of the screen, so checks answer it without showing it.
+    static var alertAnswer = NSApplication.ModalResponse.alertSecondButtonReturn
+    private(set) static var alertsShown = 0
     private static var keyWindow: NSWindow? { active ? key : nil }
 
     static func install() {
@@ -20,6 +23,10 @@ import AppKit
                 { window in MainActor.assumeIsolated { keyWindow === window } } as @convention(block) (NSWindow) -> Bool)
         replace(NSWindow.self, #selector(NSWindow.makeKeyAndOrderFront(_:)),
                 { window, _ in MainActor.assumeIsolated { makeKey(window) } } as @convention(block) (NSWindow, Any?) -> Void)
+        replace(NSAlert.self, #selector(NSAlert.runModal), { _ in MainActor.assumeIsolated {
+            alertsShown += 1
+            return alertAnswer.rawValue
+        } } as @convention(block) (NSAlert) -> Int)
         routeKeyEvents()
         parkWindows()
         // A window passes the key state to its sheet and takes it back when the sheet closes.
@@ -37,14 +44,17 @@ import AppKit
             { _ in MainActor.assumeIsolated { pasteboard } } as @convention(block) (AnyObject) -> NSPasteboard))
     }
 
+    static func parkedOrigin(height: CGFloat) -> NSPoint? {
+        NSScreen.screens.first.map { NSPoint(x: $0.frame.maxX - 2, y: $0.frame.minY + 42 - height) }
+    }
+
     /// Keeps windows out of the user's way in the bottom right corner, almost entirely past the screen's edge.
     /// Fully off screen, AppKit neither delivers scroll events to them nor captures their contents.
     private static func parkWindows() {
         replace(NSWindow.self, #selector(NSWindow.constrainFrameRect(_:to:)),
                 { _, frame, _ in frame } as @convention(block) (NSWindow, NSRect, NSScreen?) -> NSRect)
         func parked(_ window: NSWindow, _ size: NSSize) -> NSPoint? {
-            guard window.sheetParent == nil, !(window is NSPanel), window.level == .normal, let screen = NSScreen.screens.first?.frame else { return nil }
-            return NSPoint(x: screen.maxX - 2, y: screen.minY + 42 - size.height)
+            window.sheetParent == nil && !(window is NSPanel) && window.level == .normal ? parkedOrigin(height: size.height) : nil
         }
         typealias SetFrame = @convention(c) (NSWindow, Selector, NSRect, Bool) -> Void
         typealias SetOrigin = @convention(c) (NSWindow, Selector, NSPoint) -> Void

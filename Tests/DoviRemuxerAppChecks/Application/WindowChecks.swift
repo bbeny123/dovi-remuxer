@@ -15,16 +15,13 @@ extension DoviRemuxerAppChecks {
         info.tab = .cuts
         let host = NSHostingView(rootView: AppView(model: context, queue: JobQueue(),
             section: Binding(get: { navigation.section }, set: { navigation.section = $0 }), info: info))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900),
-                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
+        let window = testWindow(1200, 900, styleMask: [.titled, .resizable], content: host)
         window.orderBack(nil)
         defer { window.close() }
 
         func splitter() -> NSSplitView? {
             host.layoutSubtreeIfNeeded()
-            return splitViews(in: host).first { $0.isVertical }
+            return firstView(NSSplitView.self, in: host) { $0.isVertical }
         }
         func width() -> CGFloat { splitter()?.arrangedSubviews.first?.frame.width ?? 0 }
         try await waitUntil { abs(width() - 390) < 1 }
@@ -45,19 +42,26 @@ extension DoviRemuxerAppChecks {
         model.configuration.logCollapsed = false
         let host = NSHostingView(rootView: AppView(model: model, queue: JobQueue(),
             section: Binding(get: { navigation.section }, set: { navigation.section = $0 })))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.orderBack(nil)
+        let window = testWindow(1200, 900, content: host)
+        window.orderBack(nil)
         defer { window.close() }
         func splitter() -> NSSplitView? {
             host.layoutSubtreeIfNeeded()
-            return splitViews(in: host).first { !$0.isVertical }
+            return firstView(NSSplitView.self, in: host) { !$0.isVertical }
         }
         try await waitUntil { (splitter()?.arrangedSubviews.last?.frame.height).map { (200...300).contains($0) } == true }
         guard let split = splitter(), let log = split.arrangedSubviews.last else { throw DoviRemuxerError("Missing log splitter") }
         split.setPosition(split.bounds.height - 90, ofDividerAt: 0)
-        try await Task.sleep(for: .milliseconds(50)); host.layoutSubtreeIfNeeded()
+        try await settle(host)
         let height = log.frame.height
         try expect((72...120).contains(height), "Native log resizes below its initial height")
+        func followValue() -> String? {
+            controlElement(host, title: "Follow log").flatMap { controlAttribute($0, "accessibilityValue") as? String }
+        }
+        for expected in ["Off", "On"] {
+            try await pressControl("Follow log", in: window)
+            try await waitUntil { followValue() == expected }
+        }
         navigation.section = .settings
         try await waitUntil { splitter() == nil }
         navigation.section = .remux
@@ -75,12 +79,12 @@ extension DoviRemuxerAppChecks {
             model.configuration.logCollapsed = collapsed; model.configuration.logHeight = 400
             let host = NSHostingView(rootView: AppView(model: model, queue: JobQueue(),
                 section: Binding(get: { navigation.section }, set: { navigation.section = $0 })))
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false; window.contentView = host; window.orderBack(nil)
+            let window = testWindow(1200, 900, content: host)
+            window.orderBack(nil)
             defer { window.close() }
             func height() -> CGFloat {
                 host.layoutSubtreeIfNeeded()
-                return splitViews(in: host).first { !$0.isVertical }?.arrangedSubviews.last?.frame.height ?? 0
+                return firstView(NSSplitView.self, in: host) { !$0.isVertical }?.arrangedSubviews.last?.frame.height ?? 0
             }
             if collapsed {
                 try await waitUntil { height() == 34 }
@@ -95,8 +99,8 @@ extension DoviRemuxerAppChecks {
         let model = RemuxModel(), state = LogFollowCheckState()
         let host = NSHostingView(rootView: SharedLogPanel(model: model, queue: JobQueue(), selection: .constant(.inspection),
             collapsed: .constant(false), followMode: Binding(get: { state.mode }, set: { state.mode = $0 })))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 250), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.orderBack(nil)
+        let window = testWindow(720, 250, content: host)
+        window.orderBack(nil)
         defer { window.close() }
         func entry(_ index: Int) -> LogEvent {
             LogEvent(job: "Test", stage: "Log Follow", level: .tool, message: "Line \(index)")
@@ -201,8 +205,8 @@ extension DoviRemuxerAppChecks {
         defer { queue.stopAll() }
         let host = NSHostingView(rootView: SharedLogPanel(model: model, queue: queue, selection: .constant(.job(job.id)),
             collapsed: .constant(false), followMode: Binding(get: { state.mode }, set: { state.mode = $0 })))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 250), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.orderBack(nil)
+        let window = testWindow(720, 250, content: host)
+        window.orderBack(nil)
         defer { window.close() }
         let scroll = try await logScrollView(in: host)
         func documentHeight() -> CGFloat { scroll.documentView?.bounds.height ?? 0 }
@@ -226,12 +230,8 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor private static func logScrollView(in host: NSView) async throws -> NSScrollView {
-        func find(in view: NSView) -> NSScrollView? {
-            if let scroll = view as? NSScrollView { return scroll }
-            return view.subviews.lazy.compactMap { find(in: $0) }.first
-        }
-        try await waitUntil { find(in: host)?.documentView != nil }
-        guard let scroll = find(in: host) else { throw DoviRemuxerError("Missing log scroll view") }
+        try await waitUntil { firstView(NSScrollView.self, in: host)?.documentView != nil }
+        guard let scroll = firstView(NSScrollView.self, in: host) else { throw DoviRemuxerError("Missing log scroll view") }
         return scroll
     }
 
@@ -247,12 +247,12 @@ extension DoviRemuxerAppChecks {
         model.configuration.logCollapsed = true
         let host = NSHostingView(rootView: AppView(model: model, queue: JobQueue(),
             section: Binding(get: { navigation.section }, set: { navigation.section = $0 })))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.orderBack(nil)
+        let window = testWindow(1200, 900, styleMask: [.titled, .resizable], content: host)
+        window.orderBack(nil)
         defer { window.contentView = nil; window.close() }
         func splitter() -> NSSplitView? {
             host.layoutSubtreeIfNeeded()
-            return splitViews(in: host).first { $0.isVertical }
+            return firstView(NSSplitView.self, in: host) { $0.isVertical }
         }
         func width() -> CGFloat { splitter()?.arrangedSubviews.last?.frame.width ?? 0 }
         func show(_ section: AppSection, width expected: CGFloat) async throws {
@@ -270,18 +270,17 @@ extension DoviRemuxerAppChecks {
             try await waitUntil { abs(width() - expected) < 1 && abs(model.rulesColumnSize.value - expected) < 1 }
         }
         try await show(.remux, width: 400)
-        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
         model.preparingSubmission = true
         try await waitUntil {
             let add = controlElement(host, title: "Add sources", role: .button)
             let sample = controlElement(host, title: "Sample", role: .checkBox)
-            return add.flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == false
-                && sample.flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == false
+            return isEnabled(add) == false
+                && isEnabled(sample) == false
         }
         model.preparingSubmission = false
         try await waitUntil {
-            controlElement(host, title: "Add sources", role: .button)
-                .flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == true
+            isEnabled(controlElement(host, title: "Add sources", role: .button)) == true
         }
         try await resize(360)
         try await show(.export, width: 360)
@@ -307,82 +306,27 @@ extension DoviRemuxerAppChecks {
     }
     @MainActor static func select(_ section: AppSection, window: NSWindow, navigation: CheckNavigation) async throws {
         guard navigation.section != section else { return }
-        if CommandLine.arguments.contains("--hybrid-only") {
-            navigation.section = section
-            window.contentView?.layoutSubtreeIfNeeded()
-            await Task.yield()
-            return
-        }
         window.contentView?.layoutSubtreeIfNeeded()
         guard let node = windowControl(window, title: section.title, role: .button) else { throw DoviRemuxerError("Missing navigation: " + section.title) }
         let frame = controlFrame(node)
         click(window, at: window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY)))
         try await waitUntil { navigation.section == section }
+        try await settle(window.contentView!)
+    }
+    /// Lets SwiftUI apply a change, then lays out its AppKit views.
+    @MainActor static func settle(_ view: NSView) async throws {
         try await Task.sleep(for: .milliseconds(50))
-        window.contentView?.layoutSubtreeIfNeeded()
-    }
-    @MainActor static func checkWindow(_ window: NSWindow, navigation: CheckNavigation) async throws {
-        let view = window.contentView!
-        func logSplitter() -> NSSplitView? {
-            view.layoutSubtreeIfNeeded()
-            return splitViews(in: view).first { !$0.isVertical }
-        }
-        func logHeight() -> CGFloat { logSplitter()?.arrangedSubviews.last?.frame.height ?? 0 }
-        try await waitUntil { (200...300).contains(logHeight()) }
-        let initial = logHeight()
-        window.setContentSize(NSSize(width: 1050, height: 800))
-        try await select(.remux, window: window, navigation: navigation)
-        try await snapshot(window, name: "ribbon-small")
-        window.setContentSize(NSSize(width: 1200, height: 900))
         view.layoutSubtreeIfNeeded()
-        try await select(.export, window: window, navigation: navigation)
-        try await snapshot(window, name: "ribbon-export")
-        try await select(.settings, window: window, navigation: navigation)
-        try expect(window.sheets.isEmpty && splitViews(in: view).isEmpty, "Settings replace the workspace and log while retaining the footer")
-        try await select(.remux, window: window, navigation: navigation)
-        do { try await waitUntil { abs(logHeight() - initial) < 2 } }
-        catch { throw DoviRemuxerError("Log height after navigation: expected \(initial), got \(logHeight())") }
-        guard let split = logSplitter(), let log = split.arrangedSubviews.last else { throw DoviRemuxerError("Shared log splitter missing") }
-        func followValue() -> String? {
-            controlElement(view, title: "Follow log").flatMap { controlAttribute($0, "accessibilityValue") as? String }
-        }
-        try expect(followValue() == "On", "Icon-only Follow starts enabled")
-        try await pressControl("Follow log", in: window)
-        try await waitUntil { followValue() == "Off" }
-        try await pressControl("Follow log", in: window)
-        try await waitUntil { followValue() == "On" }
-        split.setPosition(170, ofDividerAt: 0)
-        try await Task.sleep(for: .milliseconds(50)); view.layoutSubtreeIfNeeded()
-        try expect(log.frame.height > initial + 100, "Log can substantially expand")
-        split.setPosition(split.bounds.height - 90, ofDividerAt: 0)
-        try await Task.sleep(for: .milliseconds(50)); view.layoutSubtreeIfNeeded()
-        try expect(log.frame.height <= 120, "Log can shrink below the former 250 px minimum")
-        try await pressControl("Collapse log", in: window)
-        try await Task.sleep(for: .milliseconds(100)); view.layoutSubtreeIfNeeded()
-        try expect(log.frame.height <= 55, "Log collapses to its header")
-        try await pressControl("Expand log", in: window)
-        try await Task.sleep(for: .milliseconds(100)); view.layoutSubtreeIfNeeded()
-        try expect(log.frame.height >= 72, "Log expands again")
-        split.setPosition(split.bounds.height - 250, ofDividerAt: 0)
-        try await snapshot(window, name: "queue-remux")
-        try await select(.queue, window: window, navigation: navigation)
-        try await snapshot(window, name: "queue-empty")
-        try await select(.settings, window: window, navigation: navigation)
-        try await snapshot(window, name: "queue-settings")
-        try await select(.remux, window: window, navigation: navigation)
     }
-    @MainActor static func splitViews(in view: NSView) -> [NSSplitView] {
-        ((view as? NSSplitView).map { [$0] } ?? []) + view.subviews.flatMap { splitViews(in: $0) }
-    }
+    /// Settles the window and, with `gui.py --snapshots`, saves its image beside the test binary.
     @MainActor static func snapshot(_ window: NSWindow, name: String) async throws {
-        try await Task.sleep(for: .milliseconds(50))
         let view = window.contentView!
-        view.layoutSubtreeIfNeeded()
-        if ProcessInfo.processInfo.environment["DOVI_REMUXER_SKIP_SNAPSHOTS"] == "1" { view.displayIfNeeded(); return }
-        if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            let url = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent(name + ".png")
-            try bitmap.representation(using: .png, properties: [:])!.write(to: url)
-        }
+        try await settle(view)
+        guard ProcessInfo.processInfo.environment["DOVI_REMUXER_SNAPSHOTS"] == "1",
+              let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let url = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent(name + ".png")
+        try bitmap.representation(using: .png, properties: [:])!.write(to: url)
     }
+
 }

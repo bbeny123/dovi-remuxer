@@ -5,7 +5,7 @@ import DoviRemuxerCore
 extension DoviRemuxerAppChecks {
     @MainActor static func checkSharedSources(context configured: RemuxModel, root: URL) async throws {
         let fixture = root.appendingPathComponent("A.2024.mkv"), fm = FileManager.default
-        for exporting in [false, true] {
+        try await concurrently([false, true]) { exporting in
             for failing in [false, true] {
                 let directory = root.appendingPathComponent("late-\(exporting)-\(failing)")
                 let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
@@ -86,7 +86,7 @@ extension DoviRemuxerAppChecks {
     }
     @MainActor private static func checkLateAuxiliary(context configured: RemuxModel, root: URL, fixture: URL) async throws {
         let fm = FileManager.default
-        for change in ["inclusion", "tools", "tools-failure"] {
+        try await concurrently(["inclusion", "tools", "tools-failure"]) { change in
             let directory = root.appendingPathComponent("late-auxiliary-\(change)")
             let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
             defer { gate.release() }

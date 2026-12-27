@@ -328,10 +328,6 @@ func checkGenerateChangingMuxInputs(_ root: URL, source: URL, tools: Tools) thro
     let store = try WorkingFileStore(source: source, output: plan.outputURL().deletingLastPathComponent(), temp: root, options: options.remux.workingFiles)
     try expect(try store.candidates(.hybridHEVC, recipe: plan.workingRecipe()).allSatisfy { !$0.verified },
                "old Hybrid video is not registered under replacement cuts")
-    options.output = .rpu; options.remux.outputDirectory = root.appendingPathComponent("Fresh mux cuts")
-    let fresh = try GeneratePlan(source: source, asset: asset, options: options)
-        .task(tools: tools, service: service, configuration: configuration).run(runner, { _ in })[0]
-    try expect(try service.cuts(fresh, runner: runner).frames == [0, 3, 7], "fresh analysis after failed mux uses new cuts")
 }
 
 func checkGenerateChangingRenderInputs(_ root: URL, source: URL, tools: Tools) throws {

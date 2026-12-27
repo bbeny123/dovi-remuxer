@@ -10,8 +10,7 @@ extension DoviRemuxerAppChecks {
         first.loaded(data: nil, document: SRTDocument(cues: [SRTCue(id: 0, start: 0, end: 1000, text: "Original...")]), images: nil, encoding: .auto)
         second.loaded(data: nil, document: SRTDocument(cues: [0, 1].map { SRTCue(id: $0, start: 0, end: 1000, text: "") }), images: nil, encoding: .auto)
         let host = NSHostingView(rootView: SubtitleCueEditor(source: first, cueID: 0, normalization: SubtitleNormalization()))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host
+        let window = testWindow(300, 100, content: host)
         defer { window.close() }
         try await waitUntil { host.layoutSubtreeIfNeeded(); return subtitleEditors(host).first?.string == "Original..." }
         let editor = subtitleEditors(host)[0]

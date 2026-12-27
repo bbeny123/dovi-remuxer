@@ -4,7 +4,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkDeferredInheritedSources(context configured: RemuxModel, root: URL) async throws {
-        for exporting in [false, true] {
+        try await concurrently([false, true]) { exporting in
             for cancelled in [false, true] {
                 let directory = root.appendingPathComponent("inherit-late-\(exporting)-\(cancelled)")
                 let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
@@ -70,7 +70,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor private static func checkHybridInheritedSources(context configured: RemuxModel, root: URL) async throws {
-        for changed in [false, true] {
+        try await concurrently([false, true]) { changed in
             let directory = root.appendingPathComponent("inherit-hybrid-\(changed)")
             let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
             defer { gate.release() }
@@ -119,7 +119,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor private static func checkHybridInheritedIdentity(context configured: RemuxModel, root: URL) async throws {
-        for automatic in [false, true] {
+        try await concurrently([false, true]) { automatic in
             let directory = root.appendingPathComponent("inherit-hybrid-identity-\(automatic)")
             let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
             defer { gate.release() }

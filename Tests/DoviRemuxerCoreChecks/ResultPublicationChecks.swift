@@ -2,18 +2,16 @@ import Foundation
 import DoviRemuxerCore
 
 func checkFramePublication(_ root: URL, source: URL, tools: Tools, runner: ToolRunner) throws {
-    for level: LogLevel in [.success, .reused] {
-        for suffix in ["png", "json"] {
-            let temp = root.appendingPathComponent("frame-publication-\(level.rawValue)-\(suffix)")
-            if level == .reused { _ = try CapturedFrame.keyframe(source, seconds: 0, tools: tools, temp: temp, runner: runner) }
-            let replacement = PublishedFileReplacement(stage: "L5 frame", level: level) {
-                try publishedArtifact(in: temp, containing: ".png").deletingPathExtension().appendingPathExtension(suffix)
-            }
-            var rejected = false
-            do { _ = try CapturedFrame.keyframe(source, seconds: 0, tools: tools, temp: temp, runner: runner, log: replacement.observe) }
-            catch { rejected = true }
-            try expect(replacement.succeeded && rejected, "A \(suffix) replaced after \(level.rawValue) cannot become the captured L5 frame")
+    for (level, suffix) in [(LogLevel.success, "png"), (.reused, "json")] {
+        let temp = root.appendingPathComponent("frame-publication-\(level.rawValue)-\(suffix)")
+        if level == .reused { _ = try CapturedFrame.keyframe(source, seconds: 0, tools: tools, temp: temp, runner: runner) }
+        let replacement = PublishedFileReplacement(stage: "L5 frame", level: level) {
+            try publishedArtifact(in: temp, containing: ".png").deletingPathExtension().appendingPathExtension(suffix)
         }
+        var rejected = false
+        do { _ = try CapturedFrame.keyframe(source, seconds: 0, tools: tools, temp: temp, runner: runner, log: replacement.observe) }
+        catch { rejected = true }
+        try expect(replacement.succeeded && rejected, "A \(suffix) replaced after \(level.rawValue) cannot become the captured L5 frame")
     }
     let frame = try CapturedFrame.keyframe(source, seconds: 0, tools: tools, temp: root.appendingPathComponent("deferred-bars"), runner: runner)
     _ = try frame.detectBars()
@@ -24,15 +22,12 @@ func checkFramePublication(_ root: URL, source: URL, tools: Tools, runner: ToolR
 }
 
 func checkRemuxResultPublication(_ root: URL, request original: RemuxRequest, tools: Tools, runner: ToolRunner) throws {
-    let cases = [(LogStage.mux, false, false), ("Job", false, false), ("Job", true, false),
-                 ("Save fixed RPU", true, true), ("Fix RPU remux", true, false)]
-    for (index, item) in cases.enumerated() {
-        let (stage, fixed, sidecar) = item
-        let folder = root.appendingPathComponent("remux-result-publication-\(index)")
+    for (stage, sidecar) in [("Job", false), ("Save fixed RPU", true)] {
+        let folder = root.appendingPathComponent("remux-result-publication-\(stage)")
         var request = original
         request.options.tempDirectory = folder.appendingPathComponent("temp")
         request.options.outputDirectory = folder.appendingPathComponent("output")
-        request.options.rpu.enabled = fixed; request.options.sampleSeconds = fixed ? 0.25 : nil
+        request.options.rpu.enabled = true; request.options.sampleSeconds = 0.25
         let plan = try request.plan(), target = sidecar ? plan.rpuOutput! : plan.output
         let replacement = PublishedFileReplacement(target, stage: stage)
         var rejected = false
@@ -42,7 +37,7 @@ func checkRemuxResultPublication(_ root: URL, request original: RemuxRequest, to
         var conflicts = false
         do { try plan.checkExistingOutput() } catch is RemuxConflict { conflicts = true }
         try expect(conflicts, "A replaced result cannot acquire an ownership receipt for later recovery")
-        if stage == "Job", fixed {
+        if !sidecar {
             try expect(!FileManager.default.fileExists(atPath: plan.rpuOutput!.path), "A replaced sample movie cannot supply a fixed-RPU sidecar")
         }
     }

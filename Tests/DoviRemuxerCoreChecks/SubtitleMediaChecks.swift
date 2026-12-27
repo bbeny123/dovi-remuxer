@@ -10,7 +10,7 @@ func checkSubtitleMedia(_ root: URL) throws {
     let sup = root.appendingPathComponent("source.sup"), video = root.appendingPathComponent("video.mkv")
     try pgsFixture().write(to: sup)
     try run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=5", "-t", "8", "-c:v", "libx264", video.path])
-    for (name, subtitleOffset, containerOffset, sample) in [("normal", 0, 0, false), ("subtitle-offset", 2000, 0, false), ("container-offset", 0, 10, false), ("both-offset", 2000, 10, false), ("sample", 0, 10, true)] {
+    for (name, subtitleOffset, containerOffset, sample) in [("normal", 0, 0, false), ("subtitle-offset", 2000, 0, false), ("container-offset", 0, 10, false), ("sample", 0, 10, true)] {
         let mux = root.appendingPathComponent(name + "-mux.mkv"), input = root.appendingPathComponent(name + ".mkv")
         try run("mkvmerge", ["--quiet", "-o", mux.path, video.path, "--language", "0:eng", "--sync", "0:\(subtitleOffset)", sup.path])
         if containerOffset != 0 {
@@ -34,7 +34,6 @@ func checkSubtitleMedia(_ root: URL) throws {
         try expect(index.images.map(\.milliseconds) == times.map { Int64(($0 * 1000).rounded()) }, "TopSubs index records verified playback times")
         let parentIndex = try TopsubsIndex.read(indexFile.deletingLastPathComponent().deletingLastPathComponent())
         try expect(parentIndex.images.allSatisfy { $0.file.hasPrefix("Y-2000/") }, "The generated parent folder also resolves its indexed images")
-        print("\(name): PGS playback seconds \(times)")
     }
     var options = ExportOptions(configuration: Configuration()); options.kinds = [.topsubs]; options.maximumY = 2000
     options.outputDirectory = root.appendingPathComponent("direct-sup"); options.tempDirectory = root

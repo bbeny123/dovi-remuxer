@@ -5,7 +5,7 @@ import Synchronization
 /// dovi_tool stops reading early here, which breaks FFmpeg's pipe. That still means there is no RPU.
 func checkHDR10Sample(_ root: URL) throws {
     let tools = try Tools(configuration: Configuration()), source = root.appendingPathComponent("HDR10 slices.mkv")
-    _ = try ToolRunner(timeout: 60).run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=24:duration=3",
+    _ = try ToolRunner(timeout: 60).run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=3",
         "-vf", "noise=alls=30:allf=t", "-c:v", "libx265", "-preset", "ultrafast", "-b:v", "20M", "-pix_fmt", "yuv420p10le",
         "-x265-params", "colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:keyint=24:slices=4:aud=1:log-level=error", source.path]),
         job: "fixture", stage: "fixture")

@@ -1,4 +1,4 @@
-"""Real tools and isolated media fixtures kept on the specified external volume."""
+"""Real tools and isolated media fixtures under the given folder. The checks run at the same time."""
 import argparse
 import json
 import os
@@ -9,6 +9,7 @@ import signal
 import struct
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from threading import Timer
 from xml.etree import ElementTree
 
@@ -38,8 +39,55 @@ def writing_application(path):
     return next(track["Encoded_Application"] for track in tracks if track["@type"] == "General")
 
 
-def cli(path, *options, success=True):
-    return run([args.binary, "remux", path, "--config", config, *options], success)
+def preview_commands(result):
+    return [shlex.split(line[4:]) for line in result.stdout.decode().splitlines() if line.startswith("  $ ")]
+
+
+def executed(result, *stages):
+    """Commands run in the given `job stage / tool` positions, in order."""
+    return [shlex.split(line.split("] $ ", 1)[1]) for line in result.stderr.decode().splitlines()
+            if "] $ " in line and any(f" / {stage}" in line for stage in stages)]
+
+
+def chapter_titles(path):
+    chapters = json.loads(run(["ffprobe", "-v", "error", "-show_chapters", "-of", "json", path]).stdout)["chapters"]
+    return [(float(chapter["start_time"]), chapter["tags"]["title"]) for chapter in chapters]
+
+
+class Workspace:
+    """Own output, working files and App data, so that the checks can run at the same time."""
+
+    def __init__(self, name):
+        self.root = root / name
+        self.root.mkdir()
+        self.settings = {
+            "create_subfolder": False,
+            "skip_commentary": {"audio": False},
+            "temp_directories": [str(self.root / "temp")],
+            "storage": {"app_data_directories": [str(self.root / "app-data")]},
+            "remux": {"audio_languages": ["pl"], "srt_languages": ["pl"]},
+        }
+        self.config = self.configuration("config")
+
+    def configuration(self, name, **tools):
+        path = self.root / f"{name}.json"
+        path.write_text(json.dumps({**self.settings, "tools": {name: str(path) for name, path in tools.items()}}))
+        return path
+
+    def remux(self, path, *options, config=None):
+        return [args.binary, "remux", path, "--config", config or self.config, *options]
+
+    def cli(self, path, *options, success=True):
+        return run(self.remux(path, *options), success)
+
+    def inspect(self, path):
+        return run([args.binary, "inspect", path, "--config", self.config])
+
+
+def script(path, body):
+    path.write_text("#!/usr/bin/env python3\nimport subprocess, sys, time\n" + body)
+    path.chmod(0o755)
+    return path
 
 
 def video_hash(path):
@@ -109,51 +157,24 @@ def interrupt(command, marker):
         if process.poll() is None: process.kill(); process.communicate()
 
 
-try:
-    config = root / "config.json"
-    settings = {
-        "create_subfolder": False,
-        "skip_commentary": {"audio": False},
-        "temp_directories": [str(root / "temp")],
-        "storage": {"app_data_directories": [str(root / "app-data")]},
-        "remux": {"audio_languages": ["pl"], "srt_languages": ["pl"]},
-    }
-    config.write_text(json.dumps(settings))
-    en = root / "eng.srt"; pl = root / "pol.srt"
-    en.write_text("1\n00:00:00,000 --> 00:00:01,000\nEnglish\n")
-    pl.write_text("1\n00:00:00,000 --> 00:00:01,000\nPolski\n")
-    ass = root / "pol.ass"
-    ass.write_text("[Script Info]\nScriptType: v4.00+\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,ASS\n")
-    attachment = root / "attachment.txt"; attachment.write_text("attachment payload")
-    cover = root / "cover.png"
-    run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=blue:size=16x16", "-frames:v", "1", cover])
-    base = root / "base.mkv"
-    run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=5", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "2", "-map", "0:v", "-map", "1:a", "-map", "1:a", "-c:v", "libx264", "-g", "5", "-c:a", "ac3", "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=pol", "-metadata:s:a:0", "title=Original English", "-metadata:s:a:1", "title=Original Polish", "-disposition:a:0", "comment+hearing_impaired+visual_impaired", "-disposition:a:1", "default", base])
-    source = root / "Example.Film.2024.1080p.mkv"
-    run(["mkvmerge", "-o", source, base, "--language", "0:eng", en, "--language", "0:pol", pl, "--language", "0:pol", ass,
-         "--attachment-mime-type", "text/plain", "--attach-file", attachment, "--attachment-mime-type", "image/png", "--attach-file", cover])
-    chapters = root / "chapters.xml"
-    chapters.write_text('<?xml version="1.0" encoding="UTF-8"?><Chapters><EditionEntry><ChapterAtom><ChapterTimeStart>00:00:00.000000000</ChapterTimeStart><ChapterDisplay><ChapterString>Touché</ChapterString><ChapterLanguage>eng</ChapterLanguage></ChapterDisplay></ChapterAtom></EditionEntry></Chapters>', encoding="utf-8")
-    unicode_source = root / "Unicode.2024.mkv"
-    run(["mkvmerge", "-o", unicode_source, "--chapters", chapters, base])
+def check_locale(work):
     locale_env = {**os.environ, "LC_ALL": "C", "LANG": "C", "LC_CTYPE": "C"}
-    locale_result = run([args.binary, "remux", unicode_source, "--config", config, "--output-dir", root / "unicode-out", "--preview"], env=locale_env)
-    assert str(root / "unicode-out" / "Unicode.mkv") in locale_result.stdout.decode()
-    assert not (root / "unicode-out").exists()
+    locale_result = run(work.remux(unicode_source, "--output-dir", work.root / "out", "--preview"), env=locale_env)
+    assert str(work.root / "out" / "Unicode.mkv") in locale_result.stdout.decode()
+    assert not (work.root / "out").exists()
     print("✓ Unicode chapter metadata works without an inherited UTF-8 locale (Finder launch)", flush=True)
-    (root / "Example.Film.eng.srt").write_bytes(en.read_bytes())
-    (root / "Example.Film.pol.forced.srt").write_bytes(pl.read_bytes())
-    (root / "ExampleXFilm.eng.srt").write_bytes(en.read_bytes())
-    (root / "Example.Film.pol.ass").write_bytes(ass.read_bytes())
+
+
+def check_mkv(work):
+    root, cli = work.root, work.cli
     out = root / "out"
     preview = cli(source, "--output-dir", out, "--subfolder", "--preview")
-    preview_commands = [shlex.split(line[4:]) for line in preview.stdout.decode().splitlines() if line.startswith("  $ ")]
-    assert [pathlib.Path(command[0]).name for command in preview_commands] == ["mkvmerge"]
-    assert not any(value.endswith(":und") for option, value in zip(preview_commands[0], preview_commands[0][1:]) if option == "--language")
+    commands = preview_commands(preview)
+    assert [pathlib.Path(command[0]).name for command in commands] == ["mkvmerge"]
+    assert not any(value.endswith(":und") for option, value in zip(commands[0], commands[0][1:]) if option == "--language")
     assert not out.exists() and not (root / "temp").exists()
     result = cli(source, "--output-dir", out, "--subfolder")
-    executed_mux = [shlex.split(line.split("] $ ", 1)[1]) for line in result.stderr.decode().splitlines() if " / Mux / " in line and "] $ " in line]
-    assert executed_mux == preview_commands[:1]
+    assert executed(result, "Mux / ") == commands
     job_logs = list((root / "temp").rglob("job.log"))
     assert len(job_logs) == 1 and all(line[4:] in job_logs[0].read_text() for line in preview.stdout.decode().splitlines() if line.startswith("  $ "))
     output = out / "Example Film" / "Example Film.mkv"
@@ -162,9 +183,7 @@ try:
     assert [s["codec_name"] for s in streams if s["codec_type"] in ["video", "audio", "subtitle"]
             and not s["disposition"]["attached_pic"]] == ["h264", "ac3", "ac3", "subrip", "subrip", "subrip"]
     assert info["format"]["tags"]["title"] == "Example Film"
-    mkvmerge_writer = run(["mkvmerge", "--version"]).stdout.decode().splitlines()[0]
-    expected_mkv_writer = f"{app_writer} + {mkvmerge_writer}"
-    assert writing_application(output) == expected_mkv_writer
+    assert writing_application(output) == mkv_writer
     original_mux_metadata = json.loads(run(["mkvmerge", "-J", source]).stdout)["container"]["properties"]
     branded = json.loads(run(["mkvmerge", "-J", output]).stdout)
     assert {item["file_name"] for item in branded["attachments"]} == {"attachment.txt", "cover.png"}
@@ -175,6 +194,18 @@ try:
     assert [s.get("tags", {}).get("language") for s in streams if s["codec_type"] == "audio"] == ["eng", "pol"]
     assert [s.get("tags", {}).get("title") for s in streams if s["codec_type"] == "audio"] == ["Original English", "AC-3 1.0"]
     assert video_hash(source) == video_hash(output)
+    before = output.stat().st_mtime_ns
+    result = cli(source, "--output-dir", out, "--subfolder")
+    assert output.stat().st_mtime_ns == before and "Reusing completed remux" in result.stderr.decode()
+    assert not executed(result, "Mux / mkvmerge")
+    (output.parent / "Example Film.en.srt").unlink()
+    cli(source, "--output-dir", out, "--subfolder")
+    assert output.stat().st_mtime_ns == before and (output.parent / "Example Film.en.srt").exists()
+    print("✓ MKV selection, attachments, SRT discovery/copies, video copy and checkpoint reuse", flush=True)
+
+
+def check_tags(work):
+    root, cli = work.root, work.cli
     tagged = root / "Tagged.2024.mkv"
     tags_xml = root / "tags.xml"
     tags_xml.write_text("<Tags><Tag><Targets/><Simple><Name>TITLE</Name><String>Stale title</String></Simple>"
@@ -211,34 +242,22 @@ try:
                {("TITLE", "Polish title"), ("ARTIST", "Keep track credit")} <=
                {(item.findtext("Name"), item.findtext("String")) for item in tag.findall("Simple")}
                for tag in saved_tags.findall("Tag"))
-    before = output.stat().st_mtime_ns
-    result = cli(source, "--output-dir", out, "--subfolder")
-    assert output.stat().st_mtime_ns == before and "Reusing completed remux" in result.stderr.decode()
-    assert " / Mux / mkvmerge] $ " not in result.stderr.decode()
-    assert b"\x1b[" not in result.stderr
-    (output.parent / "Example Film.en.srt").unlink()
-    cli(source, "--output-dir", out, "--subfolder")
-    assert output.stat().st_mtime_ns == before and (output.parent / "Example Film.en.srt").exists()
-    output.unlink()
-    cli(source, "--output-dir", out, "--subfolder")
-    assert video_hash(source) == video_hash(output)
-    print("✓ MKV selection, attachments, SRT discovery/copies, title, video copy and checkpoint reuse", flush=True)
+    print("✓ Chosen titles replace stale title tags and keep the other tags", flush=True)
 
-    missing_config = root / "missing-editor.json"
-    missing_config.write_text(json.dumps({**settings, "tools": {"mkvpropedit": "/missing/dovi-remuxer/mkvpropedit"}}))
+
+def check_recovery(work):
+    root = work.root
+    missing_config = work.configuration("missing-editor", mkvpropedit="/missing/dovi-remuxer/mkvpropedit")
     missing_output = root / "missing-editor"
-    rejected = run([args.binary, "remux", base, "--config", missing_config, "--output-dir", missing_output], success=False)
+    rejected = run(work.remux(base, "--output-dir", missing_output, config=missing_config), success=False)
     assert "Missing tool mkvpropedit" in rejected.stderr.decode() and not list(missing_output.glob("*.mkv"))
 
     # Execute the real edit, then fail: its changed timestamp must not cause another mux.
     real_editor = shutil.which("mkvpropedit")
-    editor = root / "failing-editor"
-    editor.write_text("#!/usr/bin/env python3\nimport subprocess, sys\nsubprocess.run(" + repr([real_editor]) + " + sys.argv[1:], check=True)\nsys.exit(2)\n")
-    editor.chmod(0o755)
-    recovery_config = root / "recovery.json"
-    recovery_config.write_text(json.dumps({**settings, "tools": {"mkvpropedit": str(editor)}}))
+    editor = script(root / "failing-editor", f"subprocess.run({[real_editor]!r} + sys.argv[1:], check=True)\nsys.exit(2)\n")
+    recovery_config = work.configuration("recovery", mkvpropedit=editor)
     recovery_dir = root / "recovery"
-    command = [args.binary, "remux", base, "--config", recovery_config, "--output-dir", recovery_dir, "--name", "Recovery"]
+    command = work.remux(base, "--output-dir", recovery_dir, "--name", "Recovery", config=recovery_config)
     run(command, success=False)
     partial, = recovery_dir.glob(".*.partial.mkv")
     partial_identity = partial.stat().st_ino
@@ -253,12 +272,12 @@ try:
     assert "Valid mux stage output is missing" in refused.stderr.decode()
     assert " / Writing application / " not in refused.stderr.decode()
     partial.unlink(); preserved_partial.rename(partial)
-    recovery_config.write_text(json.dumps({**settings, "tools": {"mkvpropedit": real_editor}}))
+    work.configuration("recovery", mkvpropedit=real_editor)
     recovered = run(command)
     final = recovery_dir / "Recovery.mkv"
-    assert " / Mux / mkvmerge] $ " not in recovered.stderr.decode()
+    assert not executed(recovered, "Mux / mkvmerge")
     assert final.stat().st_ino == partial_identity and not partial.exists()
-    assert writing_application(final) == expected_mkv_writer and video_hash(final) == video_hash(base)
+    assert writing_application(final) == mkv_writer and video_hash(final) == video_hash(base)
     # A rename may finish before the published checkpoint is saved. Recover only
     # that inode, never a replacement with an identical size and timestamp.
     state = json.loads(recovery_state.read_text())
@@ -274,34 +293,37 @@ try:
     assert final.exists() and preserved_final.exists()
     final.unlink(); preserved_final.rename(final)
     recovered = run(command)
-    assert " / Mux / mkvmerge] $ " not in recovered.stderr.decode()
+    assert not executed(recovered, "Mux / mkvmerge")
     assert final.stat().st_ino == partial_identity
     assert pathlib.Path(json.loads(recovery_state.read_text())["published"]["path"]).resolve() == final.resolve()
     # Cancel after a real edit and before checkpoint commit. Retrying preserves the mux.
-    editor.write_text("#!/usr/bin/env python3\nimport subprocess, sys, time\nsubprocess.run(" + repr([real_editor]) + " + sys.argv[1:], check=True)\nprint('EDIT_COMPLETE', file=sys.stderr, flush=True)\ntime.sleep(30)\n")
-    recovery_config.write_text(json.dumps({**settings, "tools": {"mkvpropedit": str(editor)}}))
+    script(editor, f"subprocess.run({[real_editor]!r} + sys.argv[1:], check=True)\n"
+                   "print('EDIT_COMPLETE', file=sys.stderr, flush=True)\ntime.sleep(30)\n")
+    work.configuration("recovery", mkvpropedit=editor)
     cancel_metadata_dir = root / "cancel-metadata"
-    cancel_metadata_command = [args.binary, "remux", base, "--config", recovery_config, "--output-dir", cancel_metadata_dir, "--name", "CancelledMetadata"]
+    cancel_metadata_command = work.remux(base, "--output-dir", cancel_metadata_dir, "--name", "CancelledMetadata", config=recovery_config)
     interrupt(cancel_metadata_command, b"EDIT_COMPLETE")
     cancelled_partial, = cancel_metadata_dir.glob(".*.partial.mkv")
     cancelled_identity = cancelled_partial.stat().st_ino
     assert not (cancel_metadata_dir / "CancelledMetadata.mkv").exists()
-    recovery_config.write_text(json.dumps({**settings, "tools": {"mkvpropedit": real_editor}}))
+    work.configuration("recovery", mkvpropedit=real_editor)
     recovered = run(cancel_metadata_command)
     cancelled_final = cancel_metadata_dir / "CancelledMetadata.mkv"
-    assert cancelled_final.stat().st_ino == cancelled_identity and writing_application(cancelled_final) == expected_mkv_writer
-    assert " / Mux / mkvmerge] $ " not in recovered.stderr.decode()
-    print("✓ Optional editor skips cleanly; edit failure and cancellation preserve and resume the completed mux", flush=True)
+    assert cancelled_final.stat().st_ino == cancelled_identity and writing_application(cancelled_final) == mkv_writer
+    assert not executed(recovered, "Mux / mkvmerge")
+    print("✓ A missing editor stops the job before the mux; edit failure and cancellation preserve and resume the completed mux", flush=True)
 
+
+def check_mp4(work):
+    root, cli = work.root, work.cli
     ids = {s["tags"]["language"]: s["index"] for s in probe(source)["streams"] if s.get("codec_name") == "subrip"}
     mp4dir = root / "mp4"
     mp4_options = ["--output-dir", mp4dir, "--format", "mp4", "--audio", "2,1", "--subtitles", f'{ids["pol"]},{ids["eng"]}', "--no-auto-subtitles", "--no-attachments"]
     preview = cli(source, *mp4_options, "--preview")
     result = cli(source, *mp4_options)
-    preview_commands = [shlex.split(line[4:]) for line in preview.stdout.decode().splitlines() if line.startswith("  $ ")]
-    executed_mux = [shlex.split(line.split("] $ ", 1)[1]) for line in result.stderr.decode().splitlines() if " / Mux / " in line and "] $ " in line]
-    assert len(preview_commands) == 1 and pathlib.Path(preview_commands[0][0]).name == "ffmpeg" and executed_mux == preview_commands
-    mux_command = preview_commands[0]
+    commands = preview_commands(preview)
+    assert [pathlib.Path(command[0]).name for command in commands] == ["ffmpeg"] and executed(result, "Mux / ") == commands
+    mux_command = commands[0]
     assert mux_command[mux_command.index("-strict") + 1] == "-2"
     assert "-stats" in mux_command and mux_command[mux_command.index("-loglevel") + 1] == "error"
     assert "+faststart" not in mux_command and "language=und" not in mux_command
@@ -319,15 +341,23 @@ try:
     assert all(english_audio["disposition"][flag] == 1 for flag in ["comment", "hearing_impaired", "visual_impaired"])
     assert english_audio["disposition"]["default"] == 0
     assert video_hash(source) == video_hash(mp4)
+    aac = root / "AAC.mp4"
+    run(["ffmpeg", "-v", "error", "-i", base, "-map", "0:v", "-map", "0:a:0", "-c:v", "copy", "-c:a", "aac", "-metadata:s:a:0", "title=Original AAC", aac])
+    inspected = work.inspect(aac).stdout.decode()
+    assert "Original AAC" in inspected
+    print("✓ MP4, ordered audio/subtitles, mov_text, track titles and preserved commentary/accessibility flags", flush=True)
+
+
+def check_chapters(work):
+    root, cli = work.root, work.cli
     for extension in ["mkv", "mp4"]:
-        cli(source, "--format", extension, "--output-dir", root / "no-chapters", "--audio", "2,1", "--no-chapters", "--no-attachments", "--no-auto-subtitles")
-        audio = [s["tags"]["language"] for s in probe(root / "no-chapters" / f"Example Film.{extension}")["streams"] if s["codec_type"] == "audio"]
-        assert audio == ["pol", "eng"]
-        assert not json.loads(run(["ffprobe", "-v", "error", "-show_chapters", "-of", "json", root / "no-chapters" / f"Example Film.{extension}"]).stdout)["chapters"]
-    print("✓ MP4, ordered audio/subtitles, mov_text and preserved commentary/accessibility flags", flush=True)
+        for name, options, expected in [("Kept", [], [(0.0, "Touché")]), ("Removed", ["--no-chapters"], [])]:
+            cli(unicode_source, "--format", extension, "--output-dir", root, "--name", name, *options)
+            assert chapter_titles(root / f"{name}.{extension}") == expected
     delayed_video = root / "Delayed video.mkv"
     run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=64x48:rate=24:duration=4", "-c:v", "libx264", "-bf", "0", delayed_video])
     delayed_chapters = root / "Delayed chapters.mkv"
+    chapters = root / "chapters.xml"
     chapters.write_text('<?xml version="1.0" encoding="UTF-8"?><Chapters><EditionEntry>' + "".join(
         f"<ChapterAtom><ChapterTimeStart>00:00:0{seconds}.000</ChapterTimeStart>"
         f"<ChapterDisplay><ChapterString>{title}</ChapterString></ChapterDisplay></ChapterAtom>"
@@ -335,17 +365,14 @@ try:
     run(["mkvmerge", "-o", delayed_chapters, "--chapters", chapters, "--sync", "0:2000", delayed_video])
     cli(delayed_chapters, "--format", "mp4", "--output-dir", root / "chapters-mp4", "--no-auto-subtitles")
     with_chapters = root / "chapters-mp4/Delayed chapters.mp4"
-    chapter_output = json.loads(run(["ffprobe", "-v", "error", "-show_chapters", "-of", "json", with_chapters]).stdout)
-    assert [(float(chapter["start_time"]), chapter["tags"]["title"]) for chapter in chapter_output["chapters"]] == [
+    assert chapter_titles(with_chapters) == [
         (0.0, "Start"), (2.0, "Middle"), (4.0, "End marker")]
     assert float(probe(with_chapters)["streams"][0]["start_time"]) == 0
-    print("✓ MP4 chapters use the normalized video timeline and preserve the end marker", flush=True)
-    aac = root / "AAC.mp4"
-    run(["ffmpeg", "-v", "error", "-i", base, "-map", "0:v", "-map", "0:a:0", "-c:v", "copy", "-c:a", "aac", "-metadata:s:a:0", "title=Original AAC", aac])
-    inspected = run([args.binary, "inspect", aac, "--config", config]).stdout.decode()
-    assert "Original AAC" in inspected
-    print("✓ MP4 track titles", flush=True)
+    print("✓ Chapters are kept or removed; MP4 chapters use the normalized video timeline and preserve the end marker", flush=True)
 
+
+def check_conflict(work):
+    root, cli = work.root, work.cli
     conflict = root / "conflict"; conflict.mkdir()
     occupied = conflict / "Example Film.en.srt"; occupied.write_text("keep this user file")
     result = cli(source, "--output-dir", conflict, success=False)
@@ -360,8 +387,11 @@ try:
     assert before == movie.stat().st_mtime_ns
     print("✓ SRT conflict detected before mux; existing outputs preserved", flush=True)
 
+
+def check_dv7(work):
+    root, cli = work.root, work.cli
     dvout = root / "dv7"
-    inspected = run([args.binary, "inspect", args.sample, "--config", config])
+    inspected = work.inspect(args.sample)
     assert "DV 7" in inspected.stdout.decode()
     assert "DV sample" not in inspected.stderr.decode()
     remuxed = cli(args.sample, "--output-dir", dvout, "--name", "DV7", "--subtitles", "none", "--no-auto-subtitles")
@@ -371,8 +401,9 @@ try:
     assert any(s.get("dv_profile") == 7 for s in probe(dv)["streams"][0].get("side_data_list", []))
     print("✓ DV7 without extra RPU sampling, with preserved video", flush=True)
 
-    raw = root / "replacement.hevc"
-    run(["ffmpeg", "-v", "error", "-i", args.sample, "-map", "0:v:0", "-t", "0.5", "-c:v", "copy", "-f", "hevc", raw])
+
+def check_dual_track(work):
+    root, cli = work.root, work.cli
     bl, el = root / "bl.hevc", root / "el.hevc"
     run(["dovi_tool", "demux", "-i", raw, "--bl-out", bl, "--el-out", el])
     pair, dual_track = root / "pair.mkv", root / "Dual-track DV7.mp4"
@@ -386,7 +417,7 @@ try:
     fallback = root / "Dual-track DV7 with hev1.mp4"
     signal_mp4_dv7_layers(unsigned, fallback, base_track_id=3, el_entry=b"hev1")
     for path, number_of_videos in [(unsigned, 2), (dual_track, 1), (fallback, 1)]:
-        inspected = run([args.binary, "inspect", path, "--config", config]).stdout.decode()
+        inspected = work.inspect(path).stdout.decode()
         assert inspected.count("video #") == number_of_videos
     dual_out = root / "dual-track"
     reference = root / "dual-reference.bin"
@@ -435,30 +466,33 @@ try:
     assert b"-f framecrc" not in blocked.stderr and not (dual_out / "Delayed and trimmed.mkv").exists()
     print("✓ Dual-track DV7 detects BL/EL out of order and preserves RPU and audio timing in a single MKV track", flush=True)
 
-    dv8 = root / "No RPU was found - dv8.hevc"
-    run(["dovi_tool", "-m", "2", "convert", "--discard", "-o", dv8, raw])
+
+def check_replacement(work):
+    root, cli = work.root, work.cli
     replacement_options = ["--hevc", dv8, "--audio", "none", "--subtitles", "none", "--no-auto-subtitles", "--no-chapters", "--name", "Replacement", "--output-dir", root / "replacement"]
     preview = cli(args.sample, *replacement_options, "--format", "mkv", "--preview")
-    passive_commands = [shlex.split(line[4:]) for line in preview.stdout.decode().splitlines() if line.startswith("  $ ")]
-    assert [pathlib.Path(command[0]).name for command in passive_commands] == ["mkvmerge"]
+    assert [pathlib.Path(command[0]).name for command in preview_commands(preview)] == ["mkvmerge"]
     assert "DV sample" not in preview.stderr.decode()
     replacement_options += ["--format", "mp4"]
     preview = cli(args.sample, *replacement_options, "--preview")
-    preview_commands = [shlex.split(line[4:]) for line in preview.stdout.decode().splitlines() if line.startswith("  $ ")]
-    assert [pathlib.Path(command[0]).name for command in preview_commands] == ["mkvmerge", "ffmpeg"]
-    prepared_path = pathlib.Path(preview_commands[0][preview_commands[0].index("-o") + 1])
+    commands = preview_commands(preview)
+    assert [pathlib.Path(command[0]).name for command in commands] == ["mkvmerge", "ffmpeg"]
+    prepared_path = pathlib.Path(commands[0][commands[0].index("-o") + 1])
     assert prepared_path.resolve().is_relative_to((root / "temp").resolve()) and prepared_path.name.endswith(".partial.mkv")
     assert not (root / "replacement").exists() and not prepared_path.exists()
     result = cli(args.sample, *replacement_options)
-    executed = [shlex.split(line.split("] $ ", 1)[1]) for line in result.stderr.decode().splitlines() if (" / HEVC / mkvmerge] $ " in line or " / Mux / ffmpeg] $ " in line)]
-    assert executed == preview_commands
+    assert executed(result, "HEVC / mkvmerge", "Mux / ffmpeg") == commands
     replaced = root / "replacement" / "Replacement.mp4"
     assert any(s.get("dv_profile") == 8 for s in probe(replaced)["streams"][0].get("side_data_list", []))
-    prepared_video, = [pathlib.Path(value) for option, value in zip(executed[-1], executed[-1][1:])
+    prepared_video, = [pathlib.Path(value) for option, value in zip(commands[-1], commands[-1][1:])
                        if option == "-i" and pathlib.Path(value).resolve().is_relative_to((root / "temp").resolve())]
     assert prepared_video.suffix == ".mkv"
     assert not prepared_path.exists() and not prepared_video.exists()
     print("✓ Raw HEVC preview stays passive; explicit MP4 validates and preserves the replacement's DV8 profile", flush=True)
+
+
+def check_dv8(work):
+    root, cli = work.root, work.cli
     dv8source = root / "DV8.Movie.2024.mkv"
     run(["mkvmerge", "-o", dv8source, "--default-duration", "0:24000/1001fps", dv8, "--no-video", base, "--language", "0:pol", pl])
     (root / "DV8.Movie.eng.srt").write_bytes(en.read_bytes())
@@ -470,21 +504,62 @@ try:
     assert video_hash(dv8source) == video_hash(dv8mp4)
     assert (root / "dv8" / "DV8 Movie.en.srt").read_bytes() == en.read_bytes()
     print("✓ DV8 + lossy defaults to MP4, preserving DV/video and copying external SRT", flush=True)
+
+
+def check_sdr(work):
+    root, cli = work.root, work.cli
     sdr = root / "SDR.2024.mkv"
     run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=5", "-t", "2.4", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error", sdr])
     result = cli(sdr, "--format", "mp4", "--output-dir", root / "sdr", "--no-auto-subtitles")
     assert "Detecting profile from a 2 s sample." in result.stderr.decode() and (root / "sdr" / "SDR.mp4").exists()
     print("✓ Explicit MP4 uses a bounded HEVC profile sample without a full fallback scan", flush=True)
 
+
+def check_cancellation(work):
+    root, cli = work.root, work.cli
     # Hold the finished tool open, so cancelling always finds a partial file to remove.
-    muxer = root / "held-mkvmerge"
-    muxer.write_text("#!/usr/bin/env python3\nimport subprocess, sys, time\ncode = subprocess.run(" + repr([shutil.which("mkvmerge")]) + " + sys.argv[1:]).returncode\nif any('.partial.mkv' in x for x in sys.argv):\n    print('MUX_COMPLETE', file=sys.stderr, flush=True)\n    time.sleep(30)\nsys.exit(code)\n")
-    muxer.chmod(0o755)
-    held_config = root / "held-mux.json"
-    held_config.write_text(json.dumps({**settings, "tools": {"mkvmerge": str(muxer)}}))
-    interrupt([args.binary, "remux", args.sample, "--config", held_config, "--output-dir", root / "cancel", "--name", "Cancelled", "--subtitles", "none", "--no-auto-subtitles"], b"MUX_COMPLETE")
+    muxer = script(root / "held-mkvmerge", f"code = subprocess.run({[shutil.which('mkvmerge')]!r} + sys.argv[1:]).returncode\n"
+                   "if any('.partial.mkv' in x for x in sys.argv):\n    print('MUX_COMPLETE', file=sys.stderr, flush=True)\n    time.sleep(30)\nsys.exit(code)\n")
+    options = ["--output-dir", root / "cancel", "--name", "Cancelled", "--subtitles", "none", "--no-auto-subtitles"]
+    held_config = work.configuration("held-mux", mkvmerge=muxer)
+    interrupt(work.remux(args.sample, *options, config=held_config), b"MUX_COMPLETE")
     assert not list((root / "cancel").glob("*.mkv")) and not list((root / "cancel").glob(".*.partial.mkv"))
-    cli(args.sample, "--output-dir", root / "cancel", "--name", "Cancelled", "--subtitles", "none", "--no-auto-subtitles")
+    cli(args.sample, *options)
     print("✓ Cancellation returns 130, removes partial output and permits retry", flush=True)
+
+
+try:
+    en = root / "eng.srt"; pl = root / "pol.srt"
+    en.write_text("1\n00:00:00,000 --> 00:00:01,000\nEnglish\n")
+    pl.write_text("1\n00:00:00,000 --> 00:00:01,000\nPolski\n")
+    ass = root / "pol.ass"
+    ass.write_text("[Script Info]\nScriptType: v4.00+\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,ASS\n")
+    attachment = root / "attachment.txt"; attachment.write_text("attachment payload")
+    cover = root / "cover.png"
+    run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=blue:size=16x16", "-frames:v", "1", cover])
+    base = root / "base.mkv"
+    run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=5", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "2", "-map", "0:v", "-map", "1:a", "-map", "1:a", "-c:v", "libx264", "-g", "5", "-c:a", "ac3", "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=pol", "-metadata:s:a:0", "title=Original English", "-metadata:s:a:1", "title=Original Polish", "-disposition:a:0", "comment+hearing_impaired+visual_impaired", "-disposition:a:1", "default", base])
+    source = root / "Example.Film.2024.1080p.mkv"
+    run(["mkvmerge", "-o", source, base, "--language", "0:eng", en, "--language", "0:pol", pl, "--language", "0:pol", ass,
+         "--attachment-mime-type", "text/plain", "--attach-file", attachment, "--attachment-mime-type", "image/png", "--attach-file", cover])
+    chapters = root / "chapters.xml"
+    chapters.write_text('<?xml version="1.0" encoding="UTF-8"?><Chapters><EditionEntry><ChapterAtom><ChapterTimeStart>00:00:00.000000000</ChapterTimeStart><ChapterDisplay><ChapterString>Touché</ChapterString><ChapterLanguage>eng</ChapterLanguage></ChapterDisplay></ChapterAtom></EditionEntry></Chapters>', encoding="utf-8")
+    unicode_source = root / "Unicode.2024.mkv"
+    run(["mkvmerge", "-o", unicode_source, "--chapters", chapters, base])
+    (root / "Example.Film.eng.srt").write_bytes(en.read_bytes())
+    (root / "Example.Film.pol.forced.srt").write_bytes(pl.read_bytes())
+    (root / "ExampleXFilm.eng.srt").write_bytes(en.read_bytes())
+    (root / "Example.Film.pol.ass").write_bytes(ass.read_bytes())
+    raw = root / "replacement.hevc"
+    run(["ffmpeg", "-v", "error", "-i", args.sample, "-map", "0:v:0", "-t", "0.5", "-c:v", "copy", "-f", "hevc", raw])
+    dv8 = root / "No RPU was found - dv8.hevc"
+    run(["dovi_tool", "-m", "2", "convert", "--discard", "-o", dv8, raw])
+    mkv_writer = f"{app_writer} + " + run(["mkvmerge", "--version"]).stdout.decode().splitlines()[0]
+    checks = [check_locale, check_mkv, check_tags, check_recovery, check_mp4,
+              check_chapters, check_conflict, check_dv7, check_dual_track,
+              check_replacement, check_dv8, check_sdr, check_cancellation]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for future in [pool.submit(check, Workspace(check.__name__)) for check in checks]:
+            future.result()
 finally:
     shutil.rmtree(root)

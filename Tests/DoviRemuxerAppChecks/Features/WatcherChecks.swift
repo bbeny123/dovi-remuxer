@@ -217,6 +217,14 @@ extension DoviRemuxerAppChecks {
         let writer = try FileHandle(forWritingTo: growing)
         try writer.seekToEnd(); try writer.write(contentsOf: complete.dropFirst(200)); try writer.close()
         try await waitUntil { watcher.files.contains { $0.url.lastPathComponent == "Growing.mkv" && $0.isReady && $0.error == nil } }
+
+        // An external drive can disappear and come back while it is being watched.
+        let away = root.appendingPathComponent("watcher-limit-away")
+        try FileManager.default.moveItem(at: directory, to: away)
+        try await waitUntil { watcher.files.isEmpty }
+        try expect(watcher.running, "Watcher keeps waiting for a missing folder")
+        try FileManager.default.moveItem(at: away, to: directory)
+        try await waitUntil { watcher.files.count == 2 && watcher.files.allSatisfy(\.isReady) }
     }
 
     @MainActor static func checkWatcherRefresh(context configured: RemuxModel, root: URL) async throws {

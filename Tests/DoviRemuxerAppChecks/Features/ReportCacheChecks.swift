@@ -62,10 +62,10 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !info.busy }
         try expect(info.error == nil && info.reports.first?.contains("Frames:") == true,
                    "RPU extracted during MediaInfo cannot poison the ready-RPU report cache with a missing-RPU placeholder")
-        let commands = context.logs.filter { $0.level == .command }.count
+        let commands = commandCount(context)
         info.perform(.report, context: context, queue: queue)
         try await waitUntil { !info.busy }
-        try expect(context.logs.filter { $0.level == .command }.count == commands,
+        try expect(commandCount(context) == commands,
                    "A completed ready-RPU report is still reused without external commands")
         print("PASS: report cache stays valid when RPU extraction finishes during MediaInfo")
     }

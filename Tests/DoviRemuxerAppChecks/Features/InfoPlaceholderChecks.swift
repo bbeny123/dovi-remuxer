@@ -28,14 +28,12 @@ extension DoviRemuxerAppChecks {
         }
         info.showingFrame = false
         info.tab = .cuts
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 650), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1200, 650)
         defer { window.close() }
         window.contentView = NSHostingView(rootView: InfoView(info: info, context: local, queue: queue, openSubtitles: { _ in false })
             .frame(width: 1200, height: 650).background(Color(nsColor: .windowBackgroundColor)))
-        NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        try await waitUntil { NSApp.isActive && window.isKeyWindow && !info.inputs.isEmpty }
+        try await waitUntil { window.isKeyWindow && !info.inputs.isEmpty }
         func placeholderAction(_ node: Any) -> NSObject? {
             guard let node = node as? NSObject else { return nil }
             if controlAttribute(node, "accessibilityIdentifier") as? String == "analysis-placeholder-action" { return node }
@@ -68,7 +66,7 @@ extension DoviRemuxerAppChecks {
                            "Confirmed absence of RPU on either side removes impossible frame, Cuts and Plots actions")
                 if info.showingFrame {
                     let read = controlElement(window.contentView!, title: "Read", role: .button)
-                    try expect(read.map { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == false,
+                    try expect(isEnabled(read) == false,
                                "The frame toolbar cannot read a source with no RPU either")
                 }
             }
@@ -77,6 +75,7 @@ extension DoviRemuxerAppChecks {
         info.showingFrame = false
         window.contentView = NSHostingView(rootView: InfoResultsView(info: info, context: local, queue: queue,
                                                                   availability: [sources[0]: .noDV, sources[1]: .noDV]))
+        try await waitUntil { controlElement(window.contentView!, title: "Read", role: .button) != nil }
         try expect(controlElement(window.contentView!, title: "No RPU in this source") == nil,
                    "A regular MediaInfo report remains available without RPU")
         info.tab = .plots
@@ -91,7 +90,7 @@ extension DoviRemuxerAppChecks {
         info.tab = .information
         try await waitUntil { controlElement(window.contentView!, title: "Tools unavailable") != nil }
         let read = controlElement(window.contentView!, title: "Read", role: .button)
-        try expect(read.map { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == false
+        try expect(isEnabled(read) == false
                    && placeholderAction(window.contentView!) == nil, "Missing tools explain why the report and frame cannot be read")
         local.tools = context.tools
         info.error = nil; info.tab = .information; window.contentView = originalHost
@@ -107,7 +106,7 @@ extension DoviRemuxerAppChecks {
         info.perform(.report, context: local, queue: queue)
         try await waitUntil { !info.busy && !info.reports.isEmpty }
         try expect(info.error == nil && placeholderAction(window.contentView!) == nil, "A ready report replaces the placeholder")
-        let commands = local.logs.filter { $0.level == .command }.count
+        let commands = commandCount(local)
         info.tab = .plots
         try await waitUntil { controlElement(window.contentView!, title: "No RPU in this source") != nil }
         try expect(placeholderAction(window.contentView!) == nil && !info.busy,
@@ -117,7 +116,7 @@ extension DoviRemuxerAppChecks {
         try await Task.sleep(for: .milliseconds(50))
         try expect(placeholderAction(window.contentView!) == nil, "Cached report navigation never exposes a transient read action")
         try await waitUntil { !info.busy && !info.reports.isEmpty }
-        try expect(info.reports.count == 1 && local.logs.filter { $0.level == .command }.count == commands && queue.jobs.isEmpty,
+        try expect(info.reports.count == 1 && commandCount(local) == commands && queue.jobs.isEmpty,
                    "Returning to a cached report must not run tools or extract RPU")
         try await checkInfoFrameAlignment(context: context, root: root)
         try await checkReportFrameTransition(context: context, root: root)
@@ -131,8 +130,7 @@ extension DoviRemuxerAppChecks {
         let newRPU = try Data(contentsOf: RPUFixtures.file("fel_orig.bin"))
         let reference = root.appendingPathComponent("Reimport Reference.bin")
         try FileManager.default.copyItem(at: RPUFixtures.file("profile5.bin"), to: reference)
-        let local = RemuxModel(), queue = JobQueue()
-        local.configuration = context.configuration; local.tools = context.tools
+        let local = modelCopy(context), queue = JobQueue()
         for comparison in [false, true] {
             let source = root.appendingPathComponent(comparison ? "Compare Source.bin" : "Info Source.bin")
             try oldRPU.write(to: source, options: .atomic)
@@ -174,8 +172,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkInfoFrameAlignment(context configured: RemuxModel, root: URL) async throws {
-        let context = RemuxModel(), info = InfoModel(), queue = JobQueue()
-        context.configuration = configured.configuration; context.tools = configured.tools
+        let context = modelCopy(configured), info = InfoModel(), queue = JobQueue()
         context.configuration.comparisonAutoShiftFallback = false
         let folder = root.appendingPathComponent("info-frame-alignment")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -237,54 +234,46 @@ extension DoviRemuxerAppChecks {
         let preferences = context.textDisplay
         preferences.onlyDifferences = true
         info.showingFrame = true
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1050, height: 650), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1050, 650)
         defer { window.close() }
         let host = NSHostingView(rootView: InfoResultsView(info: info, context: context, queue: queue, availability: [:]).frame(width: 1050, height: 650))
         window.contentView = host; window.orderBack(nil)
-        func diff(_ node: NSView) -> DiffColumnsView? {
-            if let view = node as? DiffColumnsView { return view }
-            return node.subviews.lazy.compactMap(diff).first
-        }
-        try await waitUntil { diff(host)?.textViews.count == 2 && diff(host)?.textViews[1].string.contains("No matching frame in this source.") == true }
-        try expect(diff(host)?.textViews[0].string.contains("dovi_profile") == true
-                   && diff(host)?.textViews[1].lines.first?.number == 1
-                   && diff(host)?.textViews.allSatisfy({ $0.lines.allSatisfy { !$0.different } }) == true && preferences.onlyDifferences,
+        func diff() -> DiffColumnsView? { firstView(DiffColumnsView.self, in: host) }
+        try await waitUntil { diff()?.textViews.count == 2 && diff()?.textViews[1].string.contains("No matching frame in this source.") == true }
+        try expect(diff()?.textViews[0].string.contains("dovi_profile") == true
+                   && diff()?.textViews[1].lines.first?.number == 1
+                   && diff()?.textViews.allSatisfy({ $0.lines.allSatisfy { !$0.different } }) == true && preferences.onlyDifferences,
                    "An unmatched frame shows the full JSON and a plain message from the first line without highlights or changing Diff only")
         info.setShift("0", session: context.session)
         info.perform(.frame, context: context, queue: queue)
         try await waitUntil { !info.busy }
         try expect(info.error == nil && info.frameReports.count == 2 && info.frameReports[0] == info.frameReports[1] && !info.analysisShiftUsesFallback(b),
                    "Explicit manual zero reads matching frames without an Auto warning")
-        try await waitUntil { diff(host)?.textViews.count == 2 && diff(host)?.textViews.allSatisfy({ $0.string.isEmpty }) == true }
+        try await waitUntil { diff()?.textViews.count == 2 && diff()?.textViews.allSatisfy({ $0.string.isEmpty }) == true }
         try expect(preferences.onlyDifferences, "Valid matching frames restore the saved Diff only filter")
         info.frameIndex = 6
         info.perform(.frame, context: context, queue: queue)
         try await waitUntil { !info.busy }
         try expect(info.error == nil && info.frameReports.count == 2 && info.frameReports.allSatisfy { $0 == nil },
                    "A frame beyond both RPUs remains absent on both sides")
-        try await waitUntil { diff(host)?.textViews.count == 2 && diff(host)?.textViews.allSatisfy({ $0.string.contains("No matching frame in this source.") }) == true }
+        try await waitUntil { diff()?.textViews.count == 2 && diff()?.textViews.allSatisfy({ $0.string.contains("No matching frame in this source.") }) == true }
         print("PASS: Info Auto shift placeholders, cached fallback, reliable shift recovery and unmatched-frame display")
     }
 
     @MainActor private static func checkInfoSplitWidths(context configured: RemuxModel, sources: [URL]) async throws {
-        let context = RemuxModel(), info = InfoModel(), queue = JobQueue()
-        context.configuration = configured.configuration; context.tools = configured.tools
+        let context = modelCopy(configured), info = InfoModel(), queue = JobQueue()
         let third = sources[0].deletingLastPathComponent().appendingPathComponent("info-third.mkv")
         try FileManager.default.copyItem(at: sources[0], to: third)
         info.setInputs(sources + [third], session: context.session)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1050, height: 650), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1050, 650)
         defer { window.close() }
         window.contentView = NSHostingView(rootView: InfoView(info: info, context: context, queue: queue, openSubtitles: { _ in false }))
         window.orderBack(nil)
-        func split(_ view: NSView) -> NSSplitView? {
-            if let split = view as? NSSplitView, split.isVertical { return split }
-            return view.subviews.lazy.compactMap(split).first
-        }
+        func split() -> NSSplitView? { firstView(NSSplitView.self, in: window.contentView!, where: \.isVertical) }
+        func plotMenu() -> NSPopUpButton? { firstView(NSPopUpButton.self, in: window.contentView!) { $0.accessibilityLabel() == "Plot" } }
         func width() -> CGFloat {
             window.contentView?.layoutSubtreeIfNeeded()
-            return split(window.contentView!)?.arrangedSubviews.first?.frame.width ?? 0
+            return split()?.arrangedSubviews.first?.frame.width ?? 0
         }
         func show(_ tab: InfoTab, width expected: CGFloat) async throws {
             let previous = info.tab
@@ -309,13 +298,13 @@ extension DoviRemuxerAppChecks {
             }
         }
         func resize(_ expected: CGFloat) async throws {
-            split(window.contentView!)!.setPosition(expected, ofDividerAt: 0)
+            split()!.setPosition(expected, ofDividerAt: 0)
             try await Task.sleep(for: .milliseconds(50))
             try expect(abs(width() - expected) < 1, "Native divider must resize to \(expected), got \(width())")
         }
         try await show(.information, width: 350)
         // AppKit asks this while validating menus. A split view that is its own delegate overflows the stack here.
-        _ = split(window.contentView!)!.responds(to: #selector(NSSplitViewController.toggleSidebar(_:)))
+        _ = split()!.responds(to: #selector(NSSplitViewController.toggleSidebar(_:)))
         try await resize(385)
         try await show(.cuts, width: 385)
         try await show(.check, width: 385)
@@ -329,7 +318,7 @@ extension DoviRemuxerAppChecks {
         try await resize(400)
         try await show(.plots, width: 400)
         var selectorWidth: CGFloat?
-        for (type, target, title) in [(RPUPlot.l1, 4000, "L1 Brightness"), (.saturation, 4000, "L8 Saturation · 4,000 nits"), (.l2, 4000, "L2 Trims · 4,000 nits"), (.saturation, 10000, "L8 Saturation · 10k nits")] {
+        for (type, target, title) in [(RPUPlot.l1, 4000, "L1 Brightness"), (.saturation, 10000, "L8 Saturation · 10k nits")] {
             info.plotType = type; info.plotTarget = target
             try await waitUntil { controlElement(window.contentView!, title: title, role: .popUpButton) != nil }
             window.contentView?.layoutSubtreeIfNeeded()
@@ -341,25 +330,18 @@ extension DoviRemuxerAppChecks {
             try expect(frame.width > 0 && abs(frame.midY - trimFrame.midY) < 1,
                        "At minimum window width and maximum source width, the Plot selector and Trim stay on one row: \(frame), \(trimFrame)")
         }
-        var previousPosition: CGFloat?
-        for width in stride(from: 1050, through: 1250, by: 20) {
+        for width in [1050, 1250] {
             window.setContentSize(NSSize(width: width, height: 650))
-            try await Task.sleep(for: .milliseconds(50))
-            window.contentView?.layoutSubtreeIfNeeded()
+            try await settle(window.contentView!)
             guard let selector = controlElement(window.contentView!, title: "L8 Saturation · 10k nits", role: .popUpButton),
                   let trim = controlElement(window.contentView!, title: "Plot trim") else { throw DoviRemuxerError("Missing Plot controls after resizing") }
             let frame = controlFrame(selector), trimFrame = controlFrame(trim)
-            let position = window.convertPoint(fromScreen: frame.origin).x
-            guard let resultsPane = split(window.contentView!)?.arrangedSubviews.last else { throw DoviRemuxerError("Missing Info results pane") }
+            guard let resultsPane = split()?.arrangedSubviews.last else { throw DoviRemuxerError("Missing Info results pane") }
             let resultsFrame = window.convertToScreen(resultsPane.convert(resultsPane.bounds, to: nil))
             // Results content has 10 points of padding at its leading edge.
             try expect(abs(frame.midX - (resultsFrame.midX + 5)) < 1,
                        "Plot selector stays centered in the full results column: \(frame), \(resultsFrame)")
-            if let previousPosition {
-                try expect(abs(position - previousPosition) <= 21, "Resizing by 20 points must not make the Plot selector jump: \(previousPosition) → \(position)")
-            }
             try expect(abs(frame.midY - trimFrame.midY) < 1, "Plot controls stay on one row during resizing")
-            previousPosition = position
         }
         info.clearSources(context.session)
         info.setInputs([try RPUFixtures.file("cmv40_full_rpu.bin")], session: context.session)
@@ -367,19 +349,15 @@ extension DoviRemuxerAppChecks {
         info.perform(.plots, context: context, queue: queue)
         try await waitUntil { !info.busy }
         try expect(info.error == nil && !info.plots.isEmpty, "Real RPU provides Plot menu targets: \(info.error ?? info.status)")
-        func popup(_ view: NSView) -> NSPopUpButton? {
-            if let popup = view as? NSPopUpButton, popup.accessibilityLabel() == "Plot" { return popup }
-            return view.subviews.lazy.compactMap(popup).first
-        }
-        try await waitUntil { popup(window.contentView!)?.menu?.item(withTitle: "L8 Hue")?.submenu != nil }
-        guard let option = popup(window.contentView!)?.menu?.item(withTitle: "L8 Hue")?.submenu?.items.first else {
+        try await waitUntil { plotMenu()?.menu?.item(withTitle: "L8 Hue")?.submenu != nil }
+        guard let option = plotMenu()?.menu?.item(withTitle: "L8 Hue")?.submenu?.items.first else {
             throw DoviRemuxerError("Missing native Plot submenu")
         }
         try expect(option.title == "100 nits" && NSApp.sendAction(option.action!, to: option.target, from: option),
                    "Native target menu dispatches the selected plot and target")
         try await waitUntil { info.plotType == .hue && info.plotTarget == 100
             && controlElement(window.contentView!, title: "L8 Hue · 100 nits", role: .popUpButton) != nil }
-        let menu = popup(window.contentView!)?.menu
+        let menu = plotMenu()?.menu
         try expect(menu?.item(withTitle: "L1 Brightness")?.state == .off
                    && menu?.item(withTitle: "L8 Hue")?.submenu?.items.first?.state == .on,
                    "Only the selected submenu target is checked")

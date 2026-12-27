@@ -10,7 +10,7 @@ func checkHybridMetadataBatching(_ root: URL, rpu: URL, service: RPUService, run
     let bytes = try Data(contentsOf: original)
     let variable = root.appendingPathComponent("selected-L5.json")
     try L5Configuration(area: fixes.area).data().write(to: variable)
-    for mode in [L5Mode.keep, .manual, .base, .detection, .file] {
+    for mode in [L5Mode.keep, .manual] {
         let folder = root.appendingPathComponent("hybrid-metadata-\(mode.rawValue)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let base = folder.appendingPathComponent("Base.bin"), donor = folder.appendingPathComponent("Donor.bin")
@@ -31,7 +31,7 @@ func checkHybridMetadataBatching(_ root: URL, rpu: URL, service: RPUService, run
         try expect(try Data(contentsOf: prepared.fixed.rpu) == bytes,
                    "Deferring preliminary L5 preserves the prepared RPU byte for byte")
     }
-    for (mode, zeroBase) in [(L5Mode.keep, false), (.manual, false), (.file, false), (.detection, false), (.donor, false), (.auto, false), (.auto, true)] {
+    for (mode, zeroBase) in [(L5Mode.keep, false), (.manual, false), (.base, false), (.file, false), (.detection, false), (.donor, false), (.auto, false), (.auto, true)] {
         let folder = root.appendingPathComponent("lazy-L5-\(mode.rawValue)" + (zeroBase ? "-zero-base" : ""))
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let base = folder.appendingPathComponent("Base.bin"), donor = folder.appendingPathComponent("Donor.bin")

@@ -36,8 +36,7 @@ extension DoviRemuxerAppChecks {
                    && source.encoding == encoding && source.undoManager.canRedo && model.difference != nil,
                    "Failed decoding retains the valid document, encoding, preview and Redo")
         let host = NSHostingView(rootView: SubtitleView(model: model, context: context))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host
+        let window = testWindow(1000, 700, content: host)
         window.orderFront(nil)
         defer { window.close() }
         try await waitUntil {
@@ -130,7 +129,7 @@ extension DoviRemuxerAppChecks {
         for file in [a, b, c] {
             try "1\n00:00:01,000 --> 00:00:02,000\nSelection\n".write(to: file, atomically: true, encoding: .utf8)
         }
-        for scenario in ["reference", "target", "target reselect", "pending target", "pending target reselect"] {
+        try await concurrently(["reference", "target", "target reselect", "pending target", "pending target reselect"]) { scenario in
             let model = SubtitleModel()
             _ = model.acceptDrop([a, b], session: context.session)
             try await waitUntil { !model.anyLoading && !model.busy }

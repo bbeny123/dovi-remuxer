@@ -30,9 +30,9 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
     func renders() -> Int {
         events.withLock { $0.filter { $0.level == .command && $0.tool == "ffmpeg" && $0.message.contains("prores_ks") }.count }
     }
-    func render(_ value: GenerateOptions) throws -> URL {
-        _ = try run(value)
+    @discardableResult func render(_ value: GenerateOptions) throws -> URL {
         let plan = try GeneratePlan(source: input, options: value)
+        try renderProRes(plan, service: RPUService(tools: tools, temp: temp, configuration: config), configuration: config, log: capture)
         let movies = try plan.availableProRes(service: RPUService(tools: tools, temp: temp), runner: runner)
         guard let movie = movies.first(where: { $0.profile == (value.profile ?? value.encoder.defaultProfile) }) else {
             throw DoviRemuxerError("Generate did not retain the requested ProRes render")
@@ -84,7 +84,6 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
                "MOV contains its source stamp, encoder, profile and FEL provenance")
     try expect(movie.lastPathComponent.hasPrefix(input.lastPathComponent + ".ProRes-") && movie.pathExtension == "mov",
                "ProRes checkpoint preserves the complete input filename")
-    try manager.removeItem(at: GeneratePlan(source: input, options: options).outputURL())
     _ = try TemporaryStorage.clean(temp)
     options.remux.workingFiles.prores.location = .temp; options.remux.workingFiles.prores.customDirectory = ""
     events.withLock { $0.removeAll() }
@@ -148,7 +147,7 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
     let customMovie = try render(custom), customStamp = try FileStamp(customMovie)
     var indexed = options; indexed.profile = 1; indexed.remux.outputDirectory = base.appendingPathComponent("indexed-output")
     events.withLock { $0.removeAll() }
-    _ = try run(indexed)
+    try render(indexed)
     try expect(try renders() == 0 && FileStamp(customMovie) == customStamp,
                "a fresh service finds a one-off custom MOV through the active temp index")
     var otherProfile = options; otherProfile.profile = 2; otherProfile.remux.outputDirectory = base.appendingPathComponent("other-profile")
@@ -158,10 +157,10 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
                "different requested encoding settings reuse an existing MOV without encoding or copying")
     otherProfile.newProResID = UUID(); otherProfile.remux.outputDirectory = base.appendingPathComponent("forced-render")
     events.withLock { $0.removeAll() }
-    _ = try run(otherProfile)
+    try render(otherProfile)
     try expect(try renders() == 1 && FileStamp(movie) == movieStamp && FileStamp(customMovie) == customStamp,
                "explicit render override creates a separate ProRes and preserves both existing movies")
-    _ = try run(otherProfile)
+    try render(otherProfile)
     try expect(renders() == 1, "resuming the same forced render does not encode again")
     var retry = options; retry.newProResID = UUID(); retry.cuts = .file(badCuts)
     retry.remux.outputDirectory = base.appendingPathComponent("retry-after-analysis-error")
@@ -170,7 +169,7 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
     do { _ = try run(retry) } catch { failedAfterRender = error.localizedDescription.contains("exceed the video length") }
     try expect(failedAfterRender && renders() == 1, "a forced render is completed before invalid deferred cuts reject analysis")
     retry.cuts = .file(cuts)
-    _ = try run(retry)
+    try render(retry)
     try expect(renders() == 1, "fixing cuts after an analysis failure resumes the same forced ProRes without encoding again")
     let discovery = try GeneratePlan(source: input, options: options)
     let available = try discovery.availableProRes(service: RPUService(tools: tools, temp: temp), runner: runner)

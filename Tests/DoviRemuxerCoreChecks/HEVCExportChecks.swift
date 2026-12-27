@@ -2,7 +2,14 @@ import Foundation
 import Synchronization
 import DoviRemuxerCore
 
-func checkHEVCExports(_ root: URL, source: URL, asset: MediaAsset, full: URL, referenceRPU: URL, tools: Tools, runner: ToolRunner) throws {
+func checkHEVCExports(_ root: URL, source: URL) throws {
+    let tools = try Tools(configuration: Configuration()), runner = ToolRunner()
+    let asset = try Inspector(tools: tools, temp: root).inspect(source, runner: runner)
+    try expect(source.pathExtension.lowercased() == "mkv" && asset.tracks.first { $0.kind == .video }?.dvProfile == 7,
+               "HEVC checks need a DV7 MKV sample")
+    let full = root.appendingPathComponent("reference.hevc"), referenceRPU = root.appendingPathComponent("reference.bin")
+    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-map", "0:v:0", "-t", "0.5", "-c:v", "copy", "-f", "hevc", full.path]), job: "HEVC reference", stage: "Sample")
+    _ = try runner.run(ToolCommand(tools["dovi_tool"], ["extract-rpu", "-o", referenceRPU.path, full.path]), job: "HEVC reference", stage: "RPU")
     let base = root.appendingPathComponent("hevc-selections")
     try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
     try checkFFmpegRequirement(base, tools: tools)
@@ -10,10 +17,9 @@ func checkHEVCExports(_ root: URL, source: URL, asset: MediaAsset, full: URL, re
     _ = try runner.run(ToolCommand(tools["dovi_tool"], ["demux", "-b", bl.path, "-e", el.path, full.path]), job: "HEVC reference", stage: "demux")
     try checkP7LayerFreeHybrid(base, bl: bl, full: full, rpu: referenceRPU, tools: tools, runner: runner)
     try checkRawHEVCPictures(base, source: full, tools: tools, runner: runner)
-    try checkHDRPNGCommands(base, source: source, asset: asset, tools: tools, runner: runner)
     let references: [HEVCLayer: URL] = [.combined: full, .base: bl, .enhancement: el]
-    let choices: [Set<HEVCLayer>] = [[.combined], [.base], [.enhancement], [.combined, .base], [.combined, .enhancement], [.base, .enhancement], [.combined, .base, .enhancement]]
-    for (index, layers) in choices.enumerated() {
+    let split: Set<HEVCLayer> = [.base, .enhancement], every = Set(HEVCLayer.allCases)
+    for (index, layers) in [[.combined], [.base], [.enhancement], split, every].enumerated() {
         var config = Configuration(); config.tempDirectory = base.appendingPathComponent("temp-\(index)").path
         config.findRPUAtSource = false; config.findRPUInOutput = false
         let service = RPUService(tools: tools, temp: config.tempURL, configuration: config)
@@ -29,25 +35,21 @@ func checkHEVCExports(_ root: URL, source: URL, asset: MediaAsset, full: URL, re
         }
         try expect(events.withLock { $0.filter { $0.level == .command && $0.stage == "Stream export" }.count } == 1 && plan.commands(tools: tools).count == 1,
                    "any combination of full HEVC/BL/EL shares one source read in execution and preview")
-        if source.pathExtension.lowercased() == "mkv" {
-            let command = events.withLock { $0.first { $0.level == .command && $0.stage == "Stream export" }!.message }
-            try expect(command.contains("dovi_split=mode=bl") == layers.contains(.base)
-                       && command.contains("dovi_split=mode=el_rpu") == layers.contains(.enhancement)
-                       && !command.contains(" demux "), "DV7 MKV splits requested layers directly in FFmpeg")
-        }
+        let command = events.withLock { $0.first { $0.level == .command && $0.stage == "Stream export" }!.message }
+        try expect(command.contains("dovi_split=mode=bl") == layers.contains(.base)
+                   && command.contains("dovi_split=mode=el_rpu") == layers.contains(.enhancement)
+                   && !command.contains(" demux "), "DV7 MKV splits requested layers directly in FFmpeg")
         let stamps = try files.map(FileStamp.init)
         events.withLock { $0.removeAll() }
         _ = try plan.task(tools: tools, service: service).run(runner) { event in events.withLock { $0.append(event) } }
         try expect(try files.map(FileStamp.init) == stamps && events.withLock { !$0.contains { $0.level == .command } }, "all HEVC selections resume without reading or rewriting media")
     }
-    var jointChoices: [(String, Bool, HEVCLayer?, Set<HEVCLayer>)] = [
-        ("joint", false, nil, choices[6]), ("cached-rpu", true, nil, choices[6]), ("completed-full", false, .combined, choices[6]),
-        ("layers-rpu", false, nil, choices[5]), ("completed-el", false, .enhancement, choices[2]),
-        ("unselected-full", false, .combined, choices[2]), ("unselected-el", false, .enhancement, [])
+    let jointChoices: [(String, Bool, HEVCLayer?, Set<HEVCLayer>)] = [
+        ("joint", false, nil, every), ("cached-rpu", true, nil, every), ("completed-full", false, .combined, every),
+        ("layers-rpu", false, nil, split), ("completed-el", false, .enhancement, [.enhancement]),
+        ("unselected-full", false, .combined, [.enhancement]), ("unselected-el", false, .enhancement, []),
+        ("sample-bl-rpu", false, nil, [.base]), ("sample-full-bl-rpu", false, nil, [.combined, .base])
     ]
-    if source.pathExtension.lowercased() == "mkv", asset.tracks.first(where: { $0.kind == .video })?.dvProfile == 7 {
-        jointChoices += [("sample-bl-rpu", false, nil, [.base]), ("sample-full-bl-rpu", false, nil, [.combined, .base])]
-    }
     for (name, cachedRPU, completedLayer, layers) in jointChoices {
         var config = Configuration(); config.tempDirectory = base.appendingPathComponent(name + "-temp").path
         config.findRPUAtSource = false; config.findRPUInOutput = false
@@ -519,7 +521,7 @@ private func checkDualTrackSamples(_ root: URL, bl: URL, el: URL, referenceRPU: 
     try checkDualTrackCopiedCommands(root, asset: asset, tracks: tracks, tools: tools, runner: runner)
     try checkDualTrackRemuxDiskSpace(root, asset: asset, tools: tools, runner: runner)
     try checkDualTrackReusedLayers(root, asset: asset, referenceRPU: referenceRPU, tools: tools, runner: runner)
-    try checkInterruptedDualTrackExport(root.appendingPathComponent("interrupted-dual-track"), asset: asset, tools: tools, runner: runner)
+    try checkInterruptedDualTrackExport(root.appendingPathComponent("interrupted-dual-track"), asset: asset, bl: bl, referenceRPU: referenceRPU, tools: tools, runner: runner)
     let service = RPUService(tools: tools, temp: config.tempURL, configuration: config)
     let extracted = try service.extract(input, runner: runner)
     try expect(try FileChecksum.sha256(extracted) == FileChecksum.sha256(referenceRPU), "RPU extraction uses the separate EL in an HDMV source")
@@ -682,7 +684,7 @@ func interruptDualTrackExport(root: URL, input: URL) throws -> Never {
     throw DoviRemuxerError("The export completed before it could be interrupted")
 }
 
-private func checkInterruptedDualTrackExport(_ root: URL, asset: MediaAsset, tools: Tools, runner: ToolRunner) throws {
+private func checkInterruptedDualTrackExport(_ root: URL, asset: MediaAsset, bl: URL, referenceRPU: URL, tools: Tools, runner: ToolRunner) throws {
     let child = Process()
     child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
     child.arguments = ["--interrupt-dual-track-export", root.path, asset.url.path]
@@ -694,8 +696,11 @@ private func checkInterruptedDualTrackExport(_ root: URL, asset: MediaAsset, too
     }
     try expect(try layerFiles().count == 2, "An interrupted Full HEVC export leaves both layer files")
     let outputs = try dualTrackFullExport(root, asset: asset, tools: tools).run(runner) { _ in }
-    try expect(try outputs.count == 1 && FileStamp(outputs[0]).size > 0 && layerFiles().isEmpty,
-               "Retry publishes Full HEVC and removes both abandoned layers")
+    try expect(try outputs.count == 1 && layerFiles().isEmpty, "Retry publishes Full HEVC and removes both abandoned layers")
+    let rpu = try RPUService(tools: tools, temp: root).extract(outputs[0], runner: runner)
+    try expect(try FileChecksum.sha256(rpu) == FileChecksum.sha256(referenceRPU)
+               && decodedHEVCChecksum(outputs[0], tools: tools, runner: runner) == decodedHEVCChecksum(bl, tools: tools, runner: runner),
+               "Full HEVC joined from two tracks keeps the RPU and every picture")
 }
 
 private func checkFullP7LayersAndRPU(_ root: URL, full: URL, bl: URL, el: URL, referenceRPU: URL, tools: Tools, runner: ToolRunner) throws {
@@ -951,7 +956,7 @@ private func checkRPUFreeLayerDetection(_ root: URL, full: URL, baseLayer: URL, 
     _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", full.path, "-c:v", "copy", "-bsf:v", "filter_units=remove_types=62", noRPU.path]), job: "HEVC fixture", stage: "Remove RPU")
     var prefixed = Data()
     let prefix = try Data(contentsOf: baseLayer)
-    for _ in 0..<32 { prefixed.append(prefix) }
+    for _ in 0..<8 { prefixed.append(prefix) }
     prefixed.append(try Data(contentsOf: full)); try prefixed.write(to: late)
 
     for input in [noRPU, late] {
@@ -1018,7 +1023,8 @@ private func checkLayerFreeSample(_ root: URL, input: URL, config: Configuration
         let files = try task.run(runner) { event in events.withLock { $0.append(event) } }
         try expect(files.count == (layers.contains(.base) ? 1 : 0), "An EL-free sample omits EL even when the complete source has later EL")
         if let file = files.first { try expect(try FileChecksum.sha256(file) == FileChecksum.sha256(reference), "The BL sample preserves its exact stream-copy bytes") }
-        try expect(events.withLock { $0.filter { $0.level == .command && $0.message.contains(tools["ffmpeg"].path) }.allSatisfy { $0.message.contains("-t ") } },
+        let reads = events.withLock { $0.filter { $0.level == .command && $0.message.contains(tools["ffmpeg"].path) } }
+        try expect((layers != selections[0] || !reads.isEmpty) && reads.allSatisfy { $0.message.contains("-t ") },
                    "All source reads for short HEVC samples are bounded")
     }
     var options = ExportOptions(configuration: config)

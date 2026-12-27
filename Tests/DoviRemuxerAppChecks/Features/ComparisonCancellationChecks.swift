@@ -47,9 +47,9 @@ extension DoviRemuxerAppChecks {
             context.configuration.comparisonAutoShiftFallback.toggle()
             queue.stopAll(); gate.release()
             try await waitUntil { !queue.hasWork }
-            let commands = context.logs.filter { $0.level == .command }.count
+            let commands = commandCount(context)
             info.refresh(context: context, queue: queue)
-            try expect(!info.busy && info.comparisonItem(files[1]) == nil && context.logs.filter { $0.level == .command }.count == commands,
+            try expect(!info.busy && info.comparisonItem(files[1]) == nil && commandCount(context) == commands,
                        "Adding another source or editing its shift cannot automatically restart the stopped original pair")
             info.originals = true
             info.refresh(context: context, queue: queue)

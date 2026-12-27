@@ -5,7 +5,7 @@ import DoviRemuxerCore
 extension DoviRemuxerAppChecks {
     @MainActor static func checkMetadataToolChanges(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default, fixture = root.appendingPathComponent("A.2024.mkv")
-        for workspace in ["remux", "remux-drop", "export", "hybrid"] {
+        try await concurrently(["remux", "remux-drop", "export", "hybrid"]) { workspace in
             for failing in [false, true] {
                 let directory = root.appendingPathComponent("metadata-session-\(workspace)-\(failing)")
                 let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
@@ -58,7 +58,7 @@ extension DoviRemuxerAppChecks {
         _ = try runner.run(ToolCommand(tools["dovi_tool"], ["inject-rpu", "-r", RPUFixtures.file("profile8.bin").path,
             "-o", dv.path, raw.path]), job: "L5 fixture", stage: "Fixture")
         _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", movie.path, dv.path], allowedExitCodes: [0, 1]), job: "L5 fixture", stage: "Fixture")
-        for running in [false, true] {
+        try await concurrently([false, true]) { running in
             for change in ["tools", "count"] {
                 let directory = root.appendingPathComponent("remux-l5-session-\(running)-\(change)")
                 let (context, gate) = try gatedModel(configured, tool: "ffmpeg", root: directory)

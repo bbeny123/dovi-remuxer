@@ -70,7 +70,7 @@ extension DoviRemuxerAppChecks {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let source = folder.appendingPathComponent("Growing.mkv")
         try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: source)
-        check.retryDelay = 0.5
+        check.retryDelay = 0.25
         let writer = Task.detached {
             let file = try FileHandle(forWritingTo: source)
             try file.seekToEnd()
@@ -79,7 +79,7 @@ extension DoviRemuxerAppChecks {
         defer { writer.cancel() }
         // AppView refreshes after every check in the same way.
         var checks = 0
-        let end = Date().addingTimeInterval(2)
+        let end = Date().addingTimeInterval(1)
         while Date() < end {
             if !check.busy { check.refresh([source], context: context); if check.busy { checks += 1 } }
             try await Task.sleep(for: .milliseconds(5))

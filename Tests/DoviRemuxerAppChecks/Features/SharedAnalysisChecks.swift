@@ -21,35 +21,35 @@ extension DoviRemuxerAppChecks {
         try expect(context.canRun && export.canRun(tools: context.tools), "Run remains available while shared metadata is loading")
         try expect(context.dropInputs([sources[1]]), "Adding sources remains available during shared metadata reading")
         gate.release()
+        // Each workspace starts its own update when the shared read ends, so all of them can be idle for a moment before that.
         try await waitUntil {
             !context.busy && !export.busy && !hybrid.busy && !context.analysis.busy
                 && context.analysis.reads.count == 3 && textReports(context) == 2
+                && context.remux.items.allSatisfy { $0.status == .ready } && export.items.allSatisfy { $0.status == .ready }
+                && hybrid.asset != nil && !hybrid.needsDetection
         }
-        try expect(context.remux.items.allSatisfy { $0.status == .ready } && export.items.allSatisfy { $0.status == .ready }
-                   && hybrid.asset != nil && !hybrid.needsDetection, "All workspaces receive the shared result")
         try expect(probes(context) == 3, "Attaching workspaces runs one ffprobe per source")
-        let count = context.logs.filter { $0.level == .command }.count
+        let count = commandCount(context)
         context.inheritRemuxInputs(); export.inherit(context); hybrid.inherit(context)
         try await waitUntil { !context.busy && !export.busy && !hybrid.busy }
-        try expect(context.logs.filter { $0.level == .command }.count == count, "Revisiting workspaces reuses the same metadata")
+        try expect(commandCount(context) == count, "Revisiting workspaces reuses the same metadata")
         context.analysis.synchronize(context, preferred: info.analysisInputs, loadAllReports: true)
         try await waitUntil { textReports(context) == 3 && !context.analysis.busy }
         try expect(probes(context) == 3, "Loading remaining reports does not repeat the basic analysis")
         context.analysis.synchronize(context, preferred: [sources[2], sources[0]], loadAllReports: false)
-        let inspector = context.inspectorFor(context.tools!, temp: root)
-        _ = try await Task.detached { try inspector.fullText(sources[2], runner: ToolRunner()) }.value
-        try expect(textReports(context) == 3, "Prefetched text reports are in the shared RAM cache")
+        info.perform(.report, context: context, queue: JobQueue())
+        try await waitUntil { !info.busy }
+        try expect(!info.reports.isEmpty && textReports(context) == 3, "Info shows prefetched text reports without another MediaInfo process")
         do {
-            let previous = ProcessInfo.processInfo.environment["DOVI_REMUXER_CONFIG"]
-            setenv("DOVI_REMUXER_CONFIG", root.appendingPathComponent("shared-analysis-settings.json").path, 1)
-            defer { if let previous { setenv("DOVI_REMUXER_CONFIG", previous, 1) } else { unsetenv("DOVI_REMUXER_CONFIG") } }
-            let commandCount = context.logs.filter { $0.level == .command }.count
+            let restoreConfiguration = useConfiguration(root.appendingPathComponent("shared-analysis-settings.json"))
+            defer { restoreConfiguration() }
+            let commands = commandCount(context)
             context.configuration.diff.bold.toggle()
             await context.saveSettings()
             context.analysis.synchronize(context, preferred: info.analysisInputs, loadAllReports: true)
             try await waitUntil { !context.analysis.busy }
             try expect(try context.error == nil && Configuration.load().diff == context.configuration.diff
-                       && context.logs.filter { $0.level == .command }.count == commandCount,
+                       && commandCount(context) == commands,
                        "Saving display settings with unchanged tools keeps source metadata and reports")
 
             var edited = try Configuration.load()
@@ -59,7 +59,7 @@ extension DoviRemuxerAppChecks {
             context.analysis.synchronize(context, preferred: info.analysisInputs, loadAllReports: true)
             try await waitUntil { !context.analysis.busy }
             try expect(context.settingsError == nil && context.configuration.diff == edited.diff
-                       && context.logs.filter { $0.level == .command }.count == commandCount,
+                       && commandCount(context) == commands,
                        "Reloading display settings with unchanged tools keeps source metadata and reports")
         }
         let subtitle = root.appendingPathComponent("A.2024.en.srt")
@@ -197,10 +197,6 @@ extension DoviRemuxerAppChecks {
                    "A newly added source waits while the current text report finishes")
         gate.release()
         try await waitUntil { !context.analysis.busy && textReports(context) == 2 }
-        let inspector = context.inspectorFor(context.tools!, temp: root)
-        for source in sources.prefix(2) {
-            _ = try await Task.detached { try inspector.fullText(source, runner: ToolRunner()) }.value
-        }
         try expect(probes(context) == 2 && textReports(context) == 2, "Both reports finish once and remain available in RAM")
         print("PASS: appending inputs preserves the running text report and caches both results")
     }

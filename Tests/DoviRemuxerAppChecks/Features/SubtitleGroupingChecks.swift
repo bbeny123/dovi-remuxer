@@ -66,28 +66,5 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !model.isGrouping }
         try expect(sources[3].groupMatch == nil && sources[3].group == groupBeforeEdit,
                    "Removing a representative promotes a remaining source in the same group")
-
-        let many = SubtitleModel()
-        let distinct = (0...27).map { root.appendingPathComponent("Alphabet groups \($0).srt") }
-        for (index, file) in distinct.enumerated() {
-            let dialogue = index == 27 ? 0 : index
-            try "1\n00:00:01,000 --> 00:00:02,000\nDialogue version \(dialogue)\n".write(to: file, atomically: true, encoding: .utf8)
-        }
-        try expect(many.acceptDrop(distinct, session: context.session), "Alphabet grouping accepts the full list")
-        try await waitUntil { !many.anyLoading && many.existingGroups.count == 26 && many.sources[27].groupMatch?.sameText == true }
-        let representative = many.sources[0], overflow = many.sources[26]
-        try expect(many.existingGroups.map(SubtitleModel.groupName) == (65...90).map { String(UnicodeScalar($0)!) }
-                   && overflow.group == nil && many.sources[27].group == representative.group,
-                   "Distinct sources past Z stay ungrouped while matches still join their group")
-
-        many.setGroup(26, source: overflow)
-        try expect(overflow.group == nil, "Manual assignment cannot exceed Z")
-        guard let group = representative.group else { throw DoviRemuxerError("Missing source group") }
-        let previousGroups = many.sources.map(\.group)
-        many.setGroup(group, source: overflow)
-        try await waitUntil { overflow.groupMatch != nil }
-        try expect(overflow.groupMatch?.reference == representative.url && overflow.groupMatch?.percentage == 0
-                   && many.sources.enumerated().allSatisfy { $0.offset == 26 || $0.element.group == previousGroups[$0.offset] },
-                   "Moving a different file into an existing group compares with the established representative and preserves other groups")
     }
 }

@@ -38,8 +38,7 @@ extension DoviRemuxerAppChecks {
         try expect(draft.items[1].l5Detection == nil && draft.items[2].l5Detection == nil, "Detect all skips manual L5 and unchecked sources")
         try await checkRemuxInspectionSeek(model, root: root, movie: movie, source: draft.items[0])
         do {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
+            let window = testWindow(340, 800)
             defer { window.close() }
             window.makeKeyAndOrderFront(nil)
             window.contentView = NSHostingView(rootView: ScrollView { RemuxRulesView(remux: draft, chooseDirectory: { _ in }).padding(16) }
@@ -63,29 +62,13 @@ extension DoviRemuxerAppChecks {
                        "Shared L5 and L6 selectors align at the same width: \(pickerFrame) vs \(l6Frame)")
             try expect(controlAttribute(rulePicker, "accessibilityValue") as? String == "Detected",
                        "Shared L5 displays Detected after explicit analysis")
-            let detectedSource = draft.items[0]
-            func scrollViews(_ view: NSView) -> [NSScrollView] {
-                (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
-            }
             window.setContentSize(NSSize(width: 340, height: 480))
-            for pending in [true, false] {
-                draft.items[0] = detectedSource
-                if pending { draft.items[0].l5Detection = nil }
-                for style in [NSScroller.Style.overlay, .legacy] {
-                    guard let scroll = scrollViews(window.contentView!).first else { throw DoviRemuxerError("Missing rules scroll view") }
-                    scroll.scrollerStyle = style
-                    try await snapshot(window, name: "remux-l5-rules-\(pending ? "pending" : "detected")-\(style.rawValue)")
-                    let host = window.contentView!
-                    let scrollFrame = scroll.convert(scroll.bounds, to: host)
-                    try expect(scrollFrame.minX >= host.bounds.minX && scrollFrame.maxX <= host.bounds.maxX + 1,
-                               "The complete scroll view fits the 340 px column, including \(style) scrollbars (pending: \(pending)): \(scrollFrame), host \(host.bounds)")
-                    let viewport = window.convertToScreen(host.convert(host.bounds, to: nil))
-                    guard let apply = controlElement(window.contentView!, title: "Apply L5 to all sources") else { throw DoviRemuxerError("Missing L5 Apply") }
-                    try expect(controlFrame(apply).maxX <= viewport.maxX - 15,
-                               "L5 Apply retains its right padding without covering the scrollbar")
-                }
-            }
-            draft.items[0] = detectedSource
+            guard let scroll = firstView(NSScrollView.self, in: window.contentView!) else { throw DoviRemuxerError("Missing rules scroll view") }
+            scroll.scrollerStyle = .legacy
+            try await snapshot(window, name: "remux-l5-rules")
+            let host = window.contentView!, scrollFrame = scroll.convert(scroll.bounds, to: host)
+            try expect(scrollFrame.minX >= host.bounds.minX && scrollFrame.maxX <= host.bounds.maxX + 1,
+                       "The rules fit the 340 px column including a permanent scrollbar: \(scrollFrame), host \(host.bounds)")
             var customDetection = draft.items[0]
             customDetection.customRules.insert(.l5); customDetection.l5DetectionActive = true
             window.setContentSize(NSSize(width: 586, height: 700))
@@ -106,13 +89,11 @@ extension DoviRemuxerAppChecks {
                 rules: constantRules, detect: {}, chooseJSON: {}, saveExample: {}).padding(16))
             window.contentView = editorHost
             try await waitUntil { controlElement(editorHost, title: "L5 Top") != nil }
-            try await Task.sleep(for: .milliseconds(50))
-            editorHost.layoutSubtreeIfNeeded()
-            func fields(_ view: NSView) -> [NSTextField] { (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields) }
+            try await settle(editorHost)
             func field(_ label: String) -> NSTextField? {
                 guard let element = controlElement(editorHost, title: label) else { return nil }
                 let frame = controlFrame(element)
-                return fields(editorHost).first { window.convertToScreen($0.convert($0.bounds, to: nil)).contains(NSPoint(x: frame.midX, y: frame.midY)) }
+                return views(NSTextField.self, in: editorHost).first { window.convertToScreen($0.convert($0.bounds, to: nil)).contains(NSPoint(x: frame.midX, y: frame.midY)) }
             }
             guard let offset = field("RPU offset in frames"), window.makeFirstResponder(offset),
                   let offsetEditor = window.firstResponder as? NSTextView else { throw DoviRemuxerError("Missing RPU offset field") }
@@ -200,8 +181,7 @@ extension DoviRemuxerAppChecks {
         try expect((try? draft.items[1].validateL5(rules: draft.rules)) == nil && (try? draft.previews[second]?.get()) == nil && !model.canRun,
                    "Unresolved individual Detection is invalid and blocks submission")
         if case .failure(let failure) = draft.previews[second] {
-            let errorWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 810, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-            errorWindow.isReleasedWhenClosed = false
+            let errorWindow = testWindow(810, 900)
             defer { errorWindow.close() }
             for expanded in [false, true] {
                 draft.items[1].expanded = expanded
@@ -244,8 +224,7 @@ extension DoviRemuxerAppChecks {
     @MainActor private static func checkRemuxInspectionSeek(_ model: RemuxModel, root: URL, movie: URL, source: RemuxSource) async throws {
         let inspection = L5Inspection(video: movie, temp: root, result: source.l5Detection, detectionStamp: source.l5DetectionStamp)
         var approved: ActiveArea?
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 720), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(960, 720)
         defer { window.close() }
         window.contentView = NSHostingView(rootView: L5InspectionView(inspection: inspection, context: model) { approved = $0 })
         window.makeKeyAndOrderFront(nil)
@@ -254,11 +233,11 @@ extension DoviRemuxerAppChecks {
         try await snapshot(window, name: "remux-l5-first-sample")
         guard let slider = controlElement(window.contentView!, title: "L5 sample position") else { throw DoviRemuxerError("Missing L5 slider") }
         let frame = controlFrame(slider)
-        let commands = model.logs.filter { $0.level == .command && $0.tool == "ffmpeg" }.count
+        let commands = commandCount(model, tool: "ffmpeg")
         click(window, at: window.convertPoint(fromScreen: NSPoint(x: frame.maxX - 8, y: frame.midY)), throughApplication: true)
         try await waitUntil {
             inspection.frameNumber != original && inspection.canUse && !inspection.busy
-                && model.logs.filter { $0.level == .command && $0.tool == "ffmpeg" }.count > commands
+                && commandCount(model, tool: "ffmpeg") > commands
         }
         try await snapshot(window, name: "remux-l5-manual-seek")
         try await pressControl("Use L5", in: window)

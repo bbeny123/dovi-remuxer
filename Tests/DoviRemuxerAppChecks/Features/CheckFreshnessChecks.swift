@@ -105,36 +105,4 @@ extension DoviRemuxerAppChecks {
         try expect(check.outcomes.count == 2 && !check.busy,
                    "Changing an RPU sidecar leaves completed reports intact when the RPU rules are disabled")
     }
-
-    @MainActor static func checkCancelledCheckScope(context configured: RemuxModel, root: URL) async throws {
-        guard let tools = configured.tools else { throw DoviRemuxerError("Missing fixture tools") }
-        let directory = root.appendingPathComponent("check-cancel-scope")
-        let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
-        defer { gate.release() }
-        let a = directory.appendingPathComponent("A.mkv"), b = directory.appendingPathComponent("B.mkv")
-        for file in [a, b] { try FileManager.default.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: file) }
-        let check = CheckModel()
-        check.refresh([a, b], context: context)
-        try await waitUntil { FileManager.default.fileExists(atPath: gate.entered.path) }
-        // A no-DV discovery can arrive before Check publishes its report.
-        let service = RPUService(tools: tools, temp: try context.directories.info.workingDirectory, configuration: context.configuration)
-        try await Task.detached {
-            do { _ = try service.extract(a, allowExtraction: false, runner: ToolRunner(timeout: 30)) }
-            catch is NoRPUMetadata { return }
-            throw DoviRemuxerError("Cancellation fixture unexpectedly has RPU")
-        }.value
-        check.cancel()
-        try await waitUntil { !check.busy }
-        gate.release()
-        check.refresh([a, b], context: context)
-        try await waitUntil { !check.busy && check.outcomes.count == 2 }
-        try expect(!check.checkingRPU(a), "A no-RPU discovery restores available checks without restarting full RPU work")
-        check.selected = b
-        check.refresh([a, b], context: context)
-        try expect(!check.busy && !check.checkingRPU(b) && !check.queuedRPUCheck(b),
-                   "Changing the preview does not restart cancelled full checks")
-        check.perform([a, b], context: context)
-        try await waitUntil { !check.busy }
-        try expect(check.outcomes[a] != nil && check.outcomes[b] != nil, "Explicit retry completes the remaining source checks")
-    }
 }

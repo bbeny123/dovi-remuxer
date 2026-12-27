@@ -26,17 +26,17 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !info.check.busy }
         try expect(info.check.outcomes[raw[0]]?.rpuUnchecked == false && info.check.outcomes[raw[1]]?.rpuUnchecked == true,
                    "Direct addition authorizes only that source's existing RPU, even when it was already on the list")
-        let beforeSelection = context.logs.filter { $0.level == .command }.count
+        let beforeSelection = commandCount(context)
         info.check.selected = raw[1]; info.check.refresh(info.comparisonSources, context: context)
         try await waitUntil { !info.check.busy }
-        try expect(context.logs.filter { $0.level == .command }.count == beforeSelection,
+        try expect(commandCount(context) == beforeSelection,
                    "Changing the Check preview cannot launch external RPU checks")
         let service = context.rpuServiceFor(context.tools!, temp: try context.directories.info.workingDirectory)
         _ = try service.summary(raw[1], runner: ToolRunner())
         _ = try service.exportMetadata(raw[1], types: RPUExport.allCases, runner: ToolRunner())
         info.check.refresh(info.comparisonSources, context: context)
         try await waitUntil { !info.check.busy && info.check.outcomes[raw[1]]?.rpuUnchecked == false }
-        try expect(context.logs.filter { $0.level == .command }.count == beforeSelection,
+        try expect(commandCount(context) == beforeSelection,
                    "Metadata produced elsewhere completes pending checks from cache without a tool pass")
         try expect(info.acceptDrop([raw[2]], session: context.session), "Direct Check accepts new RPU inputs")
         info.check.refresh(info.comparisonSources, context: context)
@@ -88,11 +88,10 @@ extension DoviRemuxerAppChecks {
 
     @MainActor private static func checkApplicableSections(info: InfoModel, context: RemuxModel, source: URL, compact: Set<CheckGroup>, pendingRPU: Bool = false) async throws {
         info.check.selected = source
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1200, 900)
         defer { window.contentView = nil; window.close() }
         window.contentView = NSHostingView(rootView: CheckView(info: info, context: context, queue: JobQueue()))
-        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
         try await waitUntil {
             window.contentView?.layoutSubtreeIfNeeded()
             return !info.check.busy && controlElement(window.contentView!, title: compact.contains(.audio) ? "No container tracks" : "No RPU in this source") != nil
@@ -120,8 +119,7 @@ extension DoviRemuxerAppChecks {
         let raw = root.appendingPathComponent("Background.bin")
         let fixture = try RPUFixtures.file("cmv2_9_xml_with_l5_rpu.bin")
         try FileManager.default.copyItem(at: fixture, to: raw)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1200, 900, styleMask: [.titled, .resizable])
         defer { gate.release(); context.analysis.cancel(); info.check.cancel(); window.contentView = nil; window.close() }
         window.contentView = NSHostingView(rootView: AppView(model: context, queue: queue,
             section: Binding(get: { navigation.section }, set: { navigation.section = $0 }), info: info))
@@ -161,7 +159,7 @@ extension DoviRemuxerAppChecks {
             return !info.check.busy && report.findings.contains { $0.rule == .filename && $0.status == .skipped }
         }
         guard case .report(let ready) = info.check.outcomes[first] else { throw DoviRemuxerError("Missing updated background Check report") }
-        let commands = context.logs.filter { $0.level == .command }.count
+        let commands = commandCount(context)
         func checkTabVisible(_ view: NSView) -> Bool {
             if let picker = view as? NSSegmentedControl, picker.selectedSegment >= 0,
                picker.label(forSegment: picker.selectedSegment) == "Check" { return true }
@@ -173,7 +171,7 @@ extension DoviRemuxerAppChecks {
             return checkTabVisible(window.contentView!) && !info.check.busy
         }
         guard case .report(let reused) = info.check.outcomes[first] else { throw DoviRemuxerError("Missing reused Check report") }
-        try expect(reused.checkedAt == ready.checkedAt && context.logs.filter { $0.level == .command }.count == commands,
+        try expect(reused.checkedAt == ready.checkedAt && commandCount(context) == commands,
                    "Entering Check reuses the background report without running checks or tools again")
         print("PASS: background Check across Remux/Export/Hybrid, shared probes, SRT rules, queued additions and cached Check entry")
     }

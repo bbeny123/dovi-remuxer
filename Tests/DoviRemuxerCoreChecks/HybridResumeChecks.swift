@@ -2,13 +2,47 @@ import Foundation
 import Synchronization
 import DoviRemuxerCore
 
-func checkHybridResumption(_ root: URL, tools: Tools, runner: ToolRunner, raw: URL) throws {
-    var config = Configuration(); config.tempDirectory = root.appendingPathComponent("resume-temp").path
-    let service = RPUService(tools: tools, temp: config.tempURL, configuration: config)
-    let source = root.appendingPathComponent("Resume.hevc")
-    let rpu = try service.sync(RPUFixtures.file("profile8.bin"), baseFrames: 6, shift: 0, runner: runner)
-    try service.inject(rpu, into: raw, output: source, source: raw, runner: runner)
-    let asset = try Inspector(tools: tools, temp: config.tempURL).inspect(source, runner: runner)
+/// Six DV 8 frames as raw HEVC, with the RPU and the video without it.
+struct HybridResumeFixture {
+    let root: URL, raw: URL, source: URL, rpu: URL, asset: MediaAsset
+    let config: Configuration, tools: Tools, service: RPUService, runner = ToolRunner(timeout: 90)
+
+    init(_ root: URL) throws {
+        self.root = root
+        tools = try Tools(configuration: Configuration())
+        raw = try hybridRaw(root, tools: tools, runner: runner)
+        var config = Configuration(); config.tempDirectory = root.appendingPathComponent("resume-temp").path
+        self.config = config
+        service = RPUService(tools: tools, temp: config.tempURL, configuration: config)
+        source = root.appendingPathComponent("Resume.hevc")
+        rpu = try service.sync(RPUFixtures.file("profile8.bin"), baseFrames: 6, shift: 0, runner: runner)
+        try service.inject(rpu, into: raw, output: source, source: raw, runner: runner)
+        asset = try Inspector(tools: tools, temp: config.tempURL).inspect(source, runner: runner)
+    }
+}
+
+/// Timelines, frame counts and Samples of the same source.
+func checkHybridTimelines(_ root: URL) throws {
+    let fixture = try HybridResumeFixture(root)
+    let (raw, source, rpu, asset, config) = (fixture.raw, fixture.source, fixture.rpu, fixture.asset, fixture.config)
+    let (tools, service, runner) = (fixture.tools, fixture.service, fixture.runner)
+    try checkUnchangedBaseResumption(root, raw: raw, tools: tools, runner: runner)
+    try checkHybridBaseTimeline(root, video: source, tools: tools, runner: runner)
+    try checkHybridMatroskaFrameRate(root, config: config, service: service, runner: runner)
+    try checkHybridHDR10Copy(root, raw: raw, donor: rpu, tools: tools, runner: runner)
+    try checkHybridTrackOnlyAutoShift(root, raw: raw, rpu: rpu, tools: tools, runner: runner)
+    try checkHybridInjectionFrameCount(root, source: source, rpu: rpu, tools: tools, runner: runner)
+    try checkHybridRawSampleFPS(root, source: source, asset: asset, raw: raw, rpu: rpu, service: service, runner: runner)
+    try checkHybridDonorSample(root, base: source, asset: asset, raw: raw, rpu: rpu, service: service, runner: runner)
+    try checkHybridSidecarSample(root, source: source, raw: raw, rpu: rpu, service: service, runner: runner)
+    try checkHybridReorderedSample(root, rpu: rpu, service: service, runner: runner)
+    try checkHybridProfile8Copy(root, raw: raw, tools: tools)
+}
+
+func checkHybridResumption(_ root: URL) throws {
+    let fixture = try HybridResumeFixture(root)
+    let (raw, source, rpu, asset, config) = (fixture.raw, fixture.source, fixture.rpu, fixture.asset, fixture.config)
+    let (tools, service, runner) = (fixture.tools, fixture.service, fixture.runner)
     var options = HybridOptions(input: source, configuration: config)
     options.useDonorRPU = false; options.output = .mkv; options.fps = "24"
     options.remux.outputDirectory = root.appendingPathComponent("resumed")
@@ -103,16 +137,6 @@ func checkHybridResumption(_ root: URL, tools: Tools, runner: ToolRunner, raw: U
     try checkResumedGenerateCleanup(root, source: source, rpu: rpu, tools: tools, runner: runner)
     try checkPublishedHybridReuse(root, source: source, tools: tools, runner: runner)
     try checkResumedHEVCCleanup(root, source: source, tools: tools, runner: runner)
-    try checkUnchangedBaseResumption(root, raw: raw, tools: tools, runner: runner)
-    try checkHybridBaseTimeline(root, video: source, tools: tools, runner: runner)
-    try checkHybridMatroskaFrameRate(root, config: config, service: service, runner: runner)
-    try checkHybridHDR10Copy(root, raw: raw, donor: rpu, tools: tools, runner: runner)
-    try checkHybridTrackOnlyAutoShift(root, raw: raw, rpu: rpu, tools: tools, runner: runner)
-    try checkHybridInjectionFrameCount(root, source: source, rpu: rpu, tools: tools, runner: runner)
-    try checkHybridRawSampleFPS(root, source: source, asset: asset, raw: raw, rpu: rpu, service: service, runner: runner)
-    try checkHybridDonorSample(root, base: source, asset: asset, raw: raw, rpu: rpu, service: service, runner: runner)
-    try checkHybridSidecarSample(root, source: source, raw: raw, rpu: rpu, service: service, runner: runner)
-    try checkHybridReorderedSample(root, rpu: rpu, service: service, runner: runner)
     print("✓ Backward resumption from Hybrid HEVC and Mux MKV passed with real muxers and missing upstream artifacts.")
 }
 
@@ -243,7 +267,7 @@ private func checkHybridMatroskaFrameRate(_ root: URL, config: Configuration, se
                 && timing(remuxed, track: "a:0") == timing(donor, track: "a:0"),
                "Fix RPU preserves both the coarse Base and the finer additional audio PTS")
 
-    options.fps = "24"; options.donorSources = []; options.remux.filename = "Explicit 24"
+    options.fps = " 24\n"; options.donorSources = []; options.remux.filename = "Explicit 24"
     let baseTracks = TrackSelection.apply(to: asset.tracks, audioLanguages: [], srtLanguages: [])
     let explicit = try HybridPlan(base: base, asset: asset, tracks: baseTracks, options: options)
     let cfr = try HybridJob(plan: explicit, tools: tools, service: service, runner: runner).run()[0]

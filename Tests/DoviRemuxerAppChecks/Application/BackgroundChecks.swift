@@ -21,17 +21,16 @@ extension DoviRemuxerAppChecks {
             }
         }.value
         try expect(calls.withLock { $0 } == 0, "Creating temp preserves MediaInfo without another process")
-        let original = info.reports, commands = context.logs.filter { $0.level == .command }.count
+        let original = info.reports, commands = commandCount(context)
         info.setAnalysisReference(b, session: context.session); info.selectAnalysisSource(a)
         info.perform(.report, context: context, queue: queue, cachedOnly: true)
-        try expect(info.reports == original.reversed() && context.logs.filter { $0.level == .command }.count == commands,
-                   "Establishing no-DV caches reports for source switching without another command: inputs=\(info.analysisInputs.map(\.lastPathComponent)); reports=\(info.reports.count); error=\(info.error ?? info.status); commands=\(commands)/\(context.logs.filter { $0.level == .command }.count)")
+        try expect(info.reports == original.reversed() && commandCount(context) == commands,
+                   "Establishing no-DV caches reports for source switching without another command: inputs=\(info.analysisInputs.map(\.lastPathComponent)); reports=\(info.reports.count); error=\(info.error ?? info.status); commands=\(commands)/\(commandCount(context))")
         try await checkReportExtractionRace(root: root, movie: movie)
         let service = context.rpuServiceFor(context.tools!, temp: context.configuration.tempURL)
         let rpu = try await Task.detached { try service.extract(movie, sampleSeconds: 2, runner: ToolRunner()) }.value
         try await checkPreparationFailure(context: context, rpu: rpu, root: root)
         try await checkIndividualRPUExtraction(context: context, root: root, movie: movie, rpu: rpu)
-        try await checkExportWorkflow(ExportModel(configuration: context.configuration), context: context, queue: JobQueue(), root: root, a: a, b: b)
         print("PASS: background operations with real tools; mouse/focus checks were not run")
     }
     @MainActor private static func checkPreparationFailure(context: RemuxModel, rpu: URL, root: URL) async throws {

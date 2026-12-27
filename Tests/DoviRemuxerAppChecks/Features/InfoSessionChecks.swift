@@ -100,6 +100,23 @@ extension DoviRemuxerAppChecks {
                    "A fresh tool session cannot read an older in-flight report from the analysis cache: \(info.error ?? info.status)")
     }
 
+    @MainActor static func checkCancelledReport(context configured: RemuxModel, root: URL) async throws {
+        let folder = root.appendingPathComponent("info-cancelled-report")
+        let (context, gate) = try gatedModel(configured, tool: "mediainfo", root: folder)
+        defer { gate.release() }
+        let info = InfoModel(), queue = JobQueue()
+        info.setInputs([root.appendingPathComponent("A.2024.mkv")], session: SourceSession())
+        info.perform(.report, context: context, queue: queue)
+        try await waitUntil { FileManager.default.fileExists(atPath: gate.entered.path) }
+        info.cancel()
+        try await waitUntil { !info.busy && context.lightRunners.isEmpty }
+        gate.release()
+        try expect(info.reports.isEmpty && info.error == nil, "A cancelled report shows neither a result nor an error")
+        info.perform(.report, context: context, queue: queue)
+        try await waitUntil { !info.busy }
+        try expect(info.reports.first?.isEmpty == false && info.error == nil, "A cancelled report can be read again")
+    }
+
     @MainActor static func checkInfoSourceIdentity(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default
         let directory = root.appendingPathComponent("info-replacement")

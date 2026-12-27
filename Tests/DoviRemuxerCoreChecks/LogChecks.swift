@@ -124,10 +124,10 @@ func checkLogs() throws {
     exec 4<"$4"
     dd bs=1 count=25 <&4 >/dev/null 2>/dev/null
     echo "Processing input video for frame order info..."
-    sleep 1
+    sleep 0.2
     head -c 50 "$4" > "$3"
     echo "Rewriting file with interleaved RPU NALs..."
-    sleep 1
+    sleep 0.2
     head -c 25 "$4" >> "$3"
     sleep 3
     """.write(to: custom, atomically: true, encoding: .utf8)

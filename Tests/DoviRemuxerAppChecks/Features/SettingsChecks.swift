@@ -10,9 +10,8 @@ extension DoviRemuxerAppChecks {
         context.configuration.watcherFolder = root.path
         try context.configuration.save(to: file)
         let saved = try Data(contentsOf: file), paths = context.tools?.paths
-        let previous = ProcessInfo.processInfo.environment["DOVI_REMUXER_CONFIG"]
-        setenv("DOVI_REMUXER_CONFIG", file.path, 1)
-        defer { if let previous { setenv("DOVI_REMUXER_CONFIG", previous, 1) } else { unsetenv("DOVI_REMUXER_CONFIG") } }
+        let restoreConfiguration = useConfiguration(file)
+        defer { restoreConfiguration() }
         let initial = watcher.options
         let stamp = try FileStamp(root.appendingPathComponent("A.2024.mkv"))
         watcher.files = [WatchedFile(stamp: stamp, attempted: stamp, error: "Previous sample failed")]
@@ -132,21 +131,8 @@ extension DoviRemuxerAppChecks {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try #"{"remux":{"srt_languages":["pol"]}}"#.write(to: file, atomically: true, encoding: .utf8)
         var defaults = try Configuration.load(from: file)
-        try expect(defaults.diff.fontSize == 12 && defaults.diff.colorText && !defaults.diff.background && defaults.diff.bold
-                   && !defaults.diff.underline && !defaults.diff.italic, "Partial configuration uses the default diff appearance")
-        try #"{"diff":{"italic":true}}"#.write(to: file, atomically: true, encoding: .utf8)
-        let partial = try Configuration.load(from: file)
-        try expect(partial.diff.italic && partial.diff.fontSize == 12 && partial.diff.colorText && !partial.diff.background
-                   && partial.diff.bold && !partial.diff.underline, "Missing diff fields retain defaults independently")
-        try expect(defaults.comparisonTrim == 100
-                   && defaults.plotTrim == 100
-                   && defaults.comparisonInjectPreset == .cm40 && !defaults.comparisonInjectL4 && !defaults.comparisonInjectDefault
-                   && defaults.comparisonAutoShiftFallback && defaults.wrapText && !defaults.onlyDifferences && defaults.logCollapsed,
-                   "Partial configs use the built-in comparison, text and log defaults")
-        try expect(defaults.sampleLength == 15 && defaults.hybrid.proresEncoder == .videotoolbox && defaults.hybrid.proresProfile == nil
-                   && defaults.subtitleInputFPS == "23.976" && defaults.subtitleTargetFPS == "23.976"
-                   && defaults.l5Preview.initialView == .corners && defaults.watcherFolder.isEmpty,
-                   "Partial configs use the built-in sample, ProRes, Subtitles, L5 and Watcher defaults")
+        var expected = Configuration(); expected.remux.srtLanguages = defaults.remux.srtLanguages
+        try expect(defaults == expected && defaults.remux.srtLanguages == ["pol"], "A partial configuration changes only its own fields")
         defaults.sampleLength = 18.5
         defaults.hybrid.proresEncoder = .software
         defaults.hybrid.proresProfile = 0
@@ -227,9 +213,8 @@ extension DoviRemuxerAppChecks {
                    "Generate initializes the saved ProRes directory, encoder and profile")
         generate.generationOptions.remux.workingFiles.prores.location = .source
 
-        let original = ProcessInfo.processInfo.environment["DOVI_REMUXER_CONFIG"]
-        setenv("DOVI_REMUXER_CONFIG", file.path, 1)
-        defer { if let original { setenv("DOVI_REMUXER_CONFIG", original, 1) } else { unsetenv("DOVI_REMUXER_CONFIG") } }
+        let restoreConfiguration = useConfiguration(file)
+        defer { restoreConfiguration() }
         let model = RemuxModel()
         let export = ExportModel(configuration: model.configuration)
         let comparison = InfoModel(configuration: loaded, comparison: true)
@@ -309,19 +294,7 @@ extension DoviRemuxerAppChecks {
         model.remux.rpu.enabled = false; model.remux.useDetectedL5 = false; model.remux.sampleSeconds = 4
         await model.saveSettings()
         let afterSession = try Configuration.load(from: file)
-        try expect(afterSession.export == defaults.export, "Saving app settings preserves Export defaults independently of session changes")
-        try expect(afterSession.remux == defaults.remux && afterSession.remux.srtLanguages == ["eng"] && afterSession.remux.pgsLanguages == ["pol"]
-                   && afterSession.subfolders && !afterSession.searchSubfoldersIfEmpty && afterSession.createSubfolder,
-                   "Saving settings cannot persist current Remux or shared Subfolders overrides as defaults")
-        try expect(afterSession.comparisonTrim == 20
-                   && afterSession.plotTrim == 40
-                   && afterSession.comparisonInjectPreset == .cm29 && afterSession.comparisonInjectL4
-                   && afterSession.comparisonInjectDefault && afterSession.comparisonCustomInjectLevels == "9,11,254"
-                   && afterSession.tempDirectories == defaults.tempDirectories && afterSession.cleanTempOnExit
-                   && afterSession.rpuLocation == .source && !afterSession.findRPUInOutput
-                   && afterSession.workingFiles.prores.location == .output
-                   && !afterSession.wrapText && afterSession.onlyDifferences && afterSession.logCollapsed,
-                   "Saving app settings preserves defaults independently of session changes")
+        try expect(afterSession == defaults, "Saving settings keeps session changes out of the saved defaults")
         try await checkInitialLog(model)
         print("PASS: startup defaults persist in JSON, support partial configuration, validate input and stay separate from session edits")
     }
@@ -375,8 +348,8 @@ extension DoviRemuxerAppChecks {
         context.directories.working.path = folder.appendingPathComponent("session").path
         context.session.add([source])
         let host = NSHostingView(rootView: AppView(model: context, queue: queue, section: .constant(.remux)))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.makeKeyAndOrderFront(nil)
+        let window = testWindow(1200, 900, content: host)
+        window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         try await waitUntil { !context.remux.items.isEmpty && !context.busy && !context.analysis.busy }
 
@@ -426,17 +399,13 @@ extension DoviRemuxerAppChecks {
     @MainActor private static func checkInitialLog(_ model: RemuxModel) async throws {
         let queue = JobQueue()
         let host = NSHostingView(rootView: AppView(model: model, queue: queue, section: .constant(.remux)))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.orderBack(nil)
+        let window = testWindow(1200, 900, content: host)
+        window.orderBack(nil)
         defer { window.close() }
-        func splitter(_ view: NSView) -> NSSplitView? {
-            if let split = view as? NSSplitView, !split.isVertical { return split }
-            return view.subviews.lazy.compactMap(splitter).first
-        }
-        try await waitUntil { host.layoutSubtreeIfNeeded(); return splitter(host)?.arrangedSubviews.last?.frame.height ?? 900 <= 55 }
-        guard let log = splitter(host)?.arrangedSubviews.last else { throw DoviRemuxerError("Missing log panel") }
+        try await waitUntil { host.layoutSubtreeIfNeeded(); return firstView(NSSplitView.self, in: host, where: { !$0.isVertical })?.arrangedSubviews.last?.frame.height ?? 900 <= 55 }
+        guard let log = firstView(NSSplitView.self, in: host, where: { !$0.isVertical })?.arrangedSubviews.last else { throw DoviRemuxerError("Missing log panel") }
         model.configuration.logCollapsed = false
-        try await Task.sleep(for: .milliseconds(50)); host.layoutSubtreeIfNeeded()
+        try await settle(host)
         try expect(log.frame.height <= 55, "Editing the startup default does not expand the current log")
         click(window, at: log.convert(NSPoint(x: 35, y: log.isFlipped ? 26 : log.bounds.height - 26), to: nil))
         try await waitUntil { host.layoutSubtreeIfNeeded(); return log.frame.height >= 72 }

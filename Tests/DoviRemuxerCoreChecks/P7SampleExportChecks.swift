@@ -3,7 +3,13 @@ import Synchronization
 import DoviRemuxerCore
 
 func checkKnownP7LayeredSamples(_ root: URL, full: URL, tools: Tools, runner: ToolRunner) throws {
-    for name in ["streaming", "joint", "cached-rpu", "completed-full"] {
+    let reference = root.appendingPathComponent("P7-reference.hevc")
+    let bl = reference.appendingPathExtension("BL"), el = reference.appendingPathExtension("EL"), rpu = reference.appendingPathExtension("bin")
+    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", full.path, "-map", "0:v:0", "-t", "0.25", "-c:v", "copy", "-f", "hevc", reference.path]), job: "HEVC reference", stage: "Sample")
+    _ = try runner.run(ToolCommand(tools["dovi_tool"], ["demux", "-b", bl.path, "-e", el.path, reference.path]), job: "HEVC reference", stage: "Demux")
+    _ = try runner.run(ToolCommand(tools["dovi_tool"], ["extract-rpu", "-o", rpu.path, reference.path]), job: "HEVC reference", stage: "RPU")
+    let references: [HEVCLayer: URL] = [.combined: reference, .base: bl, .enhancement: el]
+    for name in ["joint", "cached-rpu", "completed-full"] {
         // Distinct source paths keep each first pass independent of earlier layer decisions.
         let source = root.appendingPathComponent("P7-\(name).hevc")
         try FileManager.default.linkItem(at: full, to: source)
@@ -14,15 +20,9 @@ func checkKnownP7LayeredSamples(_ root: URL, full: URL, tools: Tools, runner: To
         let video = asset.tracks.firstIndex { $0.kind == .video }!
         asset.tracks[video].dvProfile = 7; asset.tracks[video].dvUncertain = false
         var options = ExportOptions(configuration: config)
-        options.kinds = name == "streaming" ? [.hevc] : [.hevc, .rpu]
+        options.kinds = [.hevc, .rpu]
         options.layers = Set(HEVCLayer.allCases); options.sampleSeconds = 0.25
         options.outputDirectory = root.appendingPathComponent("P7-\(name)-outputs")
-        let reference = root.appendingPathComponent("P7-\(name)-reference.hevc")
-        let bl = reference.appendingPathExtension("BL"), el = reference.appendingPathExtension("EL"), rpu = reference.appendingPathExtension("bin")
-        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-map", "0:v:0", "-t", "0.25", "-c:v", "copy", "-f", "hevc", reference.path]), job: "HEVC reference", stage: "Sample")
-        _ = try runner.run(ToolCommand(tools["dovi_tool"], ["demux", "-b", bl.path, "-e", el.path, reference.path]), job: "HEVC reference", stage: "Demux")
-        _ = try runner.run(ToolCommand(tools["dovi_tool"], ["extract-rpu", "-o", rpu.path, reference.path]), job: "HEVC reference", stage: "RPU")
-        let references: [HEVCLayer: URL] = [.combined: reference, .base: bl, .enhancement: el]
         if name == "cached-rpu" { _ = try service.extract(source, sampleSeconds: 0.25, runner: runner) }
         var retained: FileStamp?
         if name == "completed-full" {

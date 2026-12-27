@@ -178,8 +178,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkExtractionCancellation(context: RemuxModel, root: URL, sources: [URL]) async throws {
-        let local = RemuxModel(), queue = JobQueue(), gate = root.appendingPathComponent("extraction-cancellation.hold")
-        local.configuration = context.configuration; local.tools = context.tools
+        let local = modelCopy(context), queue = JobQueue(), gate = root.appendingPathComponent("extraction-cancellation.hold")
         try Data().write(to: gate)
         defer { queue.stopAll(); try? FileManager.default.removeItem(at: gate) }
         let blocker = try queue.enqueue([cancellationTask("extraction-blocker", source: sources[0], root: root, gate: gate)], tools: local.tools!)[0]
@@ -206,10 +205,8 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkQueueLifecycle(context: RemuxModel, root: URL, source: URL) async throws {
-        let local = RemuxModel(), queue = JobQueue(), navigation = CheckNavigation()
-        local.configuration = context.configuration; local.tools = context.tools
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1050, height: 800), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let local = modelCopy(context), queue = JobQueue(), navigation = CheckNavigation()
+        let window = testWindow(1050, 800, styleMask: [.titled, .resizable])
         defer { window.close(); queue.stopAll() }
         window.contentView = NSHostingView(rootView: AppView(model: local, queue: queue,
             section: Binding(get: { navigation.section }, set: { navigation.section = $0 })))
@@ -226,18 +223,16 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkCancellationInterface(context: RemuxModel, root: URL, source: URL) async throws {
-        let local = RemuxModel(), queue = JobQueue(), navigation = CheckNavigation()
-        local.configuration = context.configuration; local.tools = context.tools
+        let local = modelCopy(context), queue = JobQueue(), navigation = CheckNavigation()
         let watcher = WatcherModel(configuration: local.configuration)
         let gate = root.appendingPathComponent("footer-cancellation.hold")
         try Data().write(to: gate)
         let job = try queue.enqueue([cancellationTask("footer", source: source, root: root, gate: gate)], tools: local.tools!)[0]
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1050, height: 800), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1050, 800, styleMask: [.titled, .resizable])
         defer { watcher.stop(); window.close(); queue.stopAll(); try? FileManager.default.removeItem(at: gate) }
         window.contentView = NSHostingView(rootView: AppView(model: local, queue: queue,
             section: Binding(get: { navigation.section }, set: { navigation.section = $0 }), watcher: watcher))
-        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
         try await waitUntil { job.events.contains { $0.message == "cancellation gate ready" } }
         for section in [AppSection.remux, .info, .settings, .queue] {
             try await select(section, window: window, navigation: navigation)
@@ -291,8 +286,7 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkCancelledRPUProcessing(context: RemuxModel, root: URL, source: URL) async throws {
-        let local = RemuxModel(), queue = JobQueue(), fm = FileManager.default
-        local.configuration = context.configuration; local.tools = context.tools
+        let local = modelCopy(context), queue = JobQueue(), fm = FileManager.default
         let model = InfoModel(configuration: local.configuration, comparison: true)
         let fixture = try RPUFixtures.file("cmv2_9_xml_with_l5_rpu.bin")
         let inputs = (0..<3).map { root.appendingPathComponent("cancel-compare-\($0).bin") }
@@ -303,8 +297,7 @@ extension DoviRemuxerAppChecks {
         let gate = root.appendingPathComponent("processing-cancellation.hold")
         try Data().write(to: gate)
         let blocker = try queue.enqueue([cancellationTask("processing-blocker", source: source, root: root, gate: gate)], tools: local.tools!)[0]
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1100, 800)
         defer { window.close(); model.cancel(); queue.stopAll(); try? fm.removeItem(at: gate) }
         // A pending export can reserve a file already published during an earlier attempt.
         let export = try JobTask(kind: "Export", input: source, sources: [source], outputs: [inputs[2]], temp: root) { _, _ in [] }

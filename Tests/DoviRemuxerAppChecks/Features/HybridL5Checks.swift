@@ -14,36 +14,25 @@ extension DoviRemuxerAppChecks {
         let source = root.appendingPathComponent("l5-bars.mkv")
         info.tab = .cuts
         navigation.section = .hybrid
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 1000),
-            styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = testWindow(1200, 1000, styleMask: [.titled, .closable])
+        func l5Picker() -> NSPopUpButton? { firstView(NSPopUpButton.self, in: window.contentView!) { $0.accessibilityLabel() == "L5 source" } }
+        func l6Picker() -> NSPopUpButton? { firstView(NSPopUpButton.self, in: window.contentView!) { $0.accessibilityLabel() == "L6 source" } }
+        func rpuSelector() -> NSSegmentedControl? { firstView(NSSegmentedControl.self, in: window.contentView!) { $0.accessibilityLabel() == "RPU source" } }
         defer { window.close(); context.cancelLightOperations() }
         window.contentView = NSHostingView(rootView: AppView(model: context, queue: queue,
             section: Binding(get: { navigation.section }, set: { navigation.section = $0 }), info: info, hybrid: hybrid)
             .preferredColorScheme(.dark))
         window.makeKeyAndOrderFront(nil)
-        try await waitUntil { l5Picker(window.contentView!)?.title == "Detection" }
+        try await waitUntil { l5Picker()?.title == "Detection" }
         try expect(["L5 not detected", "Extract RPU to preview L6 values."].allSatisfy { controlElement(window.contentView!, title: $0) == nil },
                    "Hybrid without sources shows no L5 warning or L6 extraction hint")
         hybrid.setOperation(.generateInject)
         try await waitUntil {
             ["Detect", "Inspect L5"].allSatisfy { title in
-                controlElement(window.contentView!, title: title, role: .button).flatMap { controlAttribute($0, "isAccessibilityEnabled") as? Bool } == false
+                isEnabled(controlElement(window.contentView!, title: title, role: .button)) == false
             }
         }
         hybrid.setBase(source, context: context)
-        func l5Picker(_ view: NSView) -> NSPopUpButton? {
-            if let picker = view as? NSPopUpButton, picker.accessibilityLabel() == "L5 source" { return picker }
-            return view.subviews.lazy.compactMap(l5Picker).first
-        }
-        func l6Picker(_ view: NSView) -> NSPopUpButton? {
-            if let picker = view as? NSPopUpButton, picker.accessibilityLabel() == "L6 source" { return picker }
-            return view.subviews.lazy.compactMap(l6Picker).first
-        }
-        func rpuSelector(_ view: NSView) -> NSSegmentedControl? {
-            if let picker = view as? NSSegmentedControl, picker.accessibilityLabel() == "RPU source" { return picker }
-            return view.subviews.lazy.compactMap(rpuSelector).first
-        }
         func checkInspectionButtons(_ sheet: NSWindow, samples: Bool) throws {
             sheet.contentView?.layoutSubtreeIfNeeded()
             let titles = ["Close", "Use L5", "Add sample"]
@@ -67,11 +56,11 @@ extension DoviRemuxerAppChecks {
 
         }
         try await waitUntil { !hybrid.busy && !hybrid.analyzing && !context.analysis.busy }
-        try await waitUntil { l5Picker(window.contentView!)?.title == "Detection" }
+        try await waitUntil { l5Picker()?.title == "Detection" }
         try await waitUntil { controlElement(window.contentView!, title: "L5 not detected") != nil }
         // Native menus may still show the previous availability while SwiftUI applies the new metadata.
         try await waitUntil {
-            let l5 = l5Picker(window.contentView!), l6 = l6Picker(window.contentView!), rpu = rpuSelector(window.contentView!)
+            let l5 = l5Picker(), l6 = l6Picker(), rpu = rpuSelector()
             return hybrid.baseRPUState == .absent
                 && l5?.item(withTitle: "Base")?.isEnabled == false && l5?.item(withTitle: "Donor")?.isEnabled == false
                 && l6?.item(withTitle: "Base")?.isEnabled == false && l6?.item(withTitle: "Donor")?.isEnabled == false
@@ -81,13 +70,13 @@ extension DoviRemuxerAppChecks {
         hybrid.setDonor(root.appendingPathComponent("B.2023.mp4"), context: context)
         try await waitUntil { !hybrid.busy && !hybrid.analyzing && !context.analysis.busy && hybrid.donorRPUState == .absent }
         try await waitUntil {
-            rpuSelector(window.contentView!)?.isEnabled(forSegment: 1) == false
-                && l5Picker(window.contentView!)?.item(withTitle: "Donor")?.isEnabled == false
-                && l6Picker(window.contentView!)?.item(withTitle: "Donor")?.isEnabled == false
+            rpuSelector()?.isEnabled(forSegment: 1) == false
+                && l5Picker()?.item(withTitle: "Donor")?.isEnabled == false
+                && l6Picker()?.item(withTitle: "Donor")?.isEnabled == false
         }
         hybrid.setDonor(nil, context: context)
         try await waitUntil { !hybrid.busy && !hybrid.analyzing && !context.analysis.busy }
-        try expect(l5Picker(window.contentView!)?.selectedItem?.isEnabled == false,
+        try expect(l5Picker()?.selectedItem?.isEnabled == false,
                    "An App Settings Detection default remains visible but cannot be selected manually")
         try await pressControl("Inspect L5", in: window)
         try await waitUntil { window.attachedSheet != nil }
@@ -97,12 +86,10 @@ extension DoviRemuxerAppChecks {
         try await snapshot(manual, name: "hybrid-manual-l5-sheet")
         // The initial frame's own capture must be logged before counting commands.
         try await waitUntil { controlElement(manual.contentView!, title: "Frame: 00:00:02.000 · 128 × 96") != nil }
-        let beforeSave = context.logs.filter { $0.level == .command && $0.tool == "ffmpeg" }.count
+        let beforeSave = commandCount(context, tool: "ffmpeg")
         try await pressControl("Add sample", in: manual)
         try await waitUntil { controlElement(manual.contentView!, title: "1", role: .button) != nil }
-        try await waitUntil { controlElement(manual.contentView!, title: "Add sample", role: .button).flatMap {
-            controlAttribute($0, "isAccessibilityEnabled") as? Bool
-        } == false }
+        try await waitUntil { isEnabled(controlElement(manual.contentView!, title: "Add sample", role: .button)) == false }
         try expect(controlElement(manual.contentView!, title: "2", role: .button) == nil
                    && controlElement(manual.contentView!, title: "Frame: 00:00:02.000 · 128 × 96") != nil,
                    "Saving retains the displayed frame and disables addition of the same keyframe")
@@ -112,7 +99,7 @@ extension DoviRemuxerAppChecks {
                    "Removing the last sample preserves its preview")
         try await pressControl("Add sample", in: manual)
         try await waitUntil { controlElement(manual.contentView!, title: "1", role: .button) != nil }
-        try expect(context.logs.filter { $0.level == .command && $0.tool == "ffmpeg" }.count == beforeSave,
+        try expect(commandCount(context, tool: "ffmpeg") == beforeSave,
                    "Adding, removing and re-adding samples do not invoke FFmpeg")
         try await pressControl("Use L5", in: manual)
         try await waitUntil { window.attachedSheet == nil }
@@ -121,8 +108,8 @@ extension DoviRemuxerAppChecks {
                    "Inspect without detection captures a frame and applies output L5")
         try expect(navigation.section == .hybrid && info.tab == .cuts && info.captured == nil,
                    "Hybrid inspection leaves navigation and the independent Info workspace untouched")
-        try await waitUntil { l5Picker(window.contentView!)?.title == "Constant" }
-        try expect(l5Picker(window.contentView!)?.itemTitles.contains("Detection") == false,
+        try await waitUntil { l5Picker()?.title == "Constant" }
+        try expect(l5Picker()?.itemTitles.contains("Detection") == false,
                    "Leaving the Detection default removes it from the session choices")
 
         hybrid.detectL5(analysis: false, context: context)
@@ -132,9 +119,9 @@ extension DoviRemuxerAppChecks {
             try await checkL5FullZoom(frame: frame, source: source)
             try await checkL5PreviewLayout(frame: frame, source: source)
         }
-        try await waitUntil { l5Picker(window.contentView!)?.title == "Detected" }
+        try await waitUntil { l5Picker()?.title == "Detected" }
         hybrid.options.fix.area = ActiveArea()
-        guard let picker = l5Picker(window.contentView!) else { throw DoviRemuxerError("Missing L5 source picker") }
+        guard let picker = l5Picker() else { throw DoviRemuxerError("Missing L5 source picker") }
         picker.selectItem(withTitle: "Constant"); NSApp.sendAction(picker.action!, to: picker.target, from: picker)
         try expect(hybrid.options.fix.l5Mode == .manual && hybrid.options.fix.area == area,
                    "Choosing Constant after Detect starts from the detected margins")
@@ -150,14 +137,14 @@ extension DoviRemuxerAppChecks {
         hybrid.generationOptions.separateAnalysisL5 = true
         hybrid.options.fix.l5Mode = .manual; hybrid.options.fix.area = ActiveArea(top: 2)
         let outputArea = hybrid.options.fix.area
-        try await waitUntil { l5Picker(window.contentView!)?.title == "Detected" }
-        let commandCount = context.logs.filter { $0.level == .command && $0.tool == "ffmpeg" }.count
+        try await waitUntil { l5Picker()?.title == "Detected" }
+        let captures = commandCount(context, tool: "ffmpeg")
         try await pressControl("Inspect L5", in: window)
         try await waitUntil { window.attachedSheet != nil }
         guard let analysis = window.attachedSheet else { throw DoviRemuxerError("Missing Analysis L5 sheet") }
         try checkInspectionButtons(analysis, samples: true)
         try await snapshot(analysis, name: "hybrid-analysis-l5-sheet")
-        try expect(context.logs.filter { $0.level == .command && $0.tool == "ffmpeg" }.count == commandCount
+        try expect(commandCount(context, tool: "ffmpeg") == captures
                    && controlElement(analysis.contentView!, title: "L5 frame number") != nil,
                    "Hybrid inspection opens the first detected sample without recapturing")
         try await pressControl("Use L5", in: analysis)
@@ -183,8 +170,8 @@ extension DoviRemuxerAppChecks {
         guard let backdrop = window.attachedSheet else { throw DoviRemuxerError("Missing L5 sheet for outside click") }
         SimulatedFocus.setActive(false)
         try await Task.sleep(for: .milliseconds(50))
-        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
-        try await waitUntil { NSApp.isActive && backdrop.isKeyWindow }
+        SimulatedFocus.setActive(true)
+        try expect(backdrop.isKeyWindow, "Returning to the app gives focus back to the sheet")
         try expect(window.attachedSheet === backdrop, "Returning to the app preserves the open L5 inspector")
         click(window, at: window.convertPoint(fromScreen: NSPoint(x: backdrop.frame.midX, y: backdrop.frame.midY)), throughApplication: true)
         try await Task.sleep(for: .milliseconds(150))
@@ -212,12 +199,12 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { navigation.section == .settings }
         try await pressControl("Settings", in: window, role: .button)
         try await waitUntil { navigation.section == .hybrid }
-        let beforeReopen = context.logs.filter { $0.level == .command && $0.tool == "ffmpeg" }.count
+        let beforeReopen = commandCount(context, tool: "ffmpeg")
         try await pressControl("Inspect L5", in: window)
         try await waitUntil { window.attachedSheet != nil }
         guard let restored = window.attachedSheet else { throw DoviRemuxerError("Missing restored L5 sheet") }
         try await waitUntil { controlElement(restored.contentView!, title: "Frame: 00:00:02.000 · 128 × 96") != nil }
-        try expect(context.logs.filter { $0.level == .command && $0.tool == "ffmpeg" }.count == beforeReopen,
+        try expect(commandCount(context, tool: "ffmpeg") == beforeReopen,
                    "Reopening after outside click restores the last frame without FFmpeg")
         let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: restored.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!

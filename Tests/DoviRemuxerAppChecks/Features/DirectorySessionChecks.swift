@@ -17,8 +17,8 @@ extension DoviRemuxerAppChecks {
         let export = ExportModel(configuration: context.configuration), hybrid = HybridModel(configuration: context.configuration)
         let queue = JobQueue()
         let host = NSHostingView(rootView: AppView(model: context, queue: queue, section: .constant(.remux), export: export, hybrid: hybrid))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
+        let window = testWindow(1200, 900, content: host)
+        window.orderFront(nil)
         defer { window.close() }
         try await waitUntil { export.queue === queue }
         try expect(try context.remux.tempPath.isEmpty && export.tempPath.isEmpty && hybrid.tempPath.isEmpty

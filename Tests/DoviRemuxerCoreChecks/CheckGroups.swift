@@ -5,16 +5,14 @@ import Synchronization
 /// Media checks that own their fixtures. Each runs in its own process with separate App data, several at a time.
 /// The longest come first so that they do not extend the end of the run.
 private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL, URL?) throws -> Void)] = [
-    ("hybrid-generate", false, { folder, _ in try checkHybridGenerate(fixtureDirectory(in: folder.path, prefix: "hybrid-generate-")) }),
-    ("remux-rpu", false, { try checkRemuxRPU(fixtureDirectory(in: $0.path, prefix: "remux-rpu-"), felMovie: $1) }),
+    ("hevc-exports", true, { try checkHEVCExports($0, source: $1!) }),
+    ("remux-rpu-files", false, { try checkRemuxRPUWorkingFiles($0, felMovie: $1) }),
     ("fel", true, { folder, sample in
         try TemporaryStorage.prepare(folder)
         try checkGenerateFEL(folder, source: sample!, service: sampleService(folder))
     }),
-    ("exports", true, { folder, sample in
-        let service = try sampleService(folder), runner = ToolRunner()
-        try checkExports(folder, source: sample!, referenceRPU: service.extract(sample!, sampleSeconds: 2, runner: runner), service: service, runner: runner)
-    }),
+    ("hybrid-timelines", false, { folder, _ in try checkHybridTimelines(folder) }),
+    ("hybrid-resume", false, { folder, _ in try checkHybridResumption(folder) }),
     ("workspace", false, { folder, _ in
         try checkTemporaryStorage(folder)
         try checkMediaRead(folder)
@@ -44,6 +42,7 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkGenerateL5Sources(folder, source: source, rpu: rpu, tools: tools)
         try checkTruncatedVideoInputs(folder, source: source, cuts: cuts, rpu: rpu, tools: tools)
     }),
+    ("remux-rpu-timing", false, { folder, _ in try checkRemuxRPUTiming(folder) }),
     ("generate", false, { folder, _ in try checkGenerate(folder) }),
     ("remux", false, { folder, _ in
         try checkRemuxMetadata(folder)
@@ -52,6 +51,8 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkRemuxSubtitleRules(folder)
         try checkRemuxTruncatedSource(folder)
     }),
+    ("hybrid-generate", false, { folder, _ in try checkHybridGenerate(fixtureDirectory(in: folder.path, prefix: "hybrid-generate-")) }),
+    ("remux-rpu", false, { folder, _ in try checkRemuxRPU(folder) }),
     ("runner", false, { _, _ in
         try checkToolDeadlines()
         try checkLogs()
@@ -60,7 +61,7 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         let runner = ToolRunner(timeout: 45), tools = try Tools(configuration: Configuration())
         let source = try generateSource(folder, tools: tools, runner: runner), cuts = try generateCuts(folder)
         try checkGenerateGeometry(folder, cuts: cuts, tools: tools)
-        try checkExplicitFPSArguments(folder, source: source, cuts: cuts, tools: tools)
+        try checkFPSArguments()
         try checkGeneratedVariableTiming(folder, source: source, cuts: cuts, tools: tools)
     }),
     ("rpu-storage", false, { folder, _ in
@@ -72,6 +73,10 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkRPUSummaryCache(folder, tools: tools, rpu: rpu)
         try checkLevelComparison(service: RPUService(tools: tools, temp: folder), source: RPUFixtures.file("cmv40_full_rpu.bin"))
         try checkFrameCountReuse(folder, source: source, donor: rpu, tools: tools)
+    }),
+    ("exports", true, { folder, sample in
+        let service = try sampleService(folder), runner = ToolRunner()
+        try checkExports(folder, source: sample!, referenceRPU: service.extract(sample!, sampleSeconds: 2, runner: runner), service: service, runner: runner)
     }),
     ("rpu", true, { try checkRPUService($0, source: $1!) })
 ]

@@ -3,7 +3,7 @@ import DoviRemuxerCore
 import Synchronization
 
 func checkHybrid(_ root: URL, source: URL, rpu: URL, service: RPUService, runner: ToolRunner) throws {
-    let log: LogSink = { event in if ProcessInfo.processInfo.environment["DOVI_REMUXER_VERBOSE_CHECKS"] == "1" { FileHandle.standardError.write(Data((event.text + "\n").utf8)) } }
+    let log = verboseLog
     let tools = service.tools, count = try service.summary(rpu, runner: runner, log: log).frames
     let zero = try service.edit(rpu, json: Data(#"{"active_area":{"presets":[{"id":0,"top":0,"bottom":0,"left":0,"right":0}],"edits":{"all":0}}}"#.utf8), runner: runner, log: log)
     let letterboxed = try service.edit(rpu, json: Data(#"{"active_area":{"presets":[{"id":0,"top":276,"bottom":276,"left":0,"right":0}],"edits":{"all":0}}}"#.utf8), runner: runner, log: log)
