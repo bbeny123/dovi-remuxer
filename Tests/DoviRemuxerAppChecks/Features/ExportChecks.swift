@@ -306,6 +306,16 @@ extension DoviRemuxerAppChecks {
         try expect(export.add([changed], context: context), "A changed input can be refreshed")
         try await waitUntil { !export.busy }
         try expect(export.items.first { $0.url == changed }?.trackIDs == [] && resets() == 0, "Manual choices survive a new date on the same tracks")
+        let intact = try Data(contentsOf: changed)
+        try Data("Being rewritten".utf8).write(to: changed)
+        _ = export.add([changed], context: context)
+        try await waitUntil { !export.busy }
+        try expect(export.items.first { $0.url == changed }?.status == .failed, "A file being rewritten cannot be read")
+        try intact.write(to: changed)
+        _ = export.add([changed], context: context)
+        try await waitUntil { !export.busy }
+        try expect(export.items.first { $0.url == changed }?.status == .ready
+                   && export.items.first { $0.url == changed }?.trackIDs == [] && resets() == 0, "Manual choices survive a failed read of the same tracks")
         func dropAudio(_ file: URL) throws {
             let replacement = root.appendingPathComponent("replacement.mkv")
             _ = try ToolRunner(timeout: 20).run(ToolCommand(context.tools!["ffmpeg"], ["-v", "error", "-y", "-i", a.path, "-map", "0:v:0", "-map", "0:a:0",

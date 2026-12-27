@@ -213,7 +213,7 @@ import DoviRemuxerCore
             } catch {
                 guard tools === context.tools else { return choicesReset }
                 if let index = items.firstIndex(where: { $0.url == input && $0.inclusion === inclusion }) {
-                    items[index].asset = nil; items[index].status = .failed; items[index].error = error.localizedDescription
+                    items[index].status = .failed; items[index].error = error.localizedDescription
                 }
             }
         }

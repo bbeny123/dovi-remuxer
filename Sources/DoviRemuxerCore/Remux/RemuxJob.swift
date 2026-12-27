@@ -88,19 +88,17 @@ public final class RemuxJob: Sendable {
             try encoder.encode(checkpoint).write(to: checkpointURL, options: .atomic)
         }
         func save() throws { try encoder.encode(checkpoint).write(to: checkpointURL, options: .atomic) }
-        let fileLog = try JobFileLog(folder.appendingPathComponent("job.log"))
-        let forward: LogSink = { event in fileLog.append(event); log(event) }
         let subtitleDirectory = folder.appendingPathComponent("subtitles-" + UUID().uuidString)
         func prepareSubtitles() throws -> RemuxSubtitles.Prepared {
-            try RemuxSubtitles.prepare(for: plan, directory: subtitleDirectory, tools: tools, runner: runner, log: forward)
+            try RemuxSubtitles.prepare(for: plan, directory: subtitleDirectory, tools: tools, runner: runner, log: log)
         }
         func emit(_ stage: String, _ level: LogLevel, _ message: String) {
-            forward(LogEvent(job: plan.output.lastPathComponent, stage: stage, source: plan.output, level: level, message: message))
+            log(LogEvent(job: plan.output.lastPathComponent, stage: stage, source: plan.output, level: level, message: message))
         }
         var needsTitleTagCleanup = false
         func validateOutput(_ url: URL, mp4WritingApplication: String? = nil) throws {
             needsTitleTagCleanup = try validate(url, plan: plan, omitting: checkpoint.omittedSubtitles ?? [],
-                                                mp4WritingApplication: mp4WritingApplication, log: forward)
+                                                mp4WritingApplication: mp4WritingApplication, log: log)
         }
         try runner.checkCancellation()
         for warning in request.warnings { emit(LogStage.plan, .warning, warning) }
@@ -146,7 +144,7 @@ public final class RemuxJob: Sendable {
                             checkpoint.workingFile = try WorkingFileReceipt(key: original.workingFileKey, kind: .muxMKV,
                                 inputs: inputs + [execution.mux.executable, preparation.command.executable].map(FileStamp.init), toolPaths: tools.paths)
                             try save()
-                        }, checkInputs: checkInputs, log: forward)
+                        }, checkInputs: checkInputs, log: log)
                     }
                     // Only a new mux consumes these generated inputs; a saved mux can resume without them.
                     defer { try? FileManager.default.removeItem(at: subtitleDirectory) }
@@ -163,12 +161,12 @@ public final class RemuxJob: Sendable {
                         chapters: chapters.map { URL(fileURLWithPath: $0.path) }, writingApplication: execution.writingApplication,
                         writeColorRecord: execution.writeColorRecord,
                         mkvTimestampScale: try execution.mkvTimestampScale?.forMuxing(subtitles.plan, runner: runner))
-                    try RemuxMux.run(mux, tools: tools, runner: runner, job: plan.output, stage: LogStage.mux, source: plan.output, log: forward)
+                    try RemuxMux.run(mux, tools: tools, runner: runner, job: plan.output, stage: LogStage.mux, source: plan.output, log: log)
                     try runner.checkCancellation()
                     try checkMuxInputs()
                     try checkInputs()
                     if let video = plan.videoNeedingMP4DVRecord {
-                        try MP4DolbyVision.restore(in: partial, using: video, directory: folder, tools: tools, runner: runner, log: forward)
+                        try MP4DolbyVision.restore(in: partial, using: video, directory: folder, tools: tools, runner: runner, log: log)
                         try checkInputs()
                     }
                     if plan.format == .mp4, plan.restoresMP4DV || request.options.replacementVideoMetadata != nil,
@@ -188,7 +186,7 @@ public final class RemuxJob: Sendable {
             if checkpoint.published == nil {
                 if plan.format == .mkv, !checkpoint.metadataWritten {
                     // Preserve the actual muxer, even if tools were upgraded before a retry.
-                    let existing = try writingApplication(partial, log: forward)
+                    let existing = try writingApplication(partial, log: log)
                     let prefix = ApplicationIdentity.writingApplication + " + "
                     let label = existing.hasPrefix(prefix) ? existing : prefix + existing
                     var arguments = [partial.path, "--edit", "info", "--set", "writing-application=" + label]
@@ -200,7 +198,7 @@ public final class RemuxJob: Sendable {
                     if needsTitleTagCleanup {
                         if let extractor = tools.paths["mkvextract"] {
                             if let tags = try RemuxMKVMetadata.titleTags(partial, title: plan.request.options.title,
-                                                                        extractor: extractor, runner: runner, log: forward) {
+                                                                        extractor: extractor, runner: runner, log: log) {
                                 try tags.write(to: tagFile, options: .atomic)
                                 arguments += ["--tags", "all:" + tagFile.path]
                             }
@@ -213,8 +211,8 @@ public final class RemuxJob: Sendable {
                     // A retry validates and edits this same completed mux instead of remuxing it.
                     checkpoint.editingMetadata = true
                     try save()
-                    _ = try runner.run(edit, job: plan.output.lastPathComponent, stage: localized("Writing application"), source: plan.output, log: forward)
-                    guard try writingApplication(partial, defaultDuration: execution.mkvDefaultDuration, log: forward) == label else {
+                    _ = try runner.run(edit, job: plan.output.lastPathComponent, stage: localized("Writing application"), source: plan.output, log: log)
+                    guard try writingApplication(partial, defaultDuration: execution.mkvDefaultDuration, log: log) == label else {
                         throw DoviRemuxerError(localized("Output did not preserve the writing application."))
                     }
                     checkpoint.muxed = try FileStamp(partial)
@@ -440,18 +438,4 @@ private struct Checkpoint: Codable {
     var workingFile: WorkingFileReceipt?
     var omittedSubtitles: [String]?
     var copies: [String: FileStamp] = [:]
-}
-
-private final class JobFileLog: @unchecked Sendable {
-    private let lock = NSLock()
-    private let handle: FileHandle
-    init(_ url: URL) throws {
-        if !FileManager.default.fileExists(atPath: url.path) { _ = FileManager.default.createFile(atPath: url.path, contents: nil) }
-        handle = try FileHandle(forWritingTo: url)
-        try handle.seekToEnd()
-    }
-    deinit { try? handle.close() }
-    func append(_ event: LogEvent) {
-        lock.withLock { try? handle.write(contentsOf: Data((event.time.ISO8601Format() + " " + event.text + "\n").utf8)) }
-    }
 }

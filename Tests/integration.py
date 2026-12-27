@@ -175,8 +175,6 @@ def check_mkv(work):
     assert not out.exists() and not (root / "temp").exists()
     result = cli(source, "--output-dir", out, "--subfolder")
     assert executed(result, "Mux / ") == commands
-    job_logs = list((root / "temp").rglob("job.log"))
-    assert len(job_logs) == 1 and all(line[4:] in job_logs[0].read_text() for line in preview.stdout.decode().splitlines() if line.startswith("  $ "))
     output = out / "Example Film" / "Example Film.mkv"
     info = probe(output)
     streams = info["streams"]
