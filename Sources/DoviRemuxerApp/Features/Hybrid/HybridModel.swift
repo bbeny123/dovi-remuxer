@@ -429,11 +429,8 @@ private extension HybridOptions {
     }
     private func selectDrop(_ inputs: [URL], asDonor: Bool, context: RemuxModel, detect: Bool) {
         guard let first = inputs.first else { return }
-        if asDonor {
-            if first == base {
-                if donor != nil { swap(context, detect: detect) }
-            } else { setDonor(first, context: context, detect: detect) }
-        } else {
+        if asDonor { setDonor(first, context: context, detect: detect) }
+        else {
             guard first != donor || base != nil else { return }
             context.session.add(inputs)
             if first == donor {
@@ -771,7 +768,7 @@ private extension HybridOptions {
     func refreshIdentity(_ context: RemuxModel) -> [String] {
         [refreshKey(context), outputSubfolder, String(previewRevision)]
     }
-    func refresh(context: RemuxModel, queue: JobQueue) async {
+    func refresh(context: RemuxModel) async {
         applyL5DetectionSettings(context.configuration.l5Settings)
         guard rpuSource != nil, dualTrackIssue == nil, !busy, !analyzing, !reportChangedSources(), !needsDetection else { return }
         updateCapabilities(context)
@@ -785,7 +782,7 @@ private extension HybridOptions {
         if sameAnalysis, previous != nil, previous == previewInputs, prepared != nil || generationPrepared != nil { return }
         if canResume { return }
         refreshFullShift(context: context)
-        prepare(context: context, queue: queue)
+        prepare(context: context)
     }
     func rpuExtractions() throws -> [RPUExtractionRequest] {
         guard let base else { return [] }
@@ -820,7 +817,7 @@ private extension HybridOptions {
             }
         } catch { self.error = error.localizedDescription }
     }
-    func prepare(context: RemuxModel, queue: JobQueue) {
+    func prepare(context: RemuxModel) {
         guard sourceIssues.isEmpty else { return }
         if operation.generates { prepareGenerate(context: context); return }
         do {
@@ -879,9 +876,9 @@ private extension HybridOptions {
         }
         runner?.cancel()
     }
-    func retryPreview(context: RemuxModel, queue: JobQueue) async {
+    func retryPreview(context: RemuxModel) async {
         previewCancelled = false; lastAutomaticKey = nil
-        await refresh(context: context, queue: queue)
+        await refresh(context: context)
     }
     /// Lets a click made during a short read or preview wait for its result.
     func submitWhenReady(context: RemuxModel, queue: JobQueue) async {

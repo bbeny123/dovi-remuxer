@@ -173,7 +173,7 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !hybrid.busy }
         hybrid.setOperation(.donor); hybrid.options.output = .mkv; hybrid.options.fix.l5Mode = .manual
         hybrid.setShift(0, session: context.session)
-        await hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context)
         try await waitUntil { !hybrid.analyzing }
         try expect(hybrid.canRun(context: context), "Replace RPU is ready for an HDR10 Base: \(hybrid.error ?? hybrid.status)")
         await hybrid.submitWhenReady(context: context, queue: queue)

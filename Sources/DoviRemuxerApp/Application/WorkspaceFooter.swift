@@ -50,7 +50,7 @@ struct WorkspaceFooter: View {
                                         .foregroundStyle(.orange).help(activeInfo.visibleWarnings.joined(separator: "\n"))
                                 } else if !currentFeedback.status.isEmpty { Text(currentFeedback.status.withoutFinalPeriod) }
                                 if section == .hybrid, hybrid.previewCancelled, !hybrid.canResume {
-                                    Button(localized("Retry")) { Task { await hybrid.retryPreview(context: model, queue: queue) } }.controlSize(.small)
+                                    Button(localized("Retry")) { Task { await hybrid.retryPreview(context: model) } }.controlSize(.small)
                                 }
                             }.font(.callout).foregroundStyle(.secondary).lineLimit(1)
                         }

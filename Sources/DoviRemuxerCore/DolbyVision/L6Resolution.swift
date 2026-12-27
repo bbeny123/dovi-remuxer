@@ -26,7 +26,6 @@ extension L6Metadata {
 package struct L6Resolution: Sendable {
     package let value: L6Metadata
     package let source: String
-    let variable: Bool
     package var review = false
     package var approximate = false
 }
@@ -35,7 +34,7 @@ extension RPUService {
     func resolveL6(_ output: URL, base: URL?, donor: URL?, baseVideo: URL?, donorVideo: URL?, outputDirectory: URL?,
                    options: RPUFixOptions, allowExtraction: Bool, donorShift: Int?, frames: Int,
                    runner: ToolRunner, log: @escaping LogSink) throws -> L6Resolution {
-        if options.l6Mode == .constant { return L6Resolution(value: options.l6, source: localized("Constant"), variable: false) }
+        if options.l6Mode == .constant { return L6Resolution(value: options.l6, source: localized("Constant")) }
         func donorRPU() throws -> URL? {
             let source: URL
             if let donor { source = donor }
@@ -56,7 +55,7 @@ extension RPUService {
             guard !result.isEmpty else { return nil }
             // Summaries omit frame positions. Only Run sees the aligned values.
             let approximate = !allowExtraction && result.variable && (shift != 0 || info.frames > frames)
-            return L6Resolution(value: result.value, source: title, variable: result.variable, approximate: approximate)
+            return L6Resolution(value: result.value, source: title, approximate: approximate)
         }
         if options.l6Mode == .base || options.l6Mode == .donor {
             let fromBase = options.l6Mode == .base
@@ -65,7 +64,7 @@ extension RPUService {
                 throw DoviRemuxerError(localized("The selected source has no L6."))
             }
             return L6Resolution(value: result.value.fillingFromL1(cll: 0, fall: 0), source: result.source,
-                                variable: result.variable, review: !result.value.complete, approximate: result.approximate)
+                                review: !result.value.complete, approximate: result.approximate)
         }
         func hdr(_ url: URL?, title: String) throws -> L6Resolution? {
             guard let url, !url.isRPU else { return nil }
@@ -88,7 +87,7 @@ extension RPUService {
             let value = try L6Metadata(minimum: bounded(number(report.luminance, #"(?<=min: )[0-9.]+"#) * 10000),
                 maximum: bounded(number(report.luminance, #"(?<=max: )[0-9.]+"#)), cll: bounded(number(report.maxCLL, #"[0-9]+"#)), fall: bounded(number(report.maxFALL, #"[0-9]+"#)))
             try value.validate()
-            return L6Resolution(value: value, source: title, variable: false)
+            return L6Resolution(value: value, source: title)
         }
         // Lazy loaders avoid reading later sources once a complete higher-priority L6 is found.
         let sources: [() throws -> L6Resolution?] = [
@@ -119,7 +118,7 @@ extension RPUService {
         let review = !hadMastering || !value.complete
         let source = [partial.first?.source, localized("L1 fallback"), review ? localized("Estimated mastering / unknown values — review") : nil].compactMap { $0 }.joined(separator: " · ")
         if review { log(LogEvent(job: output.lastPathComponent, stage: "L6", source: output, level: .warning, message: source)) }
-        return L6Resolution(value: value, source: source, variable: partial.contains(where: \.variable), review: review,
+        return L6Resolution(value: value, source: source, review: review,
                             approximate: partial.contains(where: \.approximate))
     }
 }

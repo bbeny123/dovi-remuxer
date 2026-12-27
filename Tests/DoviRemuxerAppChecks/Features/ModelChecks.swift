@@ -67,7 +67,7 @@ extension DoviRemuxerAppChecks {
         try await checkClearedVideoTitle(context: context, root: root)
         try await checkClippedSubtitleAnchors(context: context, root: root)
         try await checkCheckAvailabilityScope(context: context, root: root)
-        try checkComparisonShiftRestoration(context: context, root: root)
+        try checkComparisonShiftRestoration(root: root)
         try await checkMetadataBatchDeadlines(context: context, root: root)
         try await checkDeferredInheritedSources(context: context, root: root)
         try await checkReplacedBatchSources(context: context, root: root)

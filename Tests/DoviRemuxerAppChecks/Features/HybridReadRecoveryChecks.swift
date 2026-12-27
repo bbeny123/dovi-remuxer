@@ -124,7 +124,7 @@ extension DoviRemuxerAppChecks {
                    "A fresh metadata read after synchronization preserves the retained Base draft")
         hybrid.setOperation(.base)
         try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 10)], ofItemAtPath: base.path)
-        await hybrid.refresh(context: context, queue: JobQueue())
+        await hybrid.refresh(context: context)
         try expect(hybrid.sourceIssues[base]?.contains("Retry") == true && !hybrid.analyzing && !hybrid.canRun(context: context),
                    "A Base changed on disk offers Retry instead of starting a preview")
         hybrid.detect(context, source: base)

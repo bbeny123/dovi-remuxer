@@ -28,3 +28,15 @@ func runHelperCommand(_ arguments: [String]) throws -> Bool {
     }
     return true
 }
+
+/// Runs a tool to build or read test media. Some mkvmerge warnings are expected.
+func fixtureRunner(_ tools: Tools, _ runner: ToolRunner, allowsWarnings: Bool = false) -> (String, [String]) throws -> Data {
+    { tool, arguments in
+        try runner.run(ToolCommand(tools[tool], arguments, allowedExitCodes: allowsWarnings && tool == "mkvmerge" ? [0, 1] : [0]),
+                       job: "Test media", stage: "Fixture", capture: true)
+    }
+}
+func presentationTimes(_ file: URL, _ tools: Tools, _ runner: ToolRunner) throws -> [Substring] {
+    let data = try fixtureRunner(tools, runner)("ffprobe", ["-v", "error", "-select_streams", "V:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", file.path])
+    return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).sorted()
+}

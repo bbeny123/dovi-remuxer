@@ -124,14 +124,6 @@ extension DoviRemuxerAppChecks {
             .frame(width: 1200, height: 650).background(Color(nsColor: .windowBackgroundColor)))
         window.setContentSize(NSSize(width: 1200, height: 650))
         window.contentView?.appearance = NSAppearance(named: .darkAqua)
-        func placeholderAction(_ node: Any) -> NSObject? {
-            guard let node = node as? NSObject else { return nil }
-            if controlAttribute(node, "accessibilityIdentifier") as? String == "analysis-placeholder-action" { return node }
-            for child in controlAttribute(node, "accessibilityChildren") as? [Any] ?? [] {
-                if let found = placeholderAction(child) { return found }
-            }
-            return nil
-        }
         try await waitUntil { info.busy && FileManager.default.fileExists(atPath: started.path) }
         try await waitUntil { progressCount(window.contentView!) > 0 }
         try expect(placeholderAction(window.contentView!) == nil, "Automatic report loading shows a spinner without a read action")

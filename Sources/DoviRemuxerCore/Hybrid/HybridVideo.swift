@@ -139,7 +139,8 @@ extension HybridJob {
     }
     func copyBaseWhileExtractingRPU(store: WorkingFileStore, recipe: String, workspace: TaskWorkspace, preserveTiming: Bool) throws -> FileStamp? {
         let container = plan.base.pathExtension.lowercased()
-        guard let donor = plan.donor, plan.options.useDonorRPU,
+        // Without Donor RPU, only a certain conversion always needs new video.
+        guard plan.options.useDonorRPU ? plan.donor != nil : plan.options.fix.convertP7.converts(plan.asset?.tracks.video),
               plan.resolvedOutput != .rpu, plan.options.remux.sampleSeconds == nil, container != "hevc",
               let video = plan.asset?.tracks.video,
               service.cachedExtraction(plan.base, outputDirectory: store.output) == nil else { return nil }
@@ -151,7 +152,7 @@ extension HybridJob {
            baseProfile == 8 || baseProfile == 7 && container == "mkv" {
             profileCheck = baseProfile
             if plan.options.wholeRPU {
-                guard donor.resolvingSymlinksInPath() != plan.base.resolvingSymlinksInPath() else { return nil }
+                guard let donor = plan.donor, donor.resolvingSymlinksInPath() != plan.base.resolvingSymlinksInPath() else { return nil }
                 // Select BL or combined HEVC using the actual Donor RPU, including when it comes from a sidecar.
                 let stamp = try service.extractedFile(donor, outputDirectory: store.output, runner: runner, log: log)
                 let summary = try service.summary(URL(fileURLWithPath: stamp.path), runner: runner, log: log)

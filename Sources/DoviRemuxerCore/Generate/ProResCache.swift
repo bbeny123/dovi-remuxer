@@ -9,11 +9,6 @@ struct ProResProvenance: Codable, Equatable, Sendable {
     let fps: Double
     let fel: Bool
     static let tag = "dovi_remuxer.provenance"
-    init(plan: GeneratePlan, prepared: GeneratePrepared) throws {
-        version = 1; source = try FileStamp(plan.source).key
-        encoder = plan.options.encoder; profile = plan.options.profile ?? encoder.defaultProfile
-        fps = prepared.fps; fel = prepared.fel && plan.options.reconstructFEL
-    }
     init(plan: GeneratePlan, video: VideoDetails, fel: Bool, profile: Int? = nil) throws {
         version = 1; source = try FileStamp(plan.source).key
         encoder = plan.options.encoder; self.profile = profile ?? plan.options.profile ?? encoder.defaultProfile

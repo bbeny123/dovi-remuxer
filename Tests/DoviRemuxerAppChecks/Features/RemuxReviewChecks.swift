@@ -3,7 +3,7 @@ import DoviRemuxerCore
 @testable import DoviRemuxerApp
 
 extension DoviRemuxerAppChecks {
-    @MainActor static func checkRemuxReview(context: RemuxModel, root: URL, source: URL, window: NSWindow, navigation: CheckNavigation) async throws {
+    @MainActor static func checkRemuxReview(context: RemuxModel, source: URL, window: NSWindow, navigation: CheckNavigation) async throws {
         navigation.section = .remux
         try await waitUntil { !context.busy && context.remux.items.count >= 2 }
         context.remux.sampleSeconds = -1

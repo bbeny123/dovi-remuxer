@@ -63,12 +63,9 @@ extension ExportPlan {
 
     func publishedOriginalRPU(for item: Item) -> FileStamp? {
         guard item.kind == .rpu, options.sampleSeconds == nil,
-              FileManager.default.fileExists(atPath: item.output.path),
-              let folder = try? TemporaryStorage.operationDirectory(input, kind: "rpu-full", root: options.tempDirectory) else { return nil }
+              FileManager.default.fileExists(atPath: item.output.path) else { return nil }
         let output = item.output.resolvingSymlinksInPath().path
-        let besideSource = input.resolvingSymlinksInPath().deletingLastPathComponent()
-        return TaskWorkspace.cachedFiles("RPU", inputs: [input], settings: "full", folder: folder, movedTo: besideSource)
-            .first { $0.path == output }
+        return RPUService.fullExtractions(from: input, temp: options.tempDirectory).first { $0.path == output }
     }
 
     func relocatableStreams(in outputs: Set<URL>, originalRPUKey: String) -> [TaskWorkspace.ExportCheckpoint] {

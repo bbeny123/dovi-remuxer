@@ -111,7 +111,7 @@ extension DoviRemuxerAppChecks {
             guard let document = scroll.documentView else { return false }
             return scroll.documentVisibleRect.maxY >= document.bounds.maxY - 2
         }
-        func wheel(_ distance: Int32, unit: CGScrollEventUnit = .pixel) throws { try scrollLog(scroll, by: distance, unit: unit) }
+        func wheel(_ distance: Int32, unit: CGScrollEventUnit = .pixel) throws { scroll.scrollWheel(with: try scrollWheel(by: distance, unit: unit)) }
         func documentHeight() -> CGFloat { scroll.documentView?.bounds.height ?? 0 }
         try await waitUntil { documentHeight() > scroll.contentSize.height && atBottom() }
         scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.documentVisibleRect.minY - 180))
@@ -233,12 +233,6 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { firstView(NSScrollView.self, in: host)?.documentView != nil }
         guard let scroll = firstView(NSScrollView.self, in: host) else { throw DoviRemuxerError("Missing log scroll view") }
         return scroll
-    }
-
-    @MainActor private static func scrollLog(_ scroll: NSScrollView, by distance: Int32, unit: CGScrollEventUnit) throws {
-        guard let event = CGEvent(scrollWheelEvent2Source: nil, units: unit, wheelCount: 1, wheel1: distance, wheel2: 0, wheel3: 0)
-                .flatMap(NSEvent.init(cgEvent:)) else { throw DoviRemuxerError("Cannot create scroll wheel event") }
-        scroll.scrollWheel(with: event)
     }
 
     @MainActor private static func checkSharedRulesColumn() async throws {

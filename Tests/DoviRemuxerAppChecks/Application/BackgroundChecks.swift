@@ -45,11 +45,11 @@ extension DoviRemuxerAppChecks {
         hybrid.options.fix.editorFile = editor
         _ = try hybrid.plan.get()
         let runners = Set(context.lightRunners.keys), inputs = Set(context.lightInputs.keys)
-        hybrid.prepare(context: context, queue: queue)
+        hybrid.prepare(context: context)
         try expect(hybrid.error != nil && !hybrid.analyzing && Set(context.lightRunners.keys) == runners && Set(context.lightInputs.keys) == inputs,
                    "A missing editor dependency must not leave preparation busy or an orphan runner that blocks shutdown")
         hybrid.options.fix.editorFile = nil
-        hybrid.prepare(context: context, queue: queue)
+        hybrid.prepare(context: context)
         try await waitUntil { !hybrid.analyzing }
         try expect(hybrid.error == nil && hybrid.prepared != nil, "Preparation must work again after correcting the editor input")
     }

@@ -783,9 +783,7 @@ private func checkRemuxSharedRead(_ root: URL, request original: RemuxRequest, t
 private func checkRemuxReplacementFrameRate(_ root: URL, request original: RemuxRequest, rpu: URL,
                                             tools: Tools, runner: ToolRunner, service: RPUService) throws {
     let raw = root.appendingPathComponent("Replacement 30.hevc"), dv = root.appendingPathComponent("Replacement 30 DV.hevc")
-    func run(_ tool: String, _ arguments: [String]) throws -> Data {
-        try runner.run(ToolCommand(tools[tool], arguments), job: "Replacement FPS", stage: "Fixture", capture: true)
-    }
+    let run = fixtureRunner(tools, runner)
     _ = try run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x48:r=30", "-frames:v", "48",
         "-c:v", "libx265", "-pix_fmt", "yuv420p10le",
         "-x265-params", "pools=1:frame-threads=1:log-level=error:keyint=12:scenecut=0:bframes=0", raw.path])

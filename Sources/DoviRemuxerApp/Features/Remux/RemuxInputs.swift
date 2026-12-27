@@ -46,17 +46,7 @@ extension RemuxModel {
         }
         if deferredOnly { remux.deferredInheritance.removeAll() }
         guard !pending.isEmpty else { return }
-        busy = true; readingMetadata = true
-        let runner = ToolRunner(); self.runner = runner
-        Task {
-            defer { finish(runner) }
-            do {
-                try await readRemuxMetadata(tools: tools, runner: runner, sources: pending)
-                if self.runner === runner { statusMessage = nil }
-            } catch is CancellationError {
-                if self.runner === runner { status = localized("Metadata reading cancelled") }
-            } catch { self.error = error.localizedDescription }
-        }
+        startMetadataRead(pending, tools: tools)
     }
 
     @discardableResult func dropInputs(_ urls: [URL], onto target: URL? = nil) -> Bool {

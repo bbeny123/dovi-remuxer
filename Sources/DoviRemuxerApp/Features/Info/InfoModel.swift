@@ -1042,7 +1042,6 @@ struct InfoRPUAvailabilityRequest: Equatable {
                     status = localized("Settings changed — read again"); lastAutomaticKey = nil; return
                 }
                 frameIndex = index; lastAutomaticKey = nil
-                warnings = values.filter(\.shiftFallback).map { $0.source.lastPathComponent + localized(": could not determine shift — using 0") }
                 if comparisonReference == reference && (comparedSource == nil || comparedSource == selected) {
                     comparedSource = selected
                 }

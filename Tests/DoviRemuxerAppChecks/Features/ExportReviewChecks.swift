@@ -186,7 +186,7 @@ extension DoviRemuxerAppChecks {
         try expect(!export.canRun(tools: context.tools), "Replacing the output invalidates the GUI checkpoint")
         export.pictureTimes = "0"
 
-        try await checkRemuxReview(context: context, root: root, source: sources[0], window: window, navigation: navigation)
+        try await checkRemuxReview(context: context, source: sources[0], window: window, navigation: navigation)
         print("PASS: Export per-source analysis, PNG percentages, source conflicts, no-op HEVC and global Export/Remux validation")
     }
 }

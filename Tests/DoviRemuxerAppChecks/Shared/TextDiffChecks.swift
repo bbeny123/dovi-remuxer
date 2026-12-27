@@ -45,8 +45,7 @@ extension DoviRemuxerAppChecks {
             for side in view.textViews.indices {
                 window.makeFirstResponder(view.textViews[side])
                 view.scrollViews[side].flashScrollers()
-                guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -90, wheel2: 0, wheel3: 0),
-                      let event = NSEvent(cgEvent: cg) else { throw DoviRemuxerError("Cannot create a native wheel event") }
+                let event = try scrollWheel(by: -90)
                 view.scrollViews[side].scrollWheel(with: event)
                 host.display(); host.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(20))

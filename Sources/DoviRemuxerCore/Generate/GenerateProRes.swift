@@ -67,7 +67,7 @@ extension GenerateJob {
             return (plan.source, prepared.frames, try FileStamp(plan.source), nil)
         }
         let profile = plan.options.profile ?? plan.options.encoder.defaultProfile
-        let provenance = try ProResProvenance(plan: plan, prepared: prepared)
+        let provenance = try ProResProvenance(plan: plan, video: prepared.video, fel: prepared.fel && plan.options.reconstructFEL)
         let metadata = try provenance.json()
         // Renders without PQ tags used the previous signature.
         let signature = "pq-tags|" + metadata + (plan.options.newProResID.map { "|" + $0.uuidString } ?? "")

@@ -17,7 +17,7 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !hybrid.busy }
         hybrid.generationOptions.encoder = .software; hybrid.generationOptions.profile = 0
         hybrid.generationOptions.reconstructFEL = true
-        hybrid.prepare(context: context, queue: queue)
+        hybrid.prepare(context: context)
         try await waitUntil { !hybrid.analyzing }
         try expect(hybrid.selectedProRes?.needsReview == true && hybrid.generationOptions.profile == 0
                    && hybrid.generationOptions.prores == nil,
@@ -31,7 +31,7 @@ extension DoviRemuxerAppChecks {
             do { _ = try plan.extractRPU(service: service, runner: ToolRunner(timeout: 30)) }
             catch is NoRPUMetadata { }
         }.value
-        hybrid.prepare(context: context, queue: queue)
+        hybrid.prepare(context: context)
         try await waitUntil { !hybrid.analyzing }
         try expect(hybrid.generationPrepared?.prores?.url == borrowed
                    && !hybrid.diskAllocations.contains { $0.name == "ProRes" || $0.name == "BL + EL" },
@@ -47,7 +47,7 @@ extension DoviRemuxerAppChecks {
                 "-movflags", "use_metadata_tags", incompatible.path]), job: "fixture", stage: "fixture")
         }.value
         try FileManager.default.removeItem(at: borrowed)
-        hybrid.prepare(context: context, queue: queue)
+        hybrid.prepare(context: context)
         try await waitUntil { !hybrid.analyzing }
         try expect(!hybrid.proresMovies.isEmpty && hybrid.generationPrepared != nil
                    && hybrid.generationPrepared?.prores == nil && hybrid.selectedProRes == nil
@@ -61,13 +61,13 @@ extension DoviRemuxerAppChecks {
         let customStamp = try FileStamp(custom)
         hybrid.generationOptions.profile = 3
         hybrid.loadProRes(custom)
-        hybrid.prepare(context: context, queue: queue)
+        hybrid.prepare(context: context)
         try await waitUntil { !hybrid.analyzing }
         try expect(hybrid.selectedProRes?.stamp == customStamp && hybrid.selectedProRes?.needsReview == true
                    && hybrid.generationPrepared?.prores?.stamp == customStamp,
                    "An explicitly loaded ProRes with a custom filename and different profile is inspected and marked for review")
         hybrid.selectProRes(nil)
-        hybrid.prepare(context: context, queue: queue)
+        hybrid.prepare(context: context)
         try await waitUntil { !hybrid.analyzing }
         try expect(hybrid.generationOptions.newProResID != nil && hybrid.selectedProRes == nil
                    && hybrid.generationPrepared?.prores == nil && (try FileStamp(custom)) == customStamp,
@@ -107,17 +107,17 @@ extension DoviRemuxerAppChecks {
         if let video = hybrid.asset?.tracks.firstIndex(where: { $0.kind == .video }) { hybrid.asset?.tracks[video].dvProfile = nil }
         await hybrid.refreshWorkingFiles(context: context)
         try expect(hybrid.workingCandidates[.felLayers] == nil, "Borrowed layers stay hidden until FEL is confirmed")
-        hybrid.prepare(context: context, queue: queue)
+        hybrid.prepare(context: context)
         try await waitUntil { !hybrid.analyzing && hybrid.workingCandidates[.felLayers] != nil }
         try expect(hybrid.generationPrepared?.fel == true && hybrid.workingWarning?.contains("BL + EL") == true,
                    "confirmed FEL preparation rescans borrowed layers and shows their provenance warning")
         hybrid.generationOptions.reconstructFEL = false
-        hybrid.prepare(context: context, queue: queue)
+        hybrid.prepare(context: context)
         try await waitUntil { !hybrid.analyzing && hybrid.generationPrepared != nil }
         try expect(!hybrid.workingKinds.contains(.felLayers) && hybrid.workingWarning == nil,
                    "BL-only rendering hides unused FEL layers and their warning")
         hybrid.options.output = .hevc
-        hybrid.prepare(context: context, queue: queue)
+        hybrid.prepare(context: context)
         try await waitUntil { !hybrid.analyzing && hybrid.workingCandidates[.felLayers] != nil }
         try expect(hybrid.workingWarning?.contains("BL + EL") == true,
                    "BL-only video output still reviews borrowed layers whose BL can be injected")

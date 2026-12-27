@@ -103,7 +103,7 @@ extension DoviRemuxerAppChecks {
         }
     }
 
-    @MainActor static func checkComparisonShiftRestoration(context: RemuxModel, root: URL) throws {
+    @MainActor static func checkComparisonShiftRestoration(root: URL) throws {
         let a = root.appendingPathComponent("A.2024.mkv"), b = root.appendingPathComponent("B.2023.mp4")
         let info = InfoModel(comparison: true), session = info.localSession
         session.rememberShift(7, a: a, b: b)

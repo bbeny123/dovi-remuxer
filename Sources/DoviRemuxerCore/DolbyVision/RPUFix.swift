@@ -186,7 +186,7 @@ extension RPUService {
     }
 
     public func fixed(_ prepared: URL, base: URL?, donor: URL?, baseVideo: URL? = nil, donorVideo: URL? = nil, outputDirectory: URL? = nil, options: RPUFixOptions,
-                      allowExtraction: Bool = true, includeConsecutiveEndCuts: Bool = true,
+                      includeConsecutiveEndCuts: Bool = true,
                       donorL5: L5Configuration? = nil, donorL6Shift: Int? = nil, resolvedL5: L5Resolution? = nil,
                       runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> RPUFixed {
         try options.validate()
@@ -232,7 +232,7 @@ extension RPUService {
         let l6Resolution: L6Resolution?
         if options.fixL6 {
             l6Resolution = try resolveL6(output, base: base, donor: donor, baseVideo: baseVideo, donorVideo: donorVideo,
-                                        outputDirectory: outputDirectory, options: options, allowExtraction: allowExtraction,
+                                        outputDirectory: outputDirectory, options: options, allowExtraction: true,
                                         donorShift: donorL6Shift, frames: count, runner: runner, log: log)
         } else { l6Resolution = nil }
 

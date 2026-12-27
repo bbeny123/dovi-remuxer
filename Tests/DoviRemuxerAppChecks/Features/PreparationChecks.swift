@@ -55,11 +55,11 @@ extension DoviRemuxerAppChecks {
         hybrid.setOperation(.transfer); hybrid.options.output = .rpu; hybrid.options.fix.l5Mode = .keep
         // The extraction above can still publish its RPU revision and make the first preview obsolete.
         for _ in 0..<2 where hybrid.prepared == nil {
-            await hybrid.refresh(context: local, queue: queue)
+            await hybrid.refresh(context: local)
             try await waitUntil { !hybrid.analyzing }
         }
         try expect(hybrid.prepared != nil && hybrid.detectedShift == 2, "Automatic preview detects the shift from full RPUs: \(hybrid.error ?? hybrid.status)")
-        await hybrid.refresh(context: local, queue: queue)
+        await hybrid.refresh(context: local)
         try expect(!hybrid.analyzing && hybrid.prepared != nil, "A shift found by the preview does not start a second preview")
         hybrid.setOperation(.generateTransfer)
         hybrid.calculateShift(full: true, context: local, queue: queue)
@@ -69,28 +69,28 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !hybrid.busy }
         hybrid.options.output = .mp4; hybrid.options.fix.l5Mode = .manual
         hybrid.generationOptions.mastering = .p3_1000
-        await hybrid.refresh(context: local, queue: queue)
+        await hybrid.refresh(context: local)
         try await waitUntil { !hybrid.analyzing && hybrid.generationPrepared != nil }
         hybrid.showDonor = true
         guard let audio = hybrid.tracks.firstIndex(where: { $0.kind == .audio && !$0.selected }) else { throw DoviRemuxerError("Missing deselected Donor audio") }
         hybrid.tracks[audio].selected = true
-        await hybrid.refresh(context: local, queue: queue)
+        await hybrid.refresh(context: local)
         try await waitUntil { !hybrid.analyzing && hybrid.generationPrepared == nil && hybrid.error != nil }
         try expect(!hybrid.canRun(context: local) && hybrid.donorTimingNeeded && !hybrid.donorRPUTimingNeeded,
                    "Selecting Donor audio re-evaluates Generate timing and blocks Run until shift is resolved")
         hybrid.setShift(0, session: local.session)
-        await hybrid.refresh(context: local, queue: queue)
+        await hybrid.refresh(context: local)
         try await waitUntil { !hybrid.analyzing && hybrid.generationPrepared != nil }
         try expect(hybrid.detectedShift == nil && local.session.manualShift(base, hybrid.donor!) == 0,
                    "Preparing a manual shift never publishes it as an automatic result")
         hybrid.setSync(.auto, session: local.session)
-        await hybrid.refresh(context: local, queue: queue)
+        await hybrid.refresh(context: local)
         try await waitUntil { !hybrid.analyzing && hybrid.generationPrepared == nil && hybrid.error != nil }
         try expect(try hybrid.generatePlan.get().options.donorShift == nil && !hybrid.canRun(context: local),
                    "Returning to Auto requires Quick/Full/manual when no real automatic alignment exists")
         hybrid.setShift(0, session: local.session)
         hybrid.tracks[audio].selected = false
-        await hybrid.refresh(context: local, queue: queue)
+        await hybrid.refresh(context: local)
         try await waitUntil { !hybrid.analyzing && hybrid.generationPrepared != nil }
         try expect(!hybrid.donorTimingNeeded && hybrid.generationPrepared?.donorShift == nil,
                    "Deselecting Donor audio removes its timing dependency while retaining the manual pair value")
@@ -114,7 +114,7 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !hybrid.busy }
         hybrid.setOperation(.transfer)
         hybrid.options.output = .rpu
-        hybrid.prepare(context: local, queue: queue)
+        hybrid.prepare(context: local)
         try expect(hybrid.analyzing, "Hybrid preparation starts before its input is replaced")
         try Data().write(to: hold)
         hybrid.load(base: replacement, donor: nil, context: local)
@@ -134,7 +134,7 @@ extension DoviRemuxerAppChecks {
         try "0\n2\n4\n".write(to: cuts, atomically: true, encoding: .utf8)
         generate.generationOptions.mastering = .p3_1000; generate.generationOptions.cuts = .file(cuts)
         generate.options.fix.l5Mode = .manual
-        generate.prepare(context: local, queue: queue)
+        generate.prepare(context: local)
         try expect(generate.analyzing, "Generate preparation starts before its input is replaced")
         try Data().write(to: hold)
         local.analysis.retry(replacement, context: local)

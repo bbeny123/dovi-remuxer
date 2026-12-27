@@ -31,9 +31,7 @@ extension DoviRemuxerAppChecks {
                        "Zoomed \(mode.title) stays inside the preview instead of enlarging the Info page: \(document.bounds.height) > \(outer.contentSize.height)")
             guard let inner = firstView(NSScrollView.self, in: document) else { throw DoviRemuxerError("Missing L5 image scroll area") }
             let imageOrigin = inner.contentView.bounds.origin, pageOrigin = outer.contentView.bounds.origin
-            guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -90, wheel2: 0, wheel3: 0),
-                  let event = NSEvent(cgEvent: cg) else { throw DoviRemuxerError("Cannot create L5 scroll event") }
-            inner.scrollWheel(with: event)
+            inner.scrollWheel(with: try scrollWheel(by: -90))
             try await waitUntil { inner.contentView.bounds.origin != imageOrigin }
             try expect(outer.contentView.bounds.origin == pageOrigin && abs(controlFrame(field).midY - before.midY) < 1,
                        "Scrolling \(mode.title) moves pixels while the L5 controls stay fixed")

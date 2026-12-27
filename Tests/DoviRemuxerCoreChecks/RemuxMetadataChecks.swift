@@ -66,9 +66,7 @@ func checkRemuxSampleAudio(_ root: URL) throws {
 func checkTransportVideoChanges(_ root: URL, tools: Tools, runner: ToolRunner, service: RPUService, fixture: URL) throws {
     let folder = root.appendingPathComponent("Changing transport streams")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    func run(_ tool: String, _ arguments: [String]) throws -> Data {
-        try runner.run(ToolCommand(tools[tool], arguments), job: "HEVC transport", stage: "Fixture", capture: true)
-    }
+    let run = fixtureRunner(tools, runner)
     func raw(_ name: String, size: String, frames: Int) throws -> URL {
         let output = folder.appendingPathComponent(name + ".hevc")
         _ = try run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=\(size):r=60", "-frames:v", String(frames),
@@ -122,10 +120,7 @@ func checkRemuxMP4ColorRecord(_ root: URL) throws {
     var rules = BatchRules(configuration: configuration)
     rules.format = .mp4
 
-    func run(_ tool: String, _ arguments: [String]) throws -> Data {
-        try runner.run(ToolCommand(tools[tool], arguments, allowedExitCodes: tool == "mkvmerge" ? [0, 1] : [0]),
-                       job: "MP4 color", stage: "Fixture", capture: true)
-    }
+    let run = fixtureRunner(tools, runner, allowsWarnings: true)
 
     let untagged = root.appendingPathComponent("No color fields.hevc")
     let fullRange = root.appendingPathComponent("Full-range bitstream.hevc")
@@ -156,10 +151,7 @@ func checkRemuxMP4ColorRecord(_ root: URL) throws {
 
 func checkRemuxDVCompatibility(_ root: URL, request original: RemuxRequest, tools: Tools, job: RemuxJob) throws {
     let runner = ToolRunner()
-    func run(_ tool: String, _ arguments: [String]) throws -> Data {
-        try runner.run(ToolCommand(tools[tool], arguments, allowedExitCodes: tool == "mkvmerge" ? [0, 1] : [0]),
-                       job: "DV compatibility", stage: "Fixture", capture: true)
-    }
+    let run = fixtureRunner(tools, runner, allowsWarnings: true)
     func compatibility(_ url: URL) throws -> String {
         let data = try run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries",
                                        "stream_side_data=dv_profile,dv_bl_signal_compatibility_id", "-of", "csv=p=0", url.path])

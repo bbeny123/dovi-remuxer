@@ -47,15 +47,20 @@ extension RemuxModel {
     func detectRemuxSource(_ url: URL) {
         guard !busy, let tools, let source = remux.items.first(where: { $0.url == url }), source.needsAnalysis else { return }
         if source.status == .failed { analysis.retry(url, context: self) }
-        busy = true; readingMetadata = true; error = nil
+        error = nil
+        startMetadataRead([source], missingOnly: true, tools: tools)
+    }
+    func startMetadataRead(_ sources: [RemuxSource], missingOnly: Bool = false, tools: Tools) {
+        busy = true; readingMetadata = true
         let runner = ToolRunner(); self.runner = runner
         Task {
             defer { finish(runner) }
             do {
-                try await readRemuxMetadata(tools: tools, runner: runner, sources: [source], missingOnly: true)
+                try await readRemuxMetadata(tools: tools, runner: runner, sources: sources, missingOnly: missingOnly)
                 if self.runner === runner { statusMessage = nil }
-            } catch is CancellationError { status = localized("Metadata reading cancelled") }
-            catch { self.error = error.localizedDescription }
+            } catch is CancellationError {
+                if self.runner === runner { status = localized("Metadata reading cancelled") }
+            } catch { self.error = error.localizedDescription }
         }
     }
 

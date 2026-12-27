@@ -3,9 +3,7 @@ import DoviRemuxerCore
 
 func checkRemuxSubtitleRules(_ root: URL) throws {
     let tools = try Tools(configuration: Configuration()), runner = ToolRunner()
-    func run(_ tool: String, _ arguments: [String]) throws -> Data {
-        try runner.run(ToolCommand(tools[tool], arguments), job: "Remux subtitle check", stage: "Subtitles", capture: true)
-    }
+    let run = fixtureRunner(tools, runner)
     let subtitles = root.appendingPathComponent("text.pol.srt"), other = root.appendingPathComponent("text.swe.ass")
     let content = "1\n00:00:00,250 --> 00:00:00,800\nFirst line\n\n2\n00:00:01,000 --> 00:00:01,800\nZażółć gęślą\n"
     try content.write(to: subtitles, atomically: true, encoding: .utf8)
@@ -211,9 +209,7 @@ func checkRemuxSubtitleRules(_ root: URL) throws {
 
 private func checkRemuxSampleSubtitles(_ root: URL) throws {
     let tools = try Tools(configuration: Configuration()), runner = ToolRunner()
-    func run(_ tool: String, _ arguments: [String]) throws -> Data {
-        try runner.run(ToolCommand(tools[tool], arguments), job: "Remux subtitle sample", stage: "Fixture", capture: true)
-    }
+    let run = fixtureRunner(tools, runner)
     let untagged = root.appendingPathComponent("Sample subtitles untagged.mkv")
     let source = root.appendingPathComponent("Subtitle's sample.2024.mkv")
     let crossing = root.appendingPathComponent("Subtitle's sample.2024.pol.srt"), late = root.appendingPathComponent("Subtitle's sample.2024.eng.srt")

@@ -85,4 +85,18 @@ extension DoviRemuxerAppChecks {
         if let content = window.contentView, let control = controlElement(content, title: title, role: role) { return control }
         return nil
     }
+
+    @MainActor static func placeholderAction(_ node: Any) -> NSObject? {
+        guard let node = node as? NSObject else { return nil }
+        if controlAttribute(node, "accessibilityIdentifier") as? String == "analysis-placeholder-action" { return node }
+        for child in controlAttribute(node, "accessibilityChildren") as? [Any] ?? [] {
+            if let found = placeholderAction(child) { return found }
+        }
+        return nil
+    }
+    @MainActor static func scrollWheel(by distance: Int32, unit: CGScrollEventUnit = .pixel) throws -> NSEvent {
+        guard let event = CGEvent(scrollWheelEvent2Source: nil, units: unit, wheelCount: 1, wheel1: distance, wheel2: 0, wheel3: 0)
+                .flatMap(NSEvent.init(cgEvent:)) else { throw DoviRemuxerError("Cannot create scroll wheel event") }
+        return event
+    }
 }

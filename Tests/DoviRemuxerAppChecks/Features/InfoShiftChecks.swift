@@ -47,7 +47,7 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !prepared.busy }
         prepared.setOperation(.transfer); prepared.options.output = .rpu
         prepared.options.fix.l5Mode = .manual; prepared.options.fix.fixL6 = false
-        prepared.prepare(context: context, queue: queue)
+        prepared.prepare(context: context)
         try await waitUntil { !prepared.analyzing }
         try expect(prepared.prepared?.automaticShift == 2 && prepared.detectedShift == 2 && context.session.shift(base, donor) == 2,
                    "Hybrid preparation publishes actual alignment consistently for later Generate and Info")
@@ -64,7 +64,7 @@ extension DoviRemuxerAppChecks {
         hybrid.setOperation(.base); hybrid.options.output = .rpu
         hybrid.options.fix.l5Mode = .manual; hybrid.options.fix.fixL6 = false
         hybrid.setSync(.auto, session: context.session)
-        await hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context)
         try await waitUntil { !hybrid.analyzing }
         try expect(hybrid.prepared != nil && service.cachedExtraction(unused) == nil,
                    "Base-only preparation does not wait for or extract an unused Donor RPU")
@@ -109,11 +109,11 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !hybrid.busy }
         hybrid.setOperation(.transfer); hybrid.options.output = .rpu
         hybrid.options.fix.l5Mode = .manual; hybrid.options.fix.fixL6 = false
-        hybrid.prepare(context: context, queue: queue)
+        hybrid.prepare(context: context)
         try await waitUntil { !hybrid.analyzing }
         let warning = "Only 3 of 4 cuts match. Base and Donor may be different versions."
         try expect(hybrid.detectedShift == 2 && hybrid.shiftWarning == warning, "Hybrid reports an automatic shift with a partial match")
-        hybrid.prepare(context: context, queue: queue)
+        hybrid.prepare(context: context)
         try await waitUntil { !hybrid.analyzing }
         try expect(hybrid.shiftWarning == warning, "Reusing the shift keeps its warning")
         let reopened = HybridModel(configuration: context.configuration)

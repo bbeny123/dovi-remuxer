@@ -176,16 +176,16 @@ public final class RPUService: @unchecked Sendable {
     func rememberExport<Value: Sendable>(_ value: Value, stamp: FileStamp) { lock.withLock { parsedExports[stamp] = value } }
 
     /// Validation needs only a prefix, but an existing full RPU is always preferable.
-    public func validationRPU(_ source: URL, outputDirectory: URL? = nil, allowExtraction: Bool = true,
+    public func validationRPU(_ source: URL, outputDirectory: URL? = nil,
                               runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> URL {
         try runner.checkCancellation()
         if source.isRPU { return source }
         if let full = try existingOriginal(source, outputDirectory: outputDirectory, runner: runner, log: log) { return full }
-        return try extract(source, sampleSeconds: 2, outputDirectory: outputDirectory, allowExtraction: allowExtraction, runner: runner, log: log)
+        return try extract(source, sampleSeconds: 2, outputDirectory: outputDirectory, runner: runner, log: log)
     }
-    public func videoFrameCount(_ source: URL, sampleSeconds: Double? = nil, fps: Double = MediaTime.defaultFPS, sampleVideoRate: String? = nil,
+    public func videoFrameCount(_ source: URL, sampleSeconds: Double? = nil, fps: Double = MediaTime.defaultFPS,
                                 runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> Int {
-        try videoFrameCount(source, sample: RPUSample(seconds: sampleSeconds, fps: fps, videoRate: sampleVideoRate), runner: runner, log: log)
+        try videoFrameCount(source, sample: RPUSample(seconds: sampleSeconds, fps: fps), runner: runner, log: log)
     }
 
     func videoFrameCount(_ source: URL, sample: RPUSample?, runner: ToolRunner, log: @escaping LogSink) throws -> Int {
@@ -260,12 +260,9 @@ public final class RPUService: @unchecked Sendable {
         }
     }
 
-    public func cachedExtraction(_ source: URL, sampleSeconds: Double? = nil, fps: Double = MediaTime.defaultFPS, sampleVideoRate: String? = nil,
+    public func cachedExtraction(_ source: URL, sampleSeconds: Double? = nil, fps: Double = MediaTime.defaultFPS,
                                  outputDirectory: URL? = nil) -> URL? {
-        cachedExtraction(source, sample: RPUSample(seconds: sampleSeconds, fps: fps, videoRate: sampleVideoRate), outputDirectory: outputDirectory)
-    }
-    package func cachedExtraction(_ source: URL, sample: RPUSample?, outputDirectory: URL?) -> URL? {
-        cachedExtractionFile(source, sample: sample, outputDirectory: outputDirectory).map { URL(fileURLWithPath: $0.path) }
+        cachedExtractionFile(source, sample: RPUSample(seconds: sampleSeconds, fps: fps), outputDirectory: outputDirectory).map { URL(fileURLWithPath: $0.path) }
     }
 
     /// Directory entries are shared for this lookup only, so newly added sidecars are visible on the next pass.
@@ -285,12 +282,7 @@ public final class RPUService: @unchecked Sendable {
         return results
     }
 
-    func cachedExtractionFile(_ source: URL, sampleSeconds: Double? = nil, fps: Double = MediaTime.defaultFPS,
-                              sampleVideoRate: String? = nil, outputDirectory: URL? = nil, expectedProfile: Int? = nil) -> FileStamp? {
-        cachedExtractionFile(source, sample: RPUSample(seconds: sampleSeconds, fps: fps, videoRate: sampleVideoRate),
-                             outputDirectory: outputDirectory, expectedProfile: expectedProfile)
-    }
-    private static func fullExtractions(from source: URL, temp: URL) -> [FileStamp] {
+    static func fullExtractions(from source: URL, temp: URL) -> [FileStamp] {
         guard let folder = try? TemporaryStorage.operationDirectory(source, kind: "rpu-full", root: temp) else { return [] }
         let besideSource = source.resolvingSymlinksInPath().deletingLastPathComponent()
         return TaskWorkspace.cachedFiles("RPU", inputs: [source], settings: "full", folder: folder, movedTo: besideSource)
@@ -305,9 +297,8 @@ public final class RPUService: @unchecked Sendable {
             || Self.publishedRPUExports(from: source, temp: temp)[rpu] == true
     }
 
-    private func cachedExtractionFile(_ source: URL, sample: RPUSample?, outputDirectory: URL?,
-                                      expectedProfile: Int? = nil,
-                                      sidecars: ((URL, String) -> [URL])? = nil) -> FileStamp? {
+    func cachedExtractionFile(_ source: URL, sample: RPUSample? = nil, outputDirectory: URL?, expectedProfile: Int? = nil,
+                              sidecars: ((URL, String) -> [URL])? = nil) -> FileStamp? {
         guard let stamp = try? FileStamp(source) else { return nil }
         if source.isRPU, sample == nil { return stamp }
         if sample == nil {
@@ -337,8 +328,8 @@ public final class RPUService: @unchecked Sendable {
         return TaskWorkspace.cachedFiles("RPU", inputs: [source], settings: scope, folder: folder).first { $0.path == output.resolvingSymlinksInPath().path }
     }
 
-    public func hasNoRPU(_ source: URL, sampleSeconds: Double? = nil, fps: Double = MediaTime.defaultFPS, sampleVideoRate: String? = nil) -> Bool {
-        hasNoRPU(source, sample: RPUSample(seconds: sampleSeconds, fps: fps, videoRate: sampleVideoRate))
+    public func hasNoRPU(_ source: URL, sampleSeconds: Double? = nil, fps: Double = MediaTime.defaultFPS) -> Bool {
+        hasNoRPU(source, sample: RPUSample(seconds: sampleSeconds, fps: fps))
     }
     package func hasNoRPU(_ source: URL, sample: RPUSample?) -> Bool {
         guard let stamp = try? FileStamp(source) else { return false }

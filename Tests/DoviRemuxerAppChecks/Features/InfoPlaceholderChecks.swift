@@ -34,14 +34,6 @@ extension DoviRemuxerAppChecks {
             .frame(width: 1200, height: 650).background(Color(nsColor: .windowBackgroundColor)))
         window.makeKeyAndOrderFront(nil)
         try await waitUntil { window.isKeyWindow && !info.inputs.isEmpty }
-        func placeholderAction(_ node: Any) -> NSObject? {
-            guard let node = node as? NSObject else { return nil }
-            if controlAttribute(node, "accessibilityIdentifier") as? String == "analysis-placeholder-action" { return node }
-            for child in controlAttribute(node, "accessibilityChildren") as? [Any] ?? [] {
-                if let found = placeholderAction(child) { return found }
-            }
-            return nil
-        }
         for (tab, title) in [(InfoTab.cuts, "Read scene cuts"), (.plots, "Plot RPU metadata"), (.cuts, "Read scene cuts")] {
             info.tab = tab
             try await waitUntil {
@@ -99,7 +91,7 @@ extension DoviRemuxerAppChecks {
         hybrid.options.output = .rpu
         _ = try hybrid.plan.get()
         let hybridStatus = hybrid.status
-        await hybrid.refresh(context: local, queue: queue)
+        await hybrid.refresh(context: local)
         try expect(!hybrid.analyzing && !hybrid.busy && hybrid.status == hybridStatus && local.lightRunners.isEmpty,
                    "Hybrid must not start preparation or footer activity while RPU is missing")
         info.tab = .information

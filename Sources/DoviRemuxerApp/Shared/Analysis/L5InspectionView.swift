@@ -61,8 +61,8 @@ struct L5InspectionView: View {
                 L5LoadingPreview()
             } else {
                 AnalysisPlaceholder(title: localized("Choose a bright scene to check L5"), symbol: "viewfinder", detail: inspection.issue,
-                    busy: inspection.busy, actionTitle: localized("Preview"), action: { inspection.capture(context: context) },
-                    actionDisabled: inspection.busy || context.tools == nil)
+                    actionTitle: localized("Preview"), action: { inspection.capture(context: context) },
+                    actionDisabled: context.tools == nil)
             }
         }.padding(16).frame(width: 960, height: 720)
             .sheetDismissal { dismiss() }

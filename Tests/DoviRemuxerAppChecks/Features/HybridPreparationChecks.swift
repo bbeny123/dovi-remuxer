@@ -35,7 +35,7 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { hybrid.canResume }
         try expect(hybrid.generationIssue(context: context) == nil && hybrid.operationAvailable(.generateInject, context: context),
                    "Restoring cuts and recipe options finds a ready RPU even without cm_analyze")
-        await hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context)
         try expect(hybrid.generationPrepared == nil, "An existing downstream RPU avoids unnecessary Generate preparation")
         try fm.removeItem(at: candidate)
 
@@ -46,7 +46,7 @@ extension DoviRemuxerAppChecks {
         context.tools = availableTools
         await context.reloadSettings()
         try expect(context.settingsError == nil && context.tools === availableTools, "Reload keeps the unchanged tools")
-        await hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context)
         try await waitUntil { hybrid.workingCandidates[.generatedRPU] == nil && !hybrid.analyzing }
         try expect(hybrid.generationPrepared != nil && hybrid.error == nil,
                    "Reload refreshes the vanished RPU and starts ordinary preparation: \(hybrid.error ?? hybrid.status)")
@@ -109,7 +109,7 @@ extension DoviRemuxerAppChecks {
                 try expect(queue.jobs.last?.status == .done, "Generate uses the Base extraction result before preparing the reused ProRes")
             }
         }
-        await hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context)
         do { try await waitUntil { fm.fileExists(atPath: gate.entered.path) } }
         catch { throw DoviRemuxerError("\(scenario) did not reach the preparation gate: \(hybrid.error ?? hybrid.status)") }
         if changesMovie { try checkEmptyBaseProbe(hybrid, context: context, queue: queue) }
@@ -123,11 +123,11 @@ extension DoviRemuxerAppChecks {
         gate.release()
         try await waitUntil { !hybrid.analyzing }
         if cancelled {
-            await hybrid.refresh(context: context, queue: queue)
+            await hybrid.refresh(context: context)
             try expect(!hybrid.analyzing && hybrid.prepared == nil && hybrid.generationPrepared == nil && hybrid.error == nil,
                        "Cancelled preparation does not restart after its JSON changed: \(hybrid.error ?? hybrid.status)")
             try expect(hybrid.previewCancelled, "A cancelled preparation offers Retry")
-            await hybrid.retryPreview(context: context, queue: queue)
+            await hybrid.retryPreview(context: context)
             try await waitUntil { !hybrid.analyzing }
             try expect(!hybrid.previewCancelled && (generating ? hybrid.generationPrepared != nil : hybrid.prepared != nil),
                        "Retry completes the cancelled preparation: \(hybrid.error ?? hybrid.status)")
@@ -141,7 +141,7 @@ extension DoviRemuxerAppChecks {
         try expect(hybrid.prepared == nil && hybrid.generationPrepared == nil && (changesPolicy ? hybrid.error == nil : hybrid.error?.contains("changed") == true),
                    "\(scenario) refuses obsolete same-path preview dependencies: \(hybrid.error ?? hybrid.status)")
         // Mirrors HybridView's refresh when preparation becomes idle.
-        await hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context)
         try await checkPreviewSurvivesRenaming(hybrid, context: context, queue: queue, root: root)
         if changesMovie {
             try expect(hybrid.generationPrepared?.prores?.stamp == (try? FileStamp(movie)) && hybrid.error == nil,
@@ -161,14 +161,14 @@ extension DoviRemuxerAppChecks {
     @MainActor private static func checkCorrectedJSON(_ hybrid: HybridModel, json: URL, context: RemuxModel, queue: JobQueue) async throws {
         try Data("{".utf8).write(to: json, options: .atomic)
         hybrid.loadJSON(json, l5: true)
-        await hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context)
         try await waitUntil { !hybrid.analyzing }
         try expect(hybrid.generationPrepared == nil && !hybrid.canRun(context: context), "An invalid L5 file blocks Generate")
         try L5Configuration(area: ActiveArea(top: 6)).data().write(to: json, options: .atomic)
         let identity = hybrid.refreshIdentity(context)
         hybrid.loadJSON(json, l5: true)
         try expect(hybrid.refreshIdentity(context) != identity, "Choosing the corrected file at the same path asks the view to refresh")
-        await hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context)
         try await waitUntil { !hybrid.analyzing }
         try expect(try hybrid.generationPrepared?.outputL5.segments(frames: 6).first?.area.top == 6 && hybrid.error == nil,
                    "The corrected L5 file replaces the failed preparation: \(hybrid.error ?? hybrid.status)")
@@ -181,7 +181,7 @@ extension DoviRemuxerAppChecks {
         hybrid.options.fix.addCuts = "3"
         hybrid.submit(context: context, queue: queue)
         try expect(queue.jobs.count == count && hybrid.status.contains("Run again"), "Run explains that the edit restarted analysis: \(hybrid.status)")
-        await hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context)
         try await waitUntil { !hybrid.analyzing }
         try expect(hybrid.canRun(context: context) && !hybrid.status.contains("Run again"), "The message disappears once analysis finishes: \(hybrid.status)")
     }
@@ -211,7 +211,7 @@ extension DoviRemuxerAppChecks {
         try expect(try hybrid.outputFiles.get().first?.deletingLastPathComponent().lastPathComponent == "New metadata title",
                    "The cleaned subfolder follows the new title")
         hybrid.tracks[hybrid.tracks.count - 1].title = "Renamed subtitle"
-        await hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context)
         try expect(!hybrid.analyzing && hybrid.refreshKey(context) == key,
                    "Renaming the output keeps the completed preview and does not restart analysis")
     }
@@ -222,7 +222,7 @@ extension DoviRemuxerAppChecks {
         try FileManager.default.createDirectory(at: alternate, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: fixture, to: candidate)
         hybrid.options.remux.title = "Alternate"
-        await hybrid.refresh(context: context, queue: queue)
+        await hybrid.refresh(context: context)
         try await waitUntil { !hybrid.analyzing }
         try expect(hybrid.proresMovies.contains { $0.url == candidate }, "Changing the folder discovers its own ProRes")
     }

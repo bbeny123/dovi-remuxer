@@ -128,19 +128,19 @@ struct HybridView: View {
         .task(id: availability) { await hybrid.refreshRPUAvailability(availability, context: context) }
         .task(id: hybrid.refreshIdentity(context)) {
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-            await hybrid.refresh(context: context, queue: queue)
+            await hybrid.refresh(context: context)
         }
         .task(id: hybrid.options.remux.filename) {
             // Retry if an invalid destination prevented the initial preview.
             guard hybrid.lastAutomaticKey == nil else { return }
             do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
-            if hybrid.lastAutomaticKey == nil { await hybrid.refresh(context: context, queue: queue) }
+            if hybrid.lastAutomaticKey == nil { await hybrid.refresh(context: context) }
         }
         .task(id: context.exportedFELLayersRevision) {
             if !hybrid.folderChanged, hybrid.workingKinds.contains(.felLayers) { await hybrid.refreshWorkingFiles(context: context) }
         }
-        .onChange(of: hybrid.busy) { if !hybrid.busy { Task { await hybrid.refresh(context: context, queue: queue) } } }
-        .onChange(of: hybrid.analyzing) { if !hybrid.analyzing { Task { await hybrid.refresh(context: context, queue: queue) } } }
+        .onChange(of: hybrid.busy) { if !hybrid.busy { Task { await hybrid.refresh(context: context) } } }
+        .onChange(of: hybrid.analyzing) { if !hybrid.analyzing { Task { await hybrid.refresh(context: context) } } }
         .contentShape(Rectangle()).dropDestination(for: URL.self) { urls, _ in hybrid.drop(urls, context: context) }
         .sheet(isPresented: Binding(get: { l5Review != nil }, set: { if !$0 { l5Review = nil } })) {
             if let review = l5Review {

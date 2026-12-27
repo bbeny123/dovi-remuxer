@@ -273,7 +273,7 @@ extension ExportJob {
                 rpuOutput = useTemp ? workspace.folder.appendingPathComponent(TemporaryStorage.internalName(name)) : destination
             }
             let existing = if rpuSeconds != nil {
-                service.cachedExtractionFile(input, sampleSeconds: rpuSeconds, outputDirectory: outputDirectory)
+                service.cachedExtractionFile(input, sample: RPUSample(seconds: rpuSeconds), outputDirectory: outputDirectory)
             } else if needsFullRPU {
                 rpus["full"]
             } else {
