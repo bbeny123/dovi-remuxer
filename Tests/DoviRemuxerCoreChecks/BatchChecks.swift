@@ -86,6 +86,9 @@ func checkBatchScan(_ folder: URL) throws {
     try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
     try expect(try !Batch.discoverInputs([empty], recursive: false, searchSubfoldersIfEmpty: true).recursive, "An empty deeper search does not enable Subfolders")
     try expect(try Watcher.scan(inputs, runner: ToolRunner()).contains(where: { $0.path == within.path }) && !Watcher.scan(inputs, runner: ToolRunner()).contains(where: { $0.path == outside.path }), "Watcher respects the same root-inclusive depth")
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: empty.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: empty.path) }
+    try expect((try? Watcher.scan(empty, runner: ToolRunner())) == nil, "Watcher reports a folder that it cannot read")
     try checkRemuxDrop(folder, inputs: inputs, alias: alias)
 }
 

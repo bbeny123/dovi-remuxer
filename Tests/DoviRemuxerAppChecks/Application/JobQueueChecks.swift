@@ -104,6 +104,8 @@ extension DoviRemuxerAppChecks {
         try expect(pending.status == .stopped && queue.jobs.contains { $0.id == pending.id }, "Stop all retains pending work as stopped before cancelling the process")
         try await waitUntil { !queue.hasWork }
         try expect(second.status == .stopped && queue.jobs.contains { $0.id == second.id }, "Stop all retains stopped history")
+        let panel = SharedLogPanel(model: model, queue: queue, selection: .constant(.current), collapsed: .constant(false), followMode: .constant(.following))
+        try expect(panel.job?.id == second.id, "The current log stays on the interrupted job, not on one that never started")
         let before = try JobLogArchive.tail(first.logURL)
         try expect(before.contains { $0.level == .command } && before.contains { $0.level == .tool && $0.message.contains("controlled tool output") }, "Per-job archive includes commands and external tool output")
         try expect(before.allSatisfy { [first.input.lastPathComponent, original.output.lastPathComponent].contains($0.job) }, "Concurrent inspection does not mix into job logs")

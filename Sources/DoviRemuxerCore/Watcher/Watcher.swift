@@ -63,8 +63,11 @@ public enum Watcher {
         // The URL remembers its values, also after the folder disappears.
         var folder = folder
         folder.removeAllCachedResourceValues()
+        let root = folder.standardizedFileURL.path
+        var failure: Error?
         guard try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { throw DoviRemuxerError(localized("Watcher requires a folder.")) }
         guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { url, error in
+            if url.standardizedFileURL.path == root { failure = error; return false }
             log(LogEvent(job: url.lastPathComponent, stage: localized("Watcher scan"), source: url, level: .warning, message: error.localizedDescription)); return true
         }) else { throw DoviRemuxerError(localized("Cannot scan Watcher folder.")) }
         var result: [String: FileStamp] = [:]
@@ -75,6 +78,7 @@ public enum Watcher {
             do { let stamp = try FileStamp(file); result[stamp.path] = stamp }
             catch { log(LogEvent(job: file.lastPathComponent, stage: localized("Watcher scan"), source: file, level: .warning, message: error.localizedDescription)) }
         }
+        if let failure { throw failure }
         return result.values.sorted { $0.path < $1.path }
     }
     // A validated prefix remains useful while the same download grows. Replacement/shrink invalidates it.

@@ -58,6 +58,7 @@ extension DoviRemuxerAppChecks {
         try await checkSubtitlePreviewCancellation(context: context, root: root)
         try await checkSubtitleReload(context: context, root: root)
         try await checkRemuxAuxiliaryCancellation(context: context, root: root)
+        try await checkRemuxChangedTracks(context: context, root: root)
         try await checkRemuxReadRecovery(context: context, root: root)
         try await checkClearedVideoTitle(context: context, root: root)
         try await checkClippedSubtitleAnchors(context: context, root: root)

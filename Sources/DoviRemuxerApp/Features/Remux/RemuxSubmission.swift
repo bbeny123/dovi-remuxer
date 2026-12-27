@@ -40,9 +40,10 @@ extension RemuxModel {
         busy = true; error = nil
         let runner = ToolRunner(); self.runner = runner
         defer { finish(runner) }
-        try await readRemuxMetadata(tools: tools, runner: runner, missingOnly: true)
+        let resetsChoices = try await readRemuxMetadata(tools: tools, runner: runner, missingOnly: true)
         try runner.checkCancellation()
         try validate()
+        if resetsChoices { throw DoviRemuxerError(localized("Source tracks changed. Track selection was reset to the shared rules.")) }
         // Reject known conflicts or invalid overrides before doing video analysis.
         var submissions = try await submissions(runner: runner, queue: queue)
         try validate()

@@ -164,7 +164,10 @@ import DoviRemuxerCore
         }
     }
 
-    private func readSources(_ sources: [ExportSource], context: RemuxModel, tools: Tools, runner: ToolRunner) async throws {
+    /// Returns whether changed tracks discarded the user's choices.
+    @discardableResult
+    private func readSources(_ sources: [ExportSource], context: RemuxModel, tools: Tools, runner: ToolRunner) async throws -> Bool {
+        var choicesReset = false
         try runner.clearTimeout()
         // Retire the whole requested batch, including sources not reached before cancellation.
         deferredInheritance.subtract(sources.map { ObjectIdentifier($0.inclusion) })
@@ -185,16 +188,18 @@ import DoviRemuxerCore
                 let stamp = metadata.stamp, asset = metadata.asset
                 try runner.checkCancellation()
                 guard let index = items.firstIndex(where: { $0.url == input && $0.inclusion === inclusion }) else { continue }
-                guard tools === context.tools else { return }
+                guard tools === context.tools else { return choicesReset }
                 if asset == nil && ["mkv", "mp4", "ts", "m2ts", "hevc"].contains(input.pathExtension.lowercased()) {
                     items[index].status = .pending; continue
                 }
-                let changed = items[index].stamp != stamp
+                let sameTracks = items[index].asset.flatMap { previous in asset?.hasSameTracks(as: previous) } == true
+                let changed = items[index].stamp != stamp && !sameTracks
                 let resetsChoices = changed && items[index].asset != nil && !items[index].followsFilters(options)
                 items[index].asset = asset; items[index].stamp = stamp
                 items[index].status = .ready; items[index].error = nil
                 if changed { applyFilters(source: input) }
                 if resetsChoices {
+                    choicesReset = true
                     context.append(LogEvent(job: input.lastPathComponent, stage: localized("Export"), source: input, level: .warning,
                                             message: localized("Source tracks changed. Track selection was reset to the shared rules.")))
                 }
@@ -206,13 +211,14 @@ import DoviRemuxerCore
                 items[index].status = .failed; items[index].error = localized("Analysis cancelled. Retry to read metadata.")
                 throw CancellationError()
             } catch {
-                guard tools === context.tools else { return }
+                guard tools === context.tools else { return choicesReset }
                 if let index = items.firstIndex(where: { $0.url == input && $0.inclusion === inclusion }) {
                     items[index].asset = nil; items[index].status = .failed; items[index].error = error.localizedDescription
                 }
             }
         }
         status = sourceListStatus
+        return choicesReset
     }
     func choose(_ context: RemuxModel) {
         let panel = NSOpenPanel(); panel.allowsMultipleSelection = true; panel.canChooseDirectories = true
@@ -296,9 +302,10 @@ import DoviRemuxerCore
                     guard result.canSubmit else { planningRevision += 1; return }
                     if result.needsAnalysis {
                         let pending = result.pending
-                        try await readSources(selected.filter { pending.contains($0.url) }, context: context, tools: tools, runner: runner)
+                        let choicesReset = try await readSources(selected.filter { pending.contains($0.url) }, context: context, tools: tools, runner: runner)
                         try runner.checkCancellation()
                         try snapshot.validate(submissionSnapshot(context), session: context.session)
+                        if choicesReset { throw DoviRemuxerError(localized("Source tracks changed. Track selection was reset to the shared rules.")) }
                         preparedInput = planningInput
                         result = try await plan(preparedInput)
                     }

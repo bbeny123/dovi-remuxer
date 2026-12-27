@@ -305,7 +305,22 @@ extension DoviRemuxerAppChecks {
         try expect(resets() == 0, "The first metadata read resets nothing")
         try expect(export.add([changed], context: context), "A changed input can be refreshed")
         try await waitUntil { !export.busy }
-        try expect(export.items.first { $0.url == changed }?.trackIDs.count == 1 && export.items.first { $0.url == a }?.trackIDs == [audio[1].id],
+        try expect(export.items.first { $0.url == changed }?.trackIDs == [] && resets() == 0, "Manual choices survive a new date on the same tracks")
+        func dropAudio(_ file: URL) throws {
+            let replacement = root.appendingPathComponent("replacement.mkv")
+            _ = try ToolRunner(timeout: 20).run(ToolCommand(context.tools!["ffmpeg"], ["-v", "error", "-y", "-i", a.path, "-map", "0:v:0", "-map", "0:a:0",
+                "-c", "copy", replacement.path]), job: "Export checks", stage: "Fixture")
+            _ = try FileManager.default.replaceItemAt(file, withItemAt: replacement)
+        }
+        try dropAudio(changed)
+        let selection = export.items.map(\.selected), queued = queue.jobs.count
+        for index in export.items.indices { export.items[index].selected = export.items[index].url == changed }
+        export.submit(context: context, queue: queue)
+        try await waitUntil { !export.submitting }
+        try expect(export.error?.contains("Track selection was reset") == true && queue.jobs.count == queued, "Run stops when changed tracks discard manual choices")
+        export.error = nil
+        for (index, value) in selection.enumerated() { export.items[index].selected = value }
+        try expect(export.items.first { $0.url == changed }?.followsFilters(export.options) == true && export.items.first { $0.url == a }?.trackIDs == [audio[1].id],
                    "Refreshing a changed input resets its rules and preserves another source's manual choices")
         try expect(resets() == 1, "Resetting manual choices leaves one Export warning in the log: \(resets())")
         export.remove(changed)

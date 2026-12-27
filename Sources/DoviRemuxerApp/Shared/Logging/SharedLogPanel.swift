@@ -57,13 +57,14 @@ struct SharedLogPanel: View {
         }
     }
 
-    private var job: QueuedJob? {
+    var job: QueuedJob? {
         switch selection {
         case .inspection: return nil
         case .job(let id): return queue.jobs.first { $0.id == id }
         case .current:
             if let active = queue.active { return active }
-            guard !model.busy, let latest = queue.jobs.last else { return nil }
+            // A job stopped before it started has no log.
+            guard !model.busy, let latest = queue.jobs.last(where: \.hasLogHistory) else { return nil }
             return (model.logs.last?.time ?? .distantPast) > (latest.events.last?.time ?? latest.added) ? nil : latest
         }
     }

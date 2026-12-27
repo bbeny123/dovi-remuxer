@@ -58,7 +58,10 @@ extension RemuxModel {
         }
     }
 
-    func readRemuxMetadata(tools: Tools, runner: ToolRunner, sources requested: [RemuxSource]? = nil, missingOnly: Bool = false) async throws {
+    /// Returns whether changed tracks discarded the user's choices.
+    @discardableResult
+    func readRemuxMetadata(tools: Tools, runner: ToolRunner, sources requested: [RemuxSource]? = nil, missingOnly: Bool = false) async throws -> Bool {
+        var resetsChoices = false
         let sources = requested ?? remux.items.filter(\.selected)
         defer { remux.planningRevision += 1 }
         // Retire the whole requested batch, including sources not reached before cancellation.
@@ -82,12 +85,16 @@ extension RemuxModel {
                 let subtitles = try await Task.detached { try metadata.asset.map { try Subtitles.discover(beside: $0.url) } ?? [] }.value
                 try runner.checkCancellation()
                 guard let i = remux.items.firstIndex(where: { $0.url == source.url && $0.inclusion === source.inclusion }) else { continue }
-                guard tools === self.tools else { return }
+                guard tools === self.tools else { return resetsChoices }
                 guard let asset = metadata.asset else { remux.items[i].status = .pending; continue }
                 let source = remux.items[i]
                 var updated = source
                 if source.stamp != stamp { updated.clearL5Detection() }
-                if source.asset?.tracks == asset.tracks {
+                if source.asset?.hasSameTracks(as: asset) == true {
+                    let stamps = Dictionary(uniqueKeysWithValues: asset.tracks.map { ($0.id, $0.sourceStamp) })
+                    for i in updated.tracks.indices {
+                        if let stamp = stamps[updated.tracks[i].id] { updated.tracks[i].sourceStamp = stamp }
+                    }
                     let discovered = Set(subtitles.map(\.id))
                     updated.tracks.removeAll { $0.isExternal && !source.manualSubtitles.contains($0.source) && !discovered.contains($0.id) }
                     for var track in subtitles where !updated.tracks.contains(where: { $0.id == track.id }) {
@@ -103,6 +110,7 @@ extension RemuxModel {
                         updated.selectVideo(video.id)
                     }
                     updated.customRules.subtract([.audio, .subtitles, .attachments])
+                    if source.hasTrackChoices(clearedVideoTitle: configuration.clearVideoTitle) { resetsChoices = true }
                     if source.asset != nil { append(LogEvent(job: source.url.lastPathComponent, stage: LogStage.metadata, source: source.url, level: .warning, message: localized("Source tracks changed. Track selection was reset to the shared rules."))) }
                 }
                 guard try FileStamp(source.url) == stamp else { throw DoviRemuxerError(localized("Source changed while reading metadata. Retry to update it.")) }
@@ -118,12 +126,13 @@ extension RemuxModel {
                 throw CancellationError()
             }
             catch {
-                guard tools === self.tools else { return }
+                guard tools === self.tools else { return resetsChoices }
                 if let i = remux.items.firstIndex(where: { $0.url == source.url && $0.inclusion === source.inclusion }) {
                     remux.items[i].status = .failed; remux.items[i].error = error.localizedDescription
                 }
                 append(LogEvent(job: source.url.lastPathComponent, stage: LogStage.metadata, source: source.url, level: .error, message: error.localizedDescription))
             }
         }
+        return resetsChoices
     }
 }

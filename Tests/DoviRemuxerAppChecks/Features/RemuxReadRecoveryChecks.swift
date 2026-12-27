@@ -25,6 +25,40 @@ extension DoviRemuxerAppChecks {
         }
     }
 
+    @MainActor static func checkRemuxChangedTracks(context configured: RemuxModel, root: URL) async throws {
+        let context = modelCopy(configured), manager = FileManager.default
+        guard let tools = context.tools else { throw DoviRemuxerError("Missing Remux tools") }
+        let input = root.appendingPathComponent("Changed tracks.mkv"), original = root.appendingPathComponent("A.2024.mkv")
+        try manager.copyItem(at: original, to: input)
+        context.session.add([input]); context.synchronizeRemuxInputs()
+        context.remux.outputPath = root.appendingPathComponent("changed-tracks-output").path
+        try await context.readRemuxMetadata(tools: tools, runner: ToolRunner())
+        func edit() throws -> String {
+            guard let i = context.remux.items[0].tracks.lastIndex(where: { $0.kind == .audio }) else { throw DoviRemuxerError("Missing audio") }
+            context.remux.items[0].tracks[i].title = "My title"
+            return context.remux.items[0].tracks[i].id
+        }
+        let edited = try edit()
+        for i in context.remux.items[0].tracks.indices where context.remux.items[0].tracks[i].kind == .audio {
+            context.remux.items[0].tracks[i].selected = context.remux.items[0].tracks[i].id == edited
+        }
+        context.remux.items[0].customRules.insert(.audio)
+        let date = try FileStamp(input).modified.addingTimeInterval(2)
+        try manager.setAttributes([.modificationDate: date], ofItemAtPath: input.path)
+        let plan = try await context.prepareSubmissions()[0].plan, stamp = try FileStamp(input)
+        let audio = plan.request.chosen.filter { $0.kind == .audio }
+        try expect(audio.map(\.id) == [edited] && audio[0].title == "My title" && plan.request.chosen.allSatisfy { $0.source != input || $0.sourceStamp == stamp },
+                   "Run keeps the chosen tracks and titles when only the file date changed")
+
+        context.remux.items[0].customRules.remove(.audio)
+        _ = try ToolRunner(timeout: 20).run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-y", "-i", original.path, "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", input.path]),
+                                            job: "fixture", stage: "fixture")
+        do { _ = try await context.prepareSubmissions(); throw NSError(domain: "Run used reset tracks", code: 1) }
+        catch let error as DoviRemuxerError { try expect(error.message.contains("Track selection was reset"), "Run stops when changed tracks discard an edited title") }
+        try expect(try await context.prepareSubmissions().count == 1, "The next Run uses the tracks shown after the reset")
+        print("✓ Remux keeps track choices for the same tracks and stops Run when they were reset.")
+    }
+
     @MainActor static func checkRemuxReadRecovery(context configured: RemuxModel, root: URL) async throws {
         let context = modelCopy(configured)
         guard let tools = context.tools else { throw DoviRemuxerError("Missing Remux tools") }
