@@ -184,7 +184,7 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     let pictures = try ExportPlan(input: movie, asset: pgsAsset, options: options).task(tools: tools, service: service).run(runner, { _ in })
     let expectedPNG = root.appendingPathComponent("sdr-reference.png")
     _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-ss", "1", "-i", movie.path, "-map", "0:v:0",
-        "-map_metadata", "-1", "-map_chapters", "-1", "-frames:v", "1", "-update", "1", expectedPNG.path]),
+        "-map_metadata", "-1", "-map_chapters", "-1", "-frames:v", "1", "-compression_level", "3", "-update", "1", expectedPNG.path]),
         job: "PNG reference", stage: "fixture")
     try expect(pictures.count == 1 && (try Data(contentsOf: pictures[0]) == Data(contentsOf: expectedPNG)),
                "SDR PNG at the selected time matches independent FFmpeg")

@@ -13,7 +13,7 @@ func checkRawHEVCPictures(_ root: URL, source: URL, tools: Tools, runner: ToolRu
     let files = try plan.task(tools: tools, service: service).run(runner) { _ in }
     let reference = root.appendingPathComponent("raw-reference.png")
     _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-i", source.path,
-        "-map", "0:v:0", "-map_metadata", "-1", "-map_chapters", "-1", "-frames:v", "1", "-update", "1", reference.path]), job: "PNG reference", stage: "fixture")
+        "-map", "0:v:0", "-map_metadata", "-1", "-map_chapters", "-1", "-frames:v", "1", "-compression_level", "3", "-update", "1", reference.path]), job: "PNG reference", stage: "fixture")
     try expect(files.count == 1 && Data(contentsOf: files[0]) == Data(contentsOf: reference),
                "Supported raw HEVC frame-zero PNG remains byte-identical to independent FFmpeg")
 

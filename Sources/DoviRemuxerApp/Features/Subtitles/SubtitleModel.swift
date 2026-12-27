@@ -452,7 +452,8 @@ import DoviRemuxerCore
         busy = true
         task = Task { [weak self] in
             do {
-                try await Task.sleep(for: .milliseconds(140))
+                // Only typing over a visible preview waits.
+                if self?.difference != nil { try await Task.sleep(for: .milliseconds(140)) }
                 let result = try await Self.prepare(a: a, b: b, inputFPS: inputFPS, otherFPS: otherFPS, shift: shift, offset: offset, target: target,
                                                     normalization: normalization, imageReference: imageReference, options: options,
                                                     originalText: originalText)

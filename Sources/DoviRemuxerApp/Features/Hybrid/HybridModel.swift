@@ -142,7 +142,7 @@ private extension HybridOptions {
         if let generationPrepared { return generationPrepared.prores }
         return proresMovies.first
     }
-    var rpuAvailabilitySnapshot: (scope: HybridRPUAvailabilityRequest.Scope, entries: [URL: RPUAvailabilityEntry])?
+    var rpuAvailabilitySnapshot: (scope: HybridRPUAvailabilityRequest.Scope, entries: [URL: RPUAvailabilityEntry], revision: Int)?
     var workingCandidates: [WorkingFileKind: WorkingFileCandidate] = [:]
     /// A Profile 7 Base can have a copy with EL and another without it.
     @ObservationIgnored var baseHEVCCandidates: [Bool: WorkingFileCandidate] = [:]

@@ -118,14 +118,14 @@ extension HybridModel {
     }
     func visibleRPUAvailability(_ request: HybridRPUAvailabilityRequest?, queue: JobQueue) -> [URL: RPUAvailability] {
         guard let request, let snapshot = rpuAvailabilitySnapshot, snapshot.scope == request.scope else { return [:] }
-        let states = queue.rpuAvailability(snapshot.entries)
+        let states = queue.rpuAvailability(snapshot.entries, outdated: snapshot.revision != request.revision)
         return request.scope.sources.reduce(into: [:]) { $0[$1.source] = displayed(states[$1.source], for: $1) }
     }
     func refreshRPUAvailability(_ request: HybridRPUAvailabilityRequest?, context: RemuxModel) async {
         guard let request, let tools = context.tools, let temp = request.scope.sources.first?.temp else { return }
         let entries = await Self.scan(request.scope.sources, service: context.rpuServiceFor(tools, temp: temp))
         guard !Task.isCancelled, request == rpuAvailabilityRequest(context) else { return }
-        rpuAvailabilitySnapshot = (request.scope, entries)
+        rpuAvailabilitySnapshot = (request.scope, entries, request.revision)
     }
     @concurrent private static func scan(_ sources: [RPUExtractionRequest], service: RPUService) async -> [URL: RPUAvailabilityEntry] {
         sources.reduce(into: [:]) { $0[$1.source] = $1.entry(service: service) }

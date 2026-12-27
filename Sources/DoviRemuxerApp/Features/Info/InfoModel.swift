@@ -80,7 +80,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
     private(set) var analysisSelected: URL?
     @ObservationIgnored private var sourceSelectionRevision = 0
     private(set) var reimportRevision = 0
-    private var rpuAvailabilitySnapshot: (scope: InfoRPUAvailabilityRequest.Scope, service: RPUService, entries: [URL: RPUAvailabilityEntry])?
+    private var rpuAvailabilitySnapshot: (scope: InfoRPUAvailabilityRequest.Scope, service: RPUService, entries: [URL: RPUAvailabilityEntry], revision: Int)?
     private var analysisShifts: [URL: (text: String, savedShift: Int?)] = [:]
     var analysisInputs: [URL] {
         if isComparison {
@@ -857,7 +857,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
     func visibleRPUAvailability(_ request: InfoRPUAvailabilityRequest?, queue: JobQueue) -> [URL: RPUAvailability] {
         guard let request, let snapshot = rpuAvailabilitySnapshot, snapshot.scope == request.scope else { return [:] }
         let sources = Set(request.sources)
-        return queue.rpuAvailability(snapshot.entries.filter { sources.contains($0.key) })
+        return queue.rpuAvailability(snapshot.entries.filter { sources.contains($0.key) }, outdated: snapshot.revision != request.revision)
     }
     func refreshRPUAvailability(_ request: InfoRPUAvailabilityRequest?, context: RemuxModel) async {
         guard let request, !Task.isCancelled, request == rpuAvailabilityRequest(context) else { return }
@@ -868,7 +868,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
         let service = context.rpuServiceFor(tools, temp: temp)
         let entries = await Self.scanRPUAvailability(request.sources, service: service, sample: request.scope.sample, output: request.scope.output)
         guard !Task.isCancelled, request == rpuAvailabilityRequest(context) else { return }
-        rpuAvailabilitySnapshot = (request.scope, service, entries)
+        rpuAvailabilitySnapshot = (request.scope, service, entries, request.revision)
     }
     @concurrent private static func scanRPUAvailability(_ sources: [URL], service: RPUService, sample: RPUSample?, output: URL?) async -> [URL: RPUAvailabilityEntry] {
         RPUAvailabilityEntry.scan(sources, service: service, sample: sample, outputDirectory: output)

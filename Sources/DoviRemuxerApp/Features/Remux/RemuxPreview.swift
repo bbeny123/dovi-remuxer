@@ -69,7 +69,7 @@ struct RemuxPreview: View {
         }
         .task(id: PreviewIdentity(input: model.preparingSubmission ? nil : snapshot.input, activation: activation)) {
             // Metadata arrives source by source and text fields change while typing.
-            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
             guard !model.preparingSubmission else { return }
             await remux.refreshPreviews()
         }

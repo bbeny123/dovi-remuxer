@@ -11,6 +11,7 @@ struct WorkspaceFooter: View {
     let cleanupStatus: String?
     @State private var heldError = HeldValue<String>()
     @State private var dismissals = 0
+    @State private var settled = SettledStatus()
     private var info: InfoModel { models.info }
     private var comparison: InfoModel { models.comparison }
     private var subtitles: SubtitleModel { models.subtitles }
@@ -28,6 +29,7 @@ struct WorkspaceFooter: View {
         currentFeedback.error = heldError(currentFeedback.error, for: "\(section) \(activeInfo.tab) \(dismissals)")
         return HStack(spacing: 12) {
             DelayedActivity(active: !actions.isEmpty) { visible in
+                let status = settled(currentFeedback.status, for: "\(section) \(activeInfo.tab)", busy: !actions.isEmpty && !visible && queue.operations.isEmpty)
                 HStack(spacing: 12) {
                     // Jobs can be stopped from the start. Short reads would only move the text.
                     if visible || !queue.operations.isEmpty { CancellationControls(actions: actions) }
@@ -48,7 +50,7 @@ struct WorkspaceFooter: View {
                                 if (section == .info || section == .comparison), !activeInfo.visibleWarnings.isEmpty {
                                     Label(activeInfo.visibleWarnings.map(\.withoutFinalPeriod).joined(separator: " · "), systemImage: "exclamationmark.triangle.fill")
                                         .foregroundStyle(.orange).help(activeInfo.visibleWarnings.joined(separator: "\n"))
-                                } else if !currentFeedback.status.isEmpty { Text(currentFeedback.status.withoutFinalPeriod) }
+                                } else if !status.isEmpty { Text(status.withoutFinalPeriod) }
                                 if section == .hybrid, hybrid.previewCancelled, !hybrid.canResume {
                                     Button(localized("Retry")) { Task { await hybrid.retryPreview(context: model) } }.controlSize(.small)
                                 }
@@ -216,6 +218,15 @@ struct WorkspaceFooter: View {
             } catch is CancellationError { model.error = nil; model.status = localized("Input reading cancelled") }
             catch { model.error = error.localizedDescription }
         }
+    }
+}
+
+/// Short work keeps the previous status instead of flashing its own.
+@MainActor private final class SettledStatus {
+    private var last: (key: String, status: String)?
+    func callAsFunction(_ status: String, for key: String, busy: Bool) -> String {
+        if busy, let last, last.key == key { return last.status }
+        last = (key, status); return status
     }
 }
 

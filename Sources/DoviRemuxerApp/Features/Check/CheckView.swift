@@ -42,11 +42,12 @@ struct CheckView: View {
     private func refresh() {
         check.refresh(info.comparisonSources, context: context)
     }
+    private func outcome(_ source: URL) -> CheckOutcome? { check.outcomes[source] ?? check.staleOutcomes[source] }
     private func card(_ source: URL, state: RPUAvailability?) -> some View {
         let selected = check.selected == source
         func select() { check.selected = source }
-        let assessment: CheckAssessment? = if case .report(let report) = check.outcomes[source] { report.assessment } else { nil }
-        let status: CheckStatus? = if case .failure = check.outcomes[source] { .error } else { assessment?.status }
+        let assessment: CheckAssessment? = if case .report(let report) = outcome(source) { report.assessment } else { nil }
+        let status: CheckStatus? = if case .failure = outcome(source) { .error } else { assessment?.status }
         let rechecking = check.activeSource == source || check.queuedRPUCheck(source)
         return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
@@ -56,7 +57,7 @@ struct CheckView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }.help(source.path)
                 HybridDonorBadge(source: source, session: context.session)
-                if case .failure(let error) = check.outcomes[source] {
+                if case .failure(let error) = outcome(source) {
                     Button { check.retry(source, context: context) } label: { CheckStatusBadge(status: .error, retry: true) }
                         .buttonStyle(.plain).buttonHover().disabled(context.tools == nil).steadyDisabled(check.busy)
                         .help(error.localizedDescription + "\n" + localized("Retry checks for this source"))
@@ -65,10 +66,10 @@ struct CheckView: View {
                     CheckStatusBadge(status: status)
                 }
                 rpuBadge(source, state: state)
-                Button { info.removeComparisonInput(source, session: context.session) } label: { Image(systemName: "xmark") }
+                Button { info.removeComparisonInput(source, session: context.session) } label: { Image(systemName: "xmark").offset(y: -1).frame(width: 20, height: 20).contentShape(Rectangle()) }
                     .buttonStyle(.plain).iconHover(.secondary).help(localized("Remove source")).accessibilityLabel(localized("Remove \(source.lastPathComponent)"))
             }
-            if case .report(let report) = check.outcomes[source] {
+            if case .report(let report) = outcome(source) {
                 let duration = report.duration.map { Duration.seconds($0).formatted(.time(pattern: .hourMinuteSecond)) } ?? ""
                 Text([report.displaySize, duration, report.video, report.cm, report.audio].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.system(size: 11)).foregroundStyle(.primary.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
@@ -77,7 +78,7 @@ struct CheckView: View {
                 if assessment.hasIssues {
                     CheckSummary(assessment: assessment, allIssues: true)
                 }
-            } else if case .failure = check.outcomes[source] {
+            } else if case .failure = outcome(source) {
                 EmptyView()
             } else {
                 HStack(spacing: 5) {
@@ -101,12 +102,12 @@ struct CheckView: View {
                 HStack(alignment: .center) {
                     Text(source.lastPathComponent).font(.headline).lineLimit(1).truncationMode(.middle).help(source.path)
                     Spacer(minLength: 8)
-                    if case .report(let report) = check.outcomes[source] {
-                        Text(localized("Last checked \(report.checkedAt.formatted(date: .abbreviated, time: .standard))"))
+                    if case .report(let report) = outcome(source) {
+                        Text(check.busy && check.outcomes[source] == nil ? localized("Updating checks…") : localized("Last checked \(report.checkedAt.formatted(date: .abbreviated, time: .standard))"))
                             .font(.caption).foregroundStyle(.secondary).fixedSize()
                     }
                 }.frame(height: 28)
-                if case .report(let report) = check.outcomes[source] {
+                if case .report(let report) = outcome(source) {
                     if check.busy && report.options != context.configuration.checkOptions {
                         Text(localized("Updating checks…")).font(.caption).foregroundStyle(.secondary)
                     }
@@ -117,7 +118,7 @@ struct CheckView: View {
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
-                } else if case .failure(let error) = check.outcomes[source] {
+                } else if case .failure(let error) = outcome(source) {
                     ContentUnavailableView {
                         Label(localized("Could not check source"), systemImage: "exclamationmark.triangle")
                     } description: { Text(error.localizedDescription).textSelection(.enabled) }

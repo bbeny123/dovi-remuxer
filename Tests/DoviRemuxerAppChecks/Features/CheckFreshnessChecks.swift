@@ -86,6 +86,7 @@ extension DoviRemuxerAppChecks {
         try FileManager.default.copyItem(at: RPUFixtures.file("profile8.bin"), to: original)
         check.selected = b
         await check.refresh([a, b], context: context, automatic: false)?.value
+        try expect(check.staleOutcomes[a] != nil && check.staleOutcomes[b] == nil, "The previous report stays visible until the source is checked again")
         try expect(check.outcomes[a] == nil && check.outcomes[b] != nil,
                    "New full RPU invalidates only its source's unselected report, even when automatic checking is off")
         check.perform([a], context: context)

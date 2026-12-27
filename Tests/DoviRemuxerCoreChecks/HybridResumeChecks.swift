@@ -29,7 +29,7 @@ func checkHybridTimelines(_ root: URL) throws {
     try checkUnchangedBaseResumption(root, raw: raw, tools: tools, runner: runner)
     try checkHybridBaseTimeline(root, video: source, tools: tools, runner: runner)
     try checkHybridMatroskaFrameRate(root, config: config, service: service, runner: runner)
-    try checkHybridHDR10Copy(root, raw: raw, donor: rpu, tools: tools, runner: runner)
+    for hlg in [false, true] { try checkHybridHDRCopy(root, hlg: hlg, raw: raw, donor: rpu, tools: tools, runner: runner) }
     try checkHybridTrackOnlyAutoShift(root, raw: raw, rpu: rpu, tools: tools, runner: runner)
     try checkHybridInjectionFrameCount(root, source: source, rpu: rpu, tools: tools, runner: runner)
     try checkHybridRawSampleFPS(root, source: source, asset: asset, raw: raw, rpu: rpu, service: service, runner: runner)

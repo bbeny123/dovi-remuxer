@@ -742,7 +742,7 @@ private func checkRemuxSharedRead(_ root: URL, request original: RemuxRequest, t
     func remux(_ name: String, from movie: URL, format: OutputFormat, extractFirst: Bool) throws -> (plan: RemuxPlan, copies: [String]) {
         let folder = root.appendingPathComponent("shared-read-\(name)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let source = folder.appendingPathComponent("Film.mkv")
+        let source = folder.appendingPathComponent("Film." + movie.pathExtension)
         try FileManager.default.copyItem(at: movie, to: source)
         var request = original
         request.asset = try Inspector(tools: tools, temp: folder).inspect(source, runner: runner)
@@ -762,9 +762,20 @@ private func checkRemuxSharedRead(_ root: URL, request original: RemuxRequest, t
         try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", file.path, "-map", "0:" + stream, "-c", "copy", "-f", "framemd5", "-"]),
                        job: "Shared read", stage: "Verify", capture: true)
     }
-    for format in [OutputFormat.mkv, .mp4] {
-        let shared = try remux("\(format)-once", from: original.asset.url, format: format, extractFirst: false)
-        let separate = try remux("\(format)-twice", from: original.asset.url, format: format, extractFirst: true)
+    let transport = root.appendingPathComponent("Shared read.ts"), profile5 = root.appendingPathComponent("Shared read P5.mkv")
+    let run = fixtureRunner(tools, runner)
+    _ = try run("ffmpeg", ["-v", "error", "-i", original.asset.url.path, "-map", "0:v", "-map", "0:a", "-c", "copy", transport.path])
+    let raw = root.appendingPathComponent("Shared read.hevc"), rawP5 = root.appendingPathComponent("Shared read P5.hevc")
+    _ = try run("ffmpeg", ["-v", "error", "-i", original.asset.url.path, "-map", "0:v", "-c", "copy", "-bsf:v", "filter_units=remove_types=62", raw.path])
+    let service = RPUService(tools: tools, temp: root)
+    let rpu = try service.edit(service.sync(RPUFixtures.file("profile5.bin"), baseFrames: 48, shift: 0, runner: runner),
+                               json: Data(#"{"scene_cuts":{"0-0":false,"1-3":true}}"#.utf8), runner: runner)
+    try service.inject(rpu, into: raw, output: rawP5, source: raw, runner: runner)
+    _ = try run("mkvmerge", ["-o", profile5.path, "--default-duration", "0:24fps", "=" + rawP5.path, "--no-video", original.asset.url.path])
+    for (movie, format) in [(original.asset.url, OutputFormat.mkv), (original.asset.url, .mp4), (transport, .mkv), (profile5, .mkv), (profile5, .mp4)] {
+        let name = movie.deletingPathExtension().lastPathComponent + "-" + movie.pathExtension + "-\(format)"
+        let shared = try remux(name + "-once", from: movie, format: format, extractFirst: false)
+        let separate = try remux(name + "-twice", from: movie, format: format, extractFirst: true)
         try expect(shared.copies.count == 1 && shared.copies[0].contains("extract-rpu"), "Fix RPU reads RPU and video together: \(shared.copies)")
         try expect(separate.copies.count == 1 && !separate.copies[0].contains("extract-rpu"), "Existing RPU is not extracted again: \(separate.copies)")
         for stream in ["v", "a"] {
@@ -773,7 +784,7 @@ private func checkRemuxSharedRead(_ root: URL, request original: RemuxRequest, t
         try expect(try Data(contentsOf: shared.plan.rpuOutput!) == Data(contentsOf: separate.plan.rpuOutput!), "One read gives the same saved RPU")
         let names = try FileManager.default.subpathsOfDirectory(atPath: shared.plan.request.options.tempDirectory.path)
         try expect(!names.contains { $0.hasSuffix(".hevc") }, "The shared read leaves no video behind: \(names)")
-        if format == .mkv {
+        if movie == original.asset.url, format == .mkv {
             let unchanged = try remux("unchanged", from: shared.plan.output, format: format, extractFirst: false)
             try expect(unchanged.copies.isEmpty, "RPU that already matches the rules needs no copy of the video")
         }

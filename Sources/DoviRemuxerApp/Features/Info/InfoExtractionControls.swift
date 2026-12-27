@@ -28,7 +28,11 @@ struct RPUExtractionButton: View {
 
     var body: some View {
         Button(action: action) {
-            RPUActionLabel(title: count == 1 ? localized("RPU (\(count))") : localized("RPUs (\(count))"))
+            ZStack {
+                // Neighboring buttons stay in place while the count changes.
+                RPUActionLabel(title: localized("RPUs (\(99))")).hidden()
+                RPUActionLabel(title: count == 1 ? localized("RPU (\(count))") : localized("RPUs (\(count))"))
+            }
         }.disabled(count == 0).fixedSize()
     }
 }

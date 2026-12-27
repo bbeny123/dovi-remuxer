@@ -174,7 +174,7 @@ extension ExportPlan {
         let seek = input.pathExtension.lowercased() == "hevc" ? [] : ["-ss", String(seconds)]
         let filters = video.flatMap(options.toneMap.filter(for:)).map { ["-vf", $0] } ?? []
         let map = (dualTrackDV7 ?? video?.dualTrackDV7).map { "0:\($0.base)" } ?? "0:V:0"
-        return ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin"] + seek + ["-i", input.path, "-map", map, "-map_metadata", "-1", "-map_chapters", "-1"] + filters + ["-frames:v", "1", "-update", "1", output.path])
+        return ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin"] + seek + ["-i", input.path, "-map", map, "-map_metadata", "-1", "-map_chapters", "-1"] + filters + ["-frames:v", "1", "-compression_level", "3", "-update", "1", output.path])
     }
     private func videoOutputArguments(output: String, sampleSeconds: Double?, bitstreamFilter: String? = nil, index: Int? = nil) -> [String] {
         var args = ["-map", index.map { "0:\($0)" } ?? "0:V:0"]

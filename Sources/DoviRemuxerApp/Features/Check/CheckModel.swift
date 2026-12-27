@@ -20,6 +20,8 @@ enum CheckOutcome: Sendable {
     var selected: URL?
     var collapsedGroups: Set<CheckGroup> = []
     private(set) var outcomes: [URL: CheckOutcome] = [:]
+    /// Shown until the source is checked again.
+    private(set) var staleOutcomes: [URL: CheckOutcome] = [:]
     private(set) var busy = false
     private(set) var activeSource: URL?
     private(set) var requestRevision = 0
@@ -54,7 +56,7 @@ enum CheckOutcome: Sendable {
         configure(context.configuration.checkOptions)
         guard context.configuration.check.isEnabled else {
             stop()
-            outcomes.removeAll(); outcomeKeys.removeAll()
+            outcomes.removeAll(); outcomeKeys.removeAll(); staleOutcomes.removeAll()
             return nil
         }
         outcomes = outcomes.filter { source, _ in
@@ -71,7 +73,7 @@ enum CheckOutcome: Sendable {
             for source in stale where outcomeKeys[source]?.id == publications[source]?.id {
                 if let publication = publications[source], publication.published.timeIntervalSinceNow > -retryDelay,
                    (try? FileStamp(source)) != publication.identity.source { retry(source, work: .cached, context: context) }
-                outcomes[source] = nil; outcomeKeys[source] = nil
+                staleOutcomes[source] = outcomes[source]; outcomes[source] = nil; outcomeKeys[source] = nil
             }
             enqueueAutomatic(context: context, enabled: automatic)
         }
@@ -102,6 +104,7 @@ enum CheckOutcome: Sendable {
         let current = Set(urls)
         outcomes = outcomes.filter { current.contains($0.key) }
         outcomeKeys = outcomeKeys.filter { current.contains($0.key) }
+        staleOutcomes = staleOutcomes.filter { current.contains($0.key) }
         pending = pending.filter { current.contains($0.key) }
         directRequests.formIntersection(current)
         for source in retries.keys where !current.contains(source) { cancelRetry(source) }
@@ -314,7 +317,7 @@ enum CheckOutcome: Sendable {
                         }
                         continue
                     }
-                    outcomes[source] = outcome; outcomeKeys[source] = CheckPublication(identity: key); completed += 1
+                    staleOutcomes[source] = nil; outcomes[source] = outcome; outcomeKeys[source] = CheckPublication(identity: key); completed += 1
                 }
                 status = completed == 1 ? localized("Checked 1 source") : localized("Checked \(completed) sources")
             } catch is CancellationError {

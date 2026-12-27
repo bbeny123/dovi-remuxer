@@ -181,6 +181,8 @@ struct SubtitleView: View {
                 }
             } else if model.difference != nil {
                 SubtitleTimingView(model: model, appearance: context.configuration.diff)
+            } else if model.busy {
+                Color.clear
             } else {
                 AnalysisPlaceholder(title: model.target?.failure ?? model.reference?.failure ?? localized("Subtitle workshop"), symbol: "captions.bubble",
                     detail: localized("Compare and edit SRT text, adjust timing, or use a TopSubs folder as a placement reference. Source files stay unchanged."),

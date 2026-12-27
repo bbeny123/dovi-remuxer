@@ -168,7 +168,7 @@ extension HybridJob {
                 originalDonor = nil
             }
         } else if plan.options.wholeRPU, plan.options.sync == .manual || plan.options.automaticShift != nil,
-                  video.dolbyVisionHDR == .hdr10, video.dvProfile == nil, !video.dvSignalled {
+                  video.dolbyVisionHDR != nil, video.dvProfile == nil, !video.dvSignalled {
             // dovi_tool stops at the first video data without RPU, so it cannot share the full copy.
             do {
                 _ = try service.extract(plan.base, outputDirectory: store.output, runner: runner, log: log)

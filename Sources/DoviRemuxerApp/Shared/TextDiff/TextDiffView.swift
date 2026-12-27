@@ -10,6 +10,9 @@ import DoviRemuxerCore
     }
 }
 
+/// Latest texts, shown at once when their view is created again, such as after a tab change.
+@MainActor private var recentDiffs: [PreparedTextDiff] = []
+
 struct TextDiffView<Leading: View>: View {
     let texts: [String]
     @Bindable var preferences: TextDisplayPreferences
@@ -37,7 +40,7 @@ struct TextDiffView<Leading: View>: View {
     var body: some View {
         let input = TextDiffInput(texts: texts, level: level, compares: compares)
         // The previous text stays until the new one is ready.
-        let current = prepared.flatMap { $0.input.level == level && $0.input.texts.count == texts.count ? $0 : nil }
+        let current = (prepared ?? recentDiffs.first { $0.input == input }).flatMap { $0.input.level == level && $0.input.texts.count == texts.count ? $0 : nil }
         let showsDifferences = compares && texts.count > 1
         return VStack(spacing: 6) {
             if showsLeadingControls || showsDifferences {
@@ -64,6 +67,7 @@ struct TextDiffView<Leading: View>: View {
             let result = await prepareTextDiff(input)
             guard !Task.isCancelled else { return }
             prepared = result
+            if let result { recentDiffs = [result] + recentDiffs.filter { $0.input != input }.prefix(2) }
         }
     }
 

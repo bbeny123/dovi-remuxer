@@ -249,7 +249,7 @@ struct ExportView: View {
         NSPasteboard.copy(commands)
     }
     private func previewEntries(_ plans: [(URL, Result<ExportPlan, Error>)], commands: Bool, results: CommandResults? = nil, settingsError: Error?) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
+        LazyVStack(alignment: .leading, spacing: 20) {
             if let error = settingsError {
                 Text(error.localizedDescription).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             } else if commands, context.tools == nil {

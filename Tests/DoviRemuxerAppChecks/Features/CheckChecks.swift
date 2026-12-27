@@ -132,6 +132,9 @@ extension DoviRemuxerAppChecks {
             }
             let service = context.rpuServiceFor(tools, temp: context.configuration.tempURL)
             guard let full = service.cachedExtraction(movie) else { throw DoviRemuxerError("Check did not extract full RPU") }
+            let finished: [URL: RPUAvailabilityEntry] = [movie: .missing(queue.jobs.last { $0.status == .done && !$0.rpuExtractionKeys.isEmpty }?.rpuExtractionKeys.first ?? "")]
+            try expect(queue.rpuAvailability(finished, outdated: true)[movie] == .extracting && queue.rpuAvailability(finished)[movie] == .missing,
+                       "A finished extraction counts as running only until its files are scanned")
             try expect(context.rpuAvailability([movie], queue: queue)[movie] == .available, "A completed full extraction is shown as available")
             try expect(try service.summary(full, runner: ToolRunner()).frames > 5, "Check extracts full RPU even when the global sample is 0.1 seconds")
             info.check.extractRPU(info.comparisonSources, context: context, queue: queue)

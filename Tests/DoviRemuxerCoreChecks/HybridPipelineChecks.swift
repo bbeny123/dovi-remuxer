@@ -308,25 +308,27 @@ private func checkHybridP8SidecarConflict(_ root: URL, base: URL, donor: URL, as
     }
 }
 
-func checkHybridHDR10Copy(_ root: URL, raw: URL, donor: URL, tools: Tools, runner: ToolRunner) throws {
+func checkHybridHDRCopy(_ root: URL, hlg: Bool, raw: URL, donor: URL, tools: Tools, runner: ToolRunner) throws {
+    let root = root.appendingPathComponent(hlg ? "HLG copy" : "HDR10 copy")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let nonTagged = root.appendingPathComponent("No container color.hevc")
-    let base = root.appendingPathComponent("Container-only HDR10.mkv")
-    let timing = root.appendingPathComponent("HDR10 Base timestamps.txt")
+    let base = root.appendingPathComponent("Container-only HDR.mkv")
+    let timing = root.appendingPathComponent("HDR Base timestamps.txt")
     try "# timestamp format v2\n0\n42\n90\n120\n166\n210\n".write(to: timing, atomically: true, encoding: .utf8)
     let run = fixtureRunner(tools, runner, allowsWarnings: true)
     _ = try run("ffmpeg", ["-v", "error", "-i", raw.path, "-map", "0:V:0", "-c:v", "copy", "-bsf:v",
         "hevc_metadata=colour_primaries=2:transfer_characteristics=2:matrix_coefficients=2", "-f", "hevc", nonTagged.path])
     _ = try run("mkvmerge", ["-o", base.path, "--default-duration", "0:24fps", "--timestamps", "0:" + timing.path,
-        "--color-primaries", "0:9", "--color-transfer-characteristics", "0:16", "--color-matrix-coefficients", "0:9", "=" + nonTagged.path])
+        "--color-primaries", "0:9", "--color-transfer-characteristics", hlg ? "0:18" : "0:16", "--color-matrix-coefficients", "0:9", "=" + nonTagged.path])
     var configuration = Configuration()
-    configuration.tempDirectory = root.appendingPathComponent("HDR10 work").path
+    configuration.tempDirectory = root.appendingPathComponent("HDR work").path
     let service = RPUService(tools: tools, temp: configuration.tempURL)
     let asset = try Inspector(tools: tools, temp: configuration.tempURL).inspect(base, runner: runner)
     var options = HybridOptions(input: base, configuration: configuration)
     options.output = .mkv; options.wholeRPU = true; options.sync = .manual
     options.fix.l5Mode = .keep; options.fix.fixL6 = false
     options.fix.firstCut = false; options.fix.edgeCuts = false; options.fix.lastCut = false
-    options.remux.outputDirectory = root.appendingPathComponent("HDR10 Hybrid")
+    options.remux.outputDirectory = root.appendingPathComponent("HDR Hybrid")
     let plan = try HybridPlan(base: base, donor: donor, asset: asset, options: options)
     let commands = Mutex<[String]>([])
     let stopping = ToolRunner()
@@ -343,7 +345,7 @@ func checkHybridHDR10Copy(_ root: URL, raw: URL, donor: URL, tools: Tools, runne
     } catch is CancellationError {}
     let passes = commands.withLock { $0 }
     try expect(passes.count == 1 && passes[0].contains("-f framecrc") && passes[0].contains("-f hevc"),
-               "One full HDR10 Base read captures HEVC and PTS")
+               "One full HDR10 or HLG Base read captures HEVC and PTS")
     let checkpoint = try plan.workingStore().candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(plan.workingRecipe(), losesEL: false)).first
     try expect(checkpoint?.verified == true && !FileManager.default.fileExists(atPath: plan.outputURL().path),
                "Cancellation preserves the complete Base checkpoint for resumption")
@@ -360,7 +362,7 @@ func checkHybridHDR10Copy(_ root: URL, raw: URL, donor: URL, tools: Tools, runne
     }.run()[0]
     try expect(commands.withLock { $0.isEmpty }, "Resuming with a changed L5 uses the saved Base scan and PTS")
     try expect(try presentationTimes(result, tools, runner) == presentationTimes(base, tools, runner) && fresh.summary(fresh.extract(result, runner: runner), runner: runner).frames == 6,
-               "Resumed HDR10 Hybrid preserves every presentation timestamp and injects one RPU per picture")
+               "Resumed HDR10 or HLG Hybrid preserves every presentation timestamp and injects one RPU per picture")
 
     try expect(!FileManager.default.fileExists(atPath: checkpoint!.url.path), "The reused Base HEVC is removed after injection")
 
@@ -369,8 +371,8 @@ func checkHybridHDR10Copy(_ root: URL, raw: URL, donor: URL, tools: Tools, runne
     let output = try HybridJob(plan: rawPlan, tools: tools, service: fresh, runner: runner).run()[0]
     let color = try run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries",
         "stream=color_space,color_transfer,color_primaries", "-of", "csv=p=0", output.path])
-    try expect(String(decoding: color, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "bt2020nc,smpte2084,bt2020",
-               "Hybrid HEVC preserves PQ and BT.2020 carried only by the Base container")
+    try expect(String(decoding: color, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "bt2020nc,\(hlg ? "arib-std-b67" : "smpte2084"),bt2020",
+               "Hybrid HEVC preserves PQ or HLG and BT.2020 carried only by the Base container")
     let exportedRPU = try fresh.extract(output, runner: runner)
     try expect(try Data(contentsOf: exportedRPU) == Data(contentsOf: donor), "Copying color tags preserves RPU bytes")
 }

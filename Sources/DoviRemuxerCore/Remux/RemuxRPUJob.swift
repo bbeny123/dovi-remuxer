@@ -241,7 +241,7 @@ struct RemuxRPUJob {
     private func copyVideoWhileExtractingRPU(_ video: Track, plan: RemuxPlan, service: RPUService, workspace: TaskWorkspace) throws -> [URL] {
         let container = video.source.pathExtension.lowercased(), output = plan.output.deletingLastPathComponent()
         guard container != "hevc", video.dualTrackDV7 == nil, !video.dvUncertain, let profile = video.dvProfile,
-              profile == 8 && video.dvBLCompatibilityID != nil || profile == 7 && container == "mkv",
+              profile == 5 || profile == 8 && (video.dvBLCompatibilityID != nil || !video.canRestoreMKVDVRecord) || profile == 7 && container == "mkv",
               !service.hasNoRPU(video.source),
               try service.existingOriginalFile(video.source, outputDirectory: output, expectedProfile: profile, embeddedOnly: true, runner: runner, log: log) == nil,
               // An exported enhancement layer already holds the RPU in a much smaller file.

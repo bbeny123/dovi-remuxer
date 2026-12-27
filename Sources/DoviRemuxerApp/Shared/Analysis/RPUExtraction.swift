@@ -118,11 +118,12 @@ extension RemuxModel {
 }
 
 extension JobQueue {
-    func rpuAvailability(_ entries: [URL: RPUAvailabilityEntry]) -> [URL: RPUAvailability] {
+    /// Until a new scan sees the files of finished jobs, their extraction still counts as running.
+    func rpuAvailability(_ entries: [URL: RPUAvailabilityEntry], outdated: Bool = false) -> [URL: RPUAvailability] {
         var pending: [String: RPUAvailability] = [:]
-        for job in jobs where job.status.active || job.status == .waiting {
+        for job in jobs where job.status.active || job.status == .waiting || outdated && job.status == .done {
             for key in job.rpuExtractionKeys {
-                if job.status.active { pending[key] = .extracting }
+                if job.status != .waiting { pending[key] = .extracting }
                 else if pending[key] == nil { pending[key] = .queued }
             }
         }
