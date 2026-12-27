@@ -83,7 +83,6 @@ public final class RemuxJob: Sendable {
             checkpoint = try JSONDecoder().decode(Checkpoint.self, from: Data(contentsOf: checkpointURL))
             guard checkpoint.signature == key else { throw DoviRemuxerError(localized("Checkpoint does not match job parameters.")) }
         } else {
-            guard !FileManager.default.fileExists(atPath: partial.path) else { throw DoviRemuxerError(localized("Unknown partial file: \(partial.path)")) }
             checkpoint = Checkpoint(signature: key)
             checkpoint.published = recovery.published(plan.output)
             try encoder.encode(checkpoint).write(to: checkpointURL, options: .atomic)
@@ -301,7 +300,11 @@ public final class RemuxJob: Sendable {
             try runner.checkCancellation(); try checkInputs()
             try record(current); reused(); return
         }
-        guard !destinationExists else { throw conflict(destination) }
+        if destinationExists {
+            // App data cleanup removes the checkpoint but keeps this file, which can be made again.
+            guard saved == nil, TemporaryStorage.workingOwner(containing: destination) != nil else { throw conflict(destination) }
+            try manager.removeItem(at: destination)
+        }
         let resuming = pending != nil && stagingExists
         let staged: FileStamp
         if let pending, stagingExists {
@@ -351,7 +354,7 @@ public final class RemuxJob: Sendable {
             var codec = expected.codec
             if expected.kind == .subtitles {
                 if plan.format == .mp4 { codec = "mov_text" }
-                else if codec == "mov_text" { codec = "subrip" }
+                else if codec == "mov_text" || codec == "dvb_teletext" { codec = "subrip" }
             }
             let actual = stream["codec_name"] as? String
             // mkvmerge unwraps Blu-ray PCM and broadcast AAC without changing the audio.

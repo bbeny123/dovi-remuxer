@@ -58,7 +58,7 @@ public enum SubtitleEncoding: String, CaseIterable, Sendable {
                 selected = candidate
             }
         }
-        guard var text = String(data: data, encoding: selected.encoding), !text.contains("\u{fffd}") else {
+        guard var text = String(data: data, encoding: selected.encoding), selected == .utf8 || !text.contains("\u{fffd}") else {
             throw DoviRemuxerError(localized("Cannot decode subtitles as \(selected.title)."))
         }
         if text.first == "\u{feff}" { text.removeFirst() }

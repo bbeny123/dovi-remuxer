@@ -33,7 +33,7 @@ public enum TemporaryStorage {
     private static let setup = NSLock()
     public static func namespace(_ root: URL) -> URL { root.standardizedFileURL.resolvingSymlinksInPath().appendingPathComponent(namespaceName) }
 
-    fileprivate static func workingOwner(containing input: URL) -> URL? {
+    static func workingOwner(containing input: URL) -> URL? {
         let parts = input.standardizedFileURL.resolvingSymlinksInPath().pathComponents
         guard let index = parts.lastIndex(of: namespaceName), parts.count > index + 2,
               !parts[index + 1].hasPrefix(".") else { return nil }

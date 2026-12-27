@@ -242,7 +242,6 @@ public enum PGS {
             maxY = max(maxY, ref.y + crop.h - 1)
             pixels.append((ref, object, bitmap, crop))
         }
-        guard minX <= maxX, minY <= maxY, minY <= maximumY else { return nil }
         let width = maxX - minX + 1, height = maxY - minY + 1
         var rgba = [UInt8](repeating: 0, count: width * height * 4)
         for (ref, object, bitmap, crop) in pixels {

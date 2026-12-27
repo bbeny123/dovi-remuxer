@@ -371,12 +371,15 @@ public struct RemuxPlan: Equatable, Sendable {
             args += ["-metadata:s:\(i)", "handler_name=" + track.title, "-metadata:s:\(i)", "title=" + track.title,
                      "-disposition:\(i)", flags]
         }
-        if let seconds = request.options.sampleSeconds {
-            if tracks.contains(where: { $0.kind == .subtitles }) {
-                args += ["-bsf:s", "setts=duration='max(0,min(DURATION,\(seconds)/TB-PTS))'"]
-            }
-            args += ["-t", String(seconds)]
+        let subtitles = tracks.filter { $0.kind == .subtitles }
+        var subtitleFilters: [String] = []
+        // A cue before zero adds an edit list that readers ignore for subtitles, so every later cue would shift. mkvmerge drops such cues too.
+        if subtitles.contains(where: { ffmpegInputOffset(for: $0.source, videoSource: videoSource) < 0 }) { subtitleFilters.append("noise=drop='lt(pts,0)'") }
+        if let seconds = request.options.sampleSeconds, !subtitles.isEmpty {
+            subtitleFilters.append("setts=duration='max(0,min(DURATION,\(seconds)/TB-PTS))'")
         }
+        if !subtitleFilters.isEmpty { args += ["-bsf:s", subtitleFilters.joined(separator: ",")] }
+        if let seconds = request.options.sampleSeconds { args += ["-t", String(seconds)] }
         args += ["-f", "mp4", output.path]
         return ToolCommand(tools["ffmpeg"], args)
     }

@@ -1693,7 +1693,6 @@
 "Unknown CM" = "Unknown CM";
 "Unknown mkvmerge ID: %@" = "Unknown mkvmerge ID: %@";
 "Unknown mkvmerge attachment ID: %@" = "Unknown mkvmerge attachment ID: %@";
-"Unknown partial file: %@" = "Unknown partial file: %@";
 "Unresolved" = "Unresolved";
 "Unresolved: %lld/%lld" = "Unresolved: %lld/%lld";
 "Unsupported Hybrid source." = "Unsupported Hybrid source.";

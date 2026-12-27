@@ -420,6 +420,18 @@ private func checkDonorMuxTiming(_ root: URL, tools: Tools, runner: ToolRunner) 
         try expect(abs(Double(chapter["start_time"] as! String)! - expected) < 0.002, "Donor chapters use Base time in \(format.rawValue), offset \(offset)")
         try expect(try String(contentsOf: subtitles, encoding: .utf8).contains("00:00:00,500"), "Source subtitle is never modified")
     }
+    let early = root.appendingPathComponent("Early.eng.srt")
+    try "1\n00:00:00,200 --> 00:00:00,400\nCredit\n\n2\n00:00:01,000 --> 00:00:01,500\nLine\n".write(to: early, atomically: true, encoding: .utf8)
+    for sample in [nil, 1.0] {
+        var options = RemuxOptions(input: base, configuration: config)
+        options.outputDirectory = root.appendingPathComponent("out"); options.filename = "Early cue"; options.format = .mp4
+        options.sampleSeconds = sample; options.sourceOffsets = [early.path: -0.5]
+        let tracks = (baseAsset.tracks.filter { $0.kind == .video } + [Subtitles.track(at: early)]).map { track in var t = track; t.selected = true; return t }
+        let output = try RemuxJob(tools: tools, runner: runner).run(RemuxRequest(asset: baseAsset, tracks: tracks, options: options)).output
+        let sub = try SRTDocument(String(decoding: run("ffmpeg", ["-v", "error", "-i", output.path, "-map", "0:s:0", "-f", "srt", "-"]), as: UTF8.self))
+        try expect(sub.cues.map(\.text) == ["Line"] && abs(sub.cues[0].start - 500) <= 1,
+                   "A cue before the start of an MP4 does not shift later ones: \(sub.cues)")
+    }
     try checkMatroskaDonorChapters(root, base: baseAsset, tools: tools, runner: runner)
 }
 

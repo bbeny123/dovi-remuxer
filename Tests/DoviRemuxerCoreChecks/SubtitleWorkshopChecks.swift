@@ -48,6 +48,9 @@ func checkSubtitleWorkshop() throws {
     }
     do { _ = try SubtitleEncoding.decode(Data([0xff]), as: .utf8); throw DoviRemuxerError("Lossy UTF-8 accepted") }
     catch let error as DoviRemuxerError { try expect(error.message != "Lossy UTF-8 accepted", "Invalid bytes never become replacement characters") }
+    let damaged = "1\n00:00:01,000 --> 00:00:02,000\nCaf\u{fffd}\n"
+    try expect(try SubtitleEncoding.decode(Data(damaged.utf8)).text == damaged, "UTF-8 keeps a replacement character that the file already contains")
+    try expect(try SRTDocument(text.replacingOccurrences(of: "\n", with: "\r\r\n")) == SRTDocument(text), "Doubled carriage returns do not separate a cue from its timestamp")
     let a = SubtitleFingerprint(cues: original.cues)
     var same = original.cues; same[0].text = "First…\nSecond"; same[0].start = 9999
     try expect(a.similarity(to: SubtitleFingerprint(cues: same)) == 1, "Grouping ignores times, tags and line layout")

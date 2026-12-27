@@ -30,7 +30,7 @@ public struct SRTDocument: Equatable, Sendable {
     }
 
     public init(_ text: String) throws {
-        let text = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let text = text.replacingOccurrences(of: "\r\r\n", with: "\n").replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
             .trimmingCharacters(in: CharacterSet(charactersIn: "\u{feff}"))
         let lines = text.components(separatedBy: "\n")
         let timing = try NSRegularExpression(pattern: #"^\s*([0-9]{1,4}):([0-9]{2}):([0-9]{2})[,.]([0-9]{3})\s*-->\s*([0-9]{1,4}):([0-9]{2}):([0-9]{2})[,.]([0-9]{3})(?:\s+.*)?$"#)

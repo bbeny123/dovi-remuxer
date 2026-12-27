@@ -111,4 +111,14 @@ func checkPreparedStagingOwnership(_ root: URL, asset: MediaAsset, tools: Tools,
     try Data("Interrupted private partial".utf8).write(to: staging)
     _ = try RemuxJob(tools: tools, runner: runner).run(request)
     try expect(manager.fileExists(atPath: plan.output.path), "An interrupted private partial is regenerated without manual cleanup")
+
+    // App data cleanup after a crash leaves these files without their checkpoint.
+    request.options.filename += "-cleaned"
+    let cleaned = try request.plan(), execution = try RemuxExecution(plan: cleaned, tools: tools, runner: runner)
+    try Data("Unfinished output".utf8).write(to: execution.partial)
+    try manager.createDirectory(at: execution.preparation!.output.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("Prepared video".utf8).write(to: execution.preparation!.output)
+    _ = try RemuxJob(tools: tools, runner: runner).run(request)
+    try expect(manager.fileExists(atPath: cleaned.output.path) && !manager.fileExists(atPath: execution.partial.path),
+               "Remux replaces its unfinished files after App data cleanup")
 }
