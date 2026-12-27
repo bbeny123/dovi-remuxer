@@ -41,12 +41,13 @@ struct RemuxSource: Identifiable, Equatable {
         self.url = url; self.keepYear = keepYear
         (title, filename) = MediaName(url).output(keepYear: keepYear)
     }
-    /// Selection sets a custom rule. Titles, languages and order only change the tracks.
+    /// Internal video selection, titles, languages and order do not set a custom rule.
     func hasTrackChoices(clearedVideoTitle: Bool) -> Bool {
         guard var original = asset?.tracks else { return false }
         if clearedVideoTitle { original.clearVideoTitles() }
         func deselected(_ track: Track) -> Track { var track = track; track.selected = false; return track }
         return !customRules.isDisjoint(with: [.audio, .subtitles, .attachments])
+            || tracks.contains { $0.kind == .video && $0.selected && $0.source == url && $0.id != original.video?.id }
             || tracks.filter { $0.source == url }.map(deselected) != original.map(deselected)
     }
     func request(rules: BatchRules) throws -> RemuxRequest {

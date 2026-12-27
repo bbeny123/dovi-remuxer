@@ -51,11 +51,18 @@ extension DoviRemuxerAppChecks {
                    "Run keeps the chosen tracks and titles when only the file date changed")
 
         context.remux.items[0].customRules.remove(.audio)
-        _ = try ToolRunner(timeout: 20).run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-y", "-i", original.path, "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", input.path]),
+        _ = try ToolRunner(timeout: 20).run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-y", "-i", original.path, "-map", "0:v:0", "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", input.path]),
                                             job: "fixture", stage: "fixture")
         do { _ = try await context.prepareSubmissions(); throw NSError(domain: "Run used reset tracks", code: 1) }
         catch let error as DoviRemuxerError { try expect(error.message.contains("Track selection was reset"), "Run stops when changed tracks discard an edited title") }
         try expect(try await context.prepareSubmissions().count == 1, "The next Run uses the tracks shown after the reset")
+        let videos = context.remux.items[0].tracks.filter { $0.kind == .video }
+        try expect(videos.count == 2, "The replacement contains two video tracks")
+        context.remux.items[0].selectVideo(videos[1].id)
+        try manager.removeItem(at: input)
+        try manager.copyItem(at: original, to: input)
+        do { _ = try await context.prepareSubmissions(); throw NSError(domain: "Run silently switched video tracks", code: 1) }
+        catch let error as DoviRemuxerError { try expect(error.message.contains("Track selection was reset"), "Run stops when the selected internal video disappears") }
         print("✓ Remux keeps track choices for the same tracks and stops Run when they were reset.")
     }
 
