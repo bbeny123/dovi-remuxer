@@ -102,7 +102,7 @@ extension HybridModel {
                 store = try WorkingFileStore(source: base, output: plan.outputURL().deletingLastPathComponent(), temp: plan.options.remux.tempDirectory, options: plan.options.remux.workingFiles)
                 recipe = try plan.workingRecipe(configuration: context.configuration)
                 layerRecipe = try plan.felLayerRecipe()
-                let losesEL = asset?.tracks.video?.dvProfile == 7 && !plan.options.transferLevels
+                let losesEL = asset?.tracks.video?.dvProfile == 7 && plan.outputsBL
                 baseRecipes = [(losesEL, try plan.baseHEVCRecipe(losesEL: losesEL))]
             } else {
                 let plan = try plan.get(); store = try plan.workingStore(); recipe = try plan.workingRecipe(configuration: context.configuration)

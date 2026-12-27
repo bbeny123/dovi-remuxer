@@ -82,6 +82,11 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { controlElement(window.contentView!, title: "Completed · Expanded", role: .button) != nil }
         try await checkPinnedLog()
         try await snapshot(window, name: "queue-pinned")
+        queue.move(third, by: -1)
+        try expect(queue.jobs.suffix(2).map(\.id) == [third.id, second.id] && queue.active?.id == first.id, "A waiting job moves ahead of another one")
+        queue.move(third, by: -1)
+        try expect(queue.jobs.suffix(2).map(\.id) == [third.id, second.id], "A waiting job does not move past the running one")
+        queue.move(third, by: 1)
         queue.stop(first)
         try expect(first.status == .stopping && queue.jobs.contains { $0.id == first.id }, "Stopping retains the job and waits for process exit")
         try await waitUntil { first.status == .stopped && queue.active?.id == second.id }
@@ -122,6 +127,10 @@ extension DoviRemuxerAppChecks {
         try expect(resumed.filter { $0.stage == "Queue" && $0.level == .stage }.count == 2 && resumed.prefix(before.count).map(\.id) == before.map(\.id), "Resume appends to the same log, preserving old events")
         try expect(!fm.fileExists(atPath: pending.value!.output.path), "Stopped waiting task never writes its output")
         model.configuration.tools.removeValue(forKey: "mkvmerge")
+        let unfinished = queue.jobs.filter { $0.status != .done }.map(\.id)
+        queue.removeCompleted()
+        try expect(!unfinished.isEmpty && queue.jobs.map(\.id) == unfinished && fm.fileExists(atPath: after.value!.output.path),
+                   "Clearing completed jobs keeps stopped and failed ones and every output")
         let copy = root.appendingPathComponent("generic-job-copy.mkv")
         let task = try JobTask(kind: "Export", input: a, sources: [a], outputs: [copy], temp: root) { runner, sink in
             _ = try runner.run(ToolCommand(URL(fileURLWithPath: "/bin/cp"), [a.path, copy.path]), job: a.lastPathComponent, stage: "copy", log: sink)

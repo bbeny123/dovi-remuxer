@@ -35,7 +35,7 @@ extension HybridPlan {
         value.remux = RemuxOptions(input: base, configuration: Configuration())
         value.remux.title = ""; value.remux.filename = ""; value.remux.outputDirectory = URL(fileURLWithPath: "/")
         value.remux.tempDirectory = URL(fileURLWithPath: "/"); value.remux.sampleSeconds = sample
-        value.remux.createSubfolder = false; value.output = .rpu; value.donorSources = []
+        value.remux.createSubfolder = false; value.remux.keepYear = false; value.output = .rpu; value.donorSources = []
         if value.fix.l5Mode != .file { value.fix.l5File = nil }
         if value.sync == .auto { value.shift = 0 }
         else { value.automaticShift = nil }

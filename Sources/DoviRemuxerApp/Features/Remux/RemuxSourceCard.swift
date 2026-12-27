@@ -73,7 +73,9 @@ struct RemuxSourceCard: View {
                     .accessibilityLabel(localized("Details: \(source.url.lastPathComponent)"))
                     .accessibilityValue(source.expanded ? localized("Expanded") : localized("Collapsed"))
                 if let request {
-                    if let profile = request.chosen.video?.dvProfile { SourceBadge("DV \(profile)", color: .purple) }
+                    if let video = request.chosen.video, let name = video.dvName {
+                        SourceBadge(request.options.appliedRPU.converts(video) ? name + " → 8.1" : name, color: .purple)
+                    }
                     SourceBadge(localized("Audio: \(request.chosen.filter { $0.kind == .audio }.count)"))
                     SourceBadge(localized("Subtitles: \(request.chosen.filter { $0.kind == .subtitles }.count)"))
                 }
@@ -287,8 +289,8 @@ private struct RemuxTrackRow: View, Equatable {
                 }
                 Text([track.codec.uppercased(), track.profile ?? "", track.channels.map { "\($0) ch" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
                     .inlineFont(.callout, weight: .bold).lineLimit(1).help(track.displayName)
-                if let profile = track.dvProfile {
-                    Text(localized("DV \(profile)"))
+                if let profile = track.dvProfile, let name = track.dvName {
+                    Text(name)
                         .inlineFont(.callout, weight: .bold).foregroundStyle(.purple)
                         .fixedSize()
                         .fastHelp(track.dualTrackDV7 == nil ? localized("Dolby Vision Profile \(profile)") : DualTrackDV7.fixMessage)

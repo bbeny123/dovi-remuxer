@@ -39,6 +39,7 @@ struct RemuxRPUJob {
             }
             let rawRate = try plan.fixesRPU && video.source.pathExtension.lowercased() == "hevc" ? plan.rawFrameRate(video) : nil
             let correction = try plan.fixesRPU ? fixRPU(video, plan: plan, rawRate: rawRate, service: service, workspace: workspace) : nil
+            let convertsP7 = correction?.convertsP7 ?? false
             let needsInjection = correction.map { $0.original != $0.fixed.rpu } ?? false
             if let correction, video.dvProfile == nil {
                 video.dvProfile = try service.summary(correction.original, runner: runner, log: log).profile
@@ -59,9 +60,14 @@ struct RemuxRPUJob {
                 let metadata = try RemuxVideoMetadata.read(video, tools: tools, runner: runner, log: log)
                 let prepared: PreparedVideo
                 if let correction, needsInjection {
-                    workspace.emit("Fix RPU", .stage, localized("RPU changed; preparing video with the same DV profile and enhancement layer."))
+                    if convertsP7 {
+                        workspace.emit("Fix RPU", correction.enhancementLayer == "MEL" ? .stage : .warning,
+                                       localized("Converting P7 to P8.1 and removing \(correction.enhancementLayer ?? "EL")."))
+                    } else {
+                        workspace.emit("Fix RPU", .stage, localized("RPU changed; preparing video with the same DV profile and enhancement layer."))
+                    }
                     prepared = try prepareVideo(video, rpu: correction.original, fixed: correction.fixed.rpu, plan: plan, rawRate: rawRate,
-                                                timeline: timeline, metadata: metadata, service: service, workspace: workspace)
+                                                convertsP7: convertsP7, timeline: timeline, metadata: metadata, service: service, workspace: workspace)
                 } else {
                     if correction != nil {
                         workspace.emit("Fix RPU", .stage, localized("RPU already matches the rules; preparing video to restore the Matroska Dolby Vision record."))
@@ -86,9 +92,9 @@ struct RemuxRPUJob {
                 childInputs = [prepared.video] + [prepared.timestamps].compactMap { $0 }
                 var replacement = Track(source: replacementURL, index: 0, kind: .video, codec: "hevc")
                 replacement.selected = true; replacement.mkvID = 0
-                replacement.dvProfile = video.dvProfile
+                replacement.dvProfile = convertsP7 ? 8 : video.dvProfile
                 replacement.hasDVConfiguration = plan.format == .mp4
-                replacement.dvBLCompatibilityID = video.dvBLCompatibilityID
+                replacement.dvBLCompatibilityID = convertsP7 ? DolbyVisionHDR.hdr10.rawValue : video.dvBLCompatibilityID
                 if plan.format == .mp4, try video.writesMP4ColorRecord(tools: tools, runner: runner, log: log) {
                     replacement.needsMP4ColorRecord = true
                 }
@@ -147,7 +153,7 @@ struct RemuxRPUJob {
     }
 
     private func fixRPU(_ video: Track, plan: RemuxPlan, rawRate: String?, service: RPUService,
-                        workspace: TaskWorkspace) throws -> (original: URL, fixed: RPUFixed) {
+                        workspace: TaskWorkspace) throws -> (original: URL, fixed: RPUFixed, convertsP7: Bool, enhancementLayer: String?) {
         // RPU extraction currently addresses the primary video stream.
         let media = video.source == request.asset.url ? request.asset : try Inspector(tools: tools, temp: request.options.tempDirectory).inspect(video.source, runner: runner, log: log)
         guard media.tracks.video?.index == video.index else {
@@ -204,17 +210,23 @@ struct RemuxRPUJob {
                 prepared = try service.sync(rpu, donorFrames: count, baseFrames: count, shift: -offset, runner: runner, log: log)
             }
         }
+        var convertsP7 = false, enhancementLayer: String?
+        if options.convertP7 != .off {
+            let summary = try service.summary(rpu, runner: runner, log: log)
+            enhancementLayer = summary.enhancementLayer
+            convertsP7 = options.convertP7.converts(profile: summary.profile, layer: enhancementLayer)
+        }
         let fixed = try service.fixed(prepared, base: prepared, donor: nil, baseVideo: video.source, options: Self.fixOptions(options),
                                       includeConsecutiveEndCuts: request.options.sampleSeconds == nil,
                                       runner: runner, log: log)
         try workspace.requireInputs([fixed.file])
         if fixed.rpu == rpu { for file in joined where workspace.owns(file) { try workspace.removeTemporary(file) } }
-        return (rpu, fixed)
+        return (rpu, fixed, convertsP7, enhancementLayer)
     }
 
     private static func fixOptions(_ options: RemuxRPUOptions) -> RPUFixOptions {
         var fix = RPUFixOptions()
-        fix.l5Mode = .keep; fix.fixL6 = options.fixL6; fix.firstCut = options.firstCut || options.offset != nil; fix.edgeCuts = options.edgeCuts; fix.lastCut = options.lastCut
+        fix.l5Mode = .keep; fix.fixL6 = options.fixL6; fix.convertP7 = options.convertP7; fix.firstCut = options.firstCut || options.offset != nil; fix.edgeCuts = options.edgeCuts; fix.lastCut = options.lastCut
         switch options.l5 {
         case .keep: break
         case .constant: fix.l5Mode = .manual; fix.area = options.area
@@ -237,8 +249,8 @@ struct RemuxRPUJob {
               try changesOpeningRPU(video, service: service) else { return [] }
         let timeline = try VideoTimeline.read(video: video, remainingTracks: request.chosen, output: plan.format,
                                               sample: false, tools: tools, runner: runner, log: log)
-        let source = try sourceVideo(video, plan: plan, rawRate: nil, timeline: timeline, workspace: workspace)
-        guard ExportPlan.publishedFullHEVC(.combined, from: video.source, temp: request.options.tempDirectory, colorFilter: source.filter) == nil else { return [] }
+        let source = try sourceVideo(video, plan: plan, rawRate: nil, convertsP7: plan.convertsP7, timeline: timeline, workspace: workspace)
+        guard source.exported == nil else { return [] }
         _ = try videoAndTimestamps(video, raw: source.raw, timestamps: source.timestamps, timeline: source.timeline,
                                    filter: source.filter, workspace: workspace, extractingRPU: (service, output))
         return [source.raw, source.timestamps]
@@ -247,10 +259,12 @@ struct RemuxRPUJob {
     /// Whether the fixes change the first seconds of RPU, or an offset moves all of it.
     private func changesOpeningRPU(_ video: Track, service: RPUService) throws -> Bool {
         let options = request.options.appliedRPU
-        if options.offset != nil { return true }
+        if options.offset != nil || options.converts(video) { return true }
         var fix = Self.fixOptions(options)
         // These depend on the end or the length of the film.
         fix.lastCut = false
+        // Only a known layer, handled above, guarantees the conversion.
+        fix.convertP7 = .off
         if fix.l5Mode == .file { fix.l5Mode = .keep }
         do {
             let opening = try service.extract(video.source, sampleSeconds: Double(Inspector.dvProfileSampleSeconds), runner: runner, log: log)
@@ -265,12 +279,18 @@ struct RemuxRPUJob {
         let timeline: VideoTimeline
         let filter: String?
         let scope: String
+        /// The same video already saved by Export.
+        let exported: FileStamp?
     }
 
-    private func sourceVideo(_ video: Track, plan: RemuxPlan, rawRate: String?, timeline: VideoTimeline, workspace: TaskWorkspace) throws -> SourceVideo {
+    private func sourceVideo(_ video: Track, plan: RemuxPlan, rawRate: String?, convertsP7: Bool, timeline: VideoTimeline,
+                             workspace: TaskWorkspace) throws -> SourceVideo {
         // Extraction depends on the selected stream and sample boundary. The last A/V rebase belongs to the mux.
-        let filter = try plan.format == .mkv && rawRate == nil
-            ? RemuxVideoMetadata.hdrFilter(for: video, tools: tools, runner: runner, log: log) : nil
+        let colorFilter = try convertsP7 || plan.format == .mkv && rawRate == nil
+            ? RemuxVideoMetadata.hdrFilter(for: video, matching: convertsP7 ? .hdr10 : nil, tools: tools, runner: runner, log: log) : nil
+        let filter = convertsP7 ? HybridPlan.baseLayerFilter(after: colorFilter) : colorFilter
+        let exported = request.options.sampleSeconds == nil
+            ? ExportPlan.publishedFullHEVC(convertsP7 ? .base : .combined, from: video.source, temp: request.options.tempDirectory, colorFilter: colorFilter) : nil
         let scope = try FileStamp.hash(["Remux HEVC \(Self.timestampVersion)", String(video.index), rawRate ?? video.frameRate ?? "",
                                        request.options.sampleSeconds.map { String($0) } ?? "full",
                                        String(timeline.copyTimestamps), String(timeline.extractionOrigin),
@@ -282,14 +302,14 @@ struct RemuxRPUJob {
         extraction.muxOrigin = timeline.extractionOrigin
         return try SourceVideo(raw: store.path(.baseHEVC, recipe: recipe),
                                timestamps: workspace.artifact("Extracted timestamps", settings: recipe, extension: "txt"),
-                               timeline: extraction, filter: filter, scope: scope)
+                               timeline: extraction, filter: filter, scope: scope, exported: exported)
     }
 
-    private func prepareVideo(_ video: Track, rpu: URL, fixed: URL, plan: RemuxPlan, rawRate: String?, timeline: VideoTimeline,
+    private func prepareVideo(_ video: Track, rpu: URL, fixed: URL, plan: RemuxPlan, rawRate: String?, convertsP7: Bool, timeline: VideoTimeline,
                               metadata: RemuxVideoMetadata?, service: RPUService, workspace: TaskWorkspace) throws
         -> PreparedVideo {
         let frameRate = rawRate ?? video.frameRate
-        let source = try sourceVideo(video, plan: plan, rawRate: rawRate, timeline: timeline, workspace: workspace)
+        let source = try sourceVideo(video, plan: plan, rawRate: rawRate, convertsP7: convertsP7, timeline: timeline, workspace: workspace)
         let filter = source.filter, scope = source.scope, raw = source.raw, extractedTiming = source.timestamps
         let stageInputs = [video.source, fixed, rpu]
         let jobScope = try FileStamp.hash(([scope, workspace.folder.path] + stageInputs.map { try FileStamp($0).key }).joined(separator: "|"))
@@ -312,18 +332,16 @@ struct RemuxRPUJob {
                 }
                 let rawFile: URL
                 var sourceFiles: [FileStamp] = []
-                if let rawRate, request.options.sampleSeconds == nil {
+                if let rawRate, request.options.sampleSeconds == nil, !convertsP7 {
                     rawFile = video.source
                     let count = try service.summary(rpu, runner: runner, log: log).frames
                     let fps = try MediaTime.fps(rawRate)
                     let times = (0..<count).map { String(Double($0) * 1000 / fps) }
                     try ("# timestamp format v2\n" + times.joined(separator: "\n") + "\n").write(to: files[1], atomically: true, encoding: .utf8)
                 } else {
-                    if request.options.sampleSeconds == nil,
-                       let exported = ExportPlan.publishedFullHEVC(.combined, from: video.source,
-                           temp: request.options.tempDirectory, colorFilter: filter) {
+                    if let exported = source.exported {
                         let times = try workspace.stage("Base timestamps", inputs: [video.source], outputs: [borrowedTiming]) { staging in
-                            try copyVideo(video, timestamps: staging[0], timeline: source.timeline) {
+                            try copyVideo(video, timestamps: staging[0], timeline: source.timeline, rawRate: rawRate) {
                                 try service.summary(rpu, runner: runner, log: log).frames
                             }
                         }

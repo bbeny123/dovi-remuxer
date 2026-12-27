@@ -182,7 +182,11 @@ struct RemuxPreview: View {
             if options.l5 == .constant {
                 steps.append(localized("L5: Top \(options.area.top) · Bottom \(options.area.bottom) · Left \(options.area.left) · Right \(options.area.right)"))
             } else if options.l5 == .file, let file = options.l5File { steps.append(localized("L5 JSON: \(file.lastPathComponent)")) }
-            steps.append(localized("Only if RPU changes: extract video, inject RPU, then remux; preserve DV profile, EL and timestamps"))
+            if plan.convertsP7 {
+                steps.append(localized("Convert P7 to P8.1: extract BL without EL, inject RPU, then remux; preserve timestamps"))
+            } else {
+                steps.append(localized("Only if RPU changes: extract video, inject RPU, then remux; preserve DV profile, EL and timestamps"))
+            }
             if let output = plan.rpuOutput { steps.append(localized("Save RPU: \(output.path)")) }
         }
         if plan.joinsDV7 {
@@ -195,6 +199,8 @@ struct RemuxPreview: View {
         if plan.clipsMKVSubtitles {
             steps.append(localized("Text subtitles are clipped to the sample at Run. Exact mux commands are available in the job log."))
         }
+        // Conversion always prepares new video, so the direct mux never runs.
+        let commands = plan.convertsP7 ? [] : commands
         return CommandPreview(title: plan.request.asset.url.lastPathComponent, commands: commands, steps: steps,
                               condition: !commands.isEmpty && (plan.fixesRPU || pendingL5) ? localized("Only if RPU is unchanged") : nil)
     }

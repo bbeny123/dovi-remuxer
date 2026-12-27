@@ -30,6 +30,7 @@ public struct Configuration: Codable, Equatable, Sendable {
     public var workingFiles = WorkingFiles()
     public var storage = StoragePreferences()
     public var createSubfolder = true
+    public var keepYear = false
     public var rememberOutputDirectory = false
     public var comparisonAutoShiftFallback = true
     public var comparisonTrim = 100
@@ -75,6 +76,7 @@ public struct Configuration: Codable, Equatable, Sendable {
     public var watcher = WatcherOptions()
     public var watcherFolder = ""
     public var check = CheckOptions()
+    public var checkOptions: CheckOptions { var options = check; options.keepYear = keepYear; return options }
 
     public init() {}
     // Option drafts use this value until the workspace supplies a validated working directory.
@@ -92,7 +94,7 @@ public struct Configuration: Codable, Equatable, Sendable {
         case generateXMLInOutput = "generate_xml_in_output"
         case workingFiles = "working_files"
         case storage
-        case createSubfolder = "create_subfolder"
+        case createSubfolder = "create_subfolder", keepYear = "keep_year"
         case rememberOutputDirectory = "remember_output_directory", tools, watcher, check
         case watcherFolder = "watcher_folder"
         case comparisonAutoShiftFallback = "comparison_auto_shift_fallback"

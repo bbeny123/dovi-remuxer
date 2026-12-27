@@ -27,6 +27,17 @@ func checkDerivedNames(_ root: URL) throws {
     request.options.title = "../:"
     try expect(try request.plan().output.deletingLastPathComponent().lastPathComponent == "Film",
                "An unusable folder title falls back to the source name")
+    var yearConfig = config; yearConfig.keepYear = true; yearConfig.createSubfolder = true
+    for (input, title, name) in [("Film.2024.Release.mkv", "Film", "Film (2024)"), ("Film (2024).mkv", "Film", "Film (2024)"),
+                                 ("Blade Runner 2049.mkv", "Blade Runner 2049", "Blade Runner 2049"), ("Show.2020.S01E02.mkv", "Show S01E02", "Show S01E02")] {
+        let file = folder.appendingPathComponent(input), plan = try BatchRules(configuration: yearConfig).request(for: asset(file), subtitles: []).plan()
+        var export = ExportOptions(configuration: yearConfig); export.kinds = [.rpu]
+        let exportFolder = try ExportPlan(input: file, asset: asset(file), options: export).outputs[0].deletingLastPathComponent().lastPathComponent
+        let expected = input.hasPrefix("Show") ? "S01E02" : name
+        try expect(plan.request.options.title == title && plan.output.deletingPathExtension().lastPathComponent == name
+                   && plan.output.deletingLastPathComponent().lastPathComponent == expected && exportFolder == expected,
+                   "A kept year names the file and folder of \(input), not its title")
+    }
     let first = try ExportPlan(input: mkv, asset: asset(mkv), options: options)
     let second = try ExportPlan(input: mp4, asset: asset(mp4), options: options)
     try expect(first.items.first { $0.kind == .rpu }?.output.lastPathComponent == "Film.2024.Release.mkv.Original.bin", "RPU export keeps the complete original input name")

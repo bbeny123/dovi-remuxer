@@ -88,7 +88,8 @@ public struct HybridPlan: Sendable {
         if options.output != .auto { return options.output }
         if base.isRPU { return .rpu }
         if base.pathExtension.lowercased() == "hevc" { return .hevc }
-        let profile = asset?.tracks.video?.dvProfile
+        let video = asset?.tracks.video
+        let profile = options.fix.convertP7.converts(video) ? 8 : video?.dvProfile
         let attachments = [asset, donorAsset].compactMap { $0 }.contains { $0.attachments.contains(where: \.selected) }
         return !options.wholeRPU && [5, 8].contains(profile ?? 0) && !tracks.contains(where: { $0.selected && ($0.lossless || $0.bitmap) }) && !attachments ? .mp4 : .mkv
     }
@@ -103,7 +104,7 @@ public struct HybridPlan: Sendable {
     public func outputURL() throws -> URL {
         var directory = options.remux.outputDirectory
         if options.remux.createSubfolder {
-            directory.appendPathComponent(try MediaName(base).subfolder(title: options.remux.title), isDirectory: true)
+            directory.appendPathComponent(try MediaName(base).subfolder(title: options.remux.title, keepYear: options.remux.keepYear), isDirectory: true)
         }
         let filename = [.mkv, .mp4].contains(resolvedOutput) ? options.remux.filename : base.lastPathComponent + ".Hybrid"
         let output = try destination ?? directory.appendingPathComponent(MediaName.safeComponent(filename) + (options.remux.sampleSeconds == nil ? "" : ".sample") + "." + (resolvedOutput == .rpu ? "bin" : resolvedOutput.rawValue.lowercased()))
@@ -153,13 +154,15 @@ public struct HybridPreview: Sendable {
     public let summary: RPUSummary
     public let frames: Int
     public let baseProfile: Int?
+    public let convertsP7: Bool
     public let automaticShift: Int?
     package let shiftWarning: String?
     public let usesVariableDonorMetadata: Bool
     public let l5: L5Resolution
     package let l6: L6Resolution?
     package let usesOriginalTiming: Bool
-    public var losesEL: Bool { baseProfile == 7 && summary.profile != 7 }
+    public var profileName: String { summary.profileName + (convertsP7 ? " → 8.1" : "") }
+    public var losesEL: Bool { baseProfile == 7 && (summary.profile != 7 || convertsP7) }
 }
 
 public struct HybridPrepared: Sendable {
@@ -424,6 +427,7 @@ extension HybridPlan {
             && service.fixEdits(source, frames: frames, options: fix, includeConsecutiveEndCuts: true,
                                 l5Segments: l5.configuration?.segments(frames: frames), l6: l6?.value, runner: runner, log: log).isEmpty
         return HybridPreview(summary: summary, frames: frames, baseProfile: input.baseSummary?.profile,
+                             convertsP7: fix.convertP7.converts(profile: summary.profile, layer: summary.enhancementLayer),
                              automaticShift: input.sync.automaticShift, shiftWarning: input.sync.warning, usesVariableDonorMetadata: input.usesVariableDonorMetadata, l5: l5, l6: l6, usesOriginalTiming: usesOriginalTiming)
     }
 

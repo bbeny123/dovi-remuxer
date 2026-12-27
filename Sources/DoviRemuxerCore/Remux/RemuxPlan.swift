@@ -10,6 +10,7 @@ public struct RemuxOptions: Hashable, Sendable, Codable {
     public var outputDirectory: URL
     public var tempDirectory: URL
     public var createSubfolder = false
+    public var keepYear = false
     public var keepChapters = true
     public var copyExternalSRT = true
     public var sampleSeconds: Double?
@@ -35,9 +36,9 @@ public struct RemuxOptions: Hashable, Sendable, Codable {
         self.outputDirectory = outputDirectory; self.tempDirectory = tempDirectory
     }
     public init(input: URL, configuration: Configuration) {
-        let title = MediaName(input).title
-        self.init(title: title, filename: title, outputDirectory: input.deletingLastPathComponent(), tempDirectory: configuration.tempURL)
-        createSubfolder = configuration.createSubfolder
+        let name = MediaName(input).output(keepYear: configuration.keepYear)
+        self.init(title: name.title, filename: name.filename, outputDirectory: input.deletingLastPathComponent(), tempDirectory: configuration.tempURL)
+        createSubfolder = configuration.createSubfolder; keepYear = configuration.keepYear
         copyExternalSRT = configuration.copyExternalSRT
         workingFiles = configuration.workingFiles
     }
@@ -56,9 +57,14 @@ public struct RemuxRequest: Hashable, Sendable {
     public var chosen: [Track] {
         TrackKind.allCases.flatMap { kind in tracks.filter { $0.selected && $0.kind == kind } }
     }
+    /// Dolby Vision profile of the output, when known before Run.
+    private var outputDVProfile: Int? {
+        guard let video = chosen.video else { return nil }
+        return options.appliedRPU.converts(video) ? 8 : video.dvProfile
+    }
     public var mp4Problems: [String] {
         var problems: [String] = []
-        if chosen.contains(where: { $0.kind == .video && $0.dvProfile == 7 }) { problems.append(localized("Dolby Vision Profile 7")) }
+        if outputDVProfile == 7 { problems.append(localized("Dolby Vision Profile 7")) }
         if chosen.contains(where: { $0.kind == .audio && $0.lossless }) { problems.append(localized("lossless audio")) }
         if chosen.contains(where: { $0.codec == "aac_latm" }) { problems.append(localized("LATM audio")) }
         if chosen.contains(where: { $0.kind == .subtitles && $0.bitmap }) { problems.append(localized("bitmap subtitles")) }
@@ -68,7 +74,7 @@ public struct RemuxRequest: Hashable, Sendable {
     public var resolvedFormat: OutputFormat {
         if chosen.contains(where: { $0.dualTrackDV7 != nil }) { return .mkv }
         if options.format != .auto { return options.format }
-        let profile = chosen.video?.dvProfile
+        let profile = outputDVProfile
         return (profile == 5 || profile == 8) && mp4Problems.isEmpty ? .mp4 : .mkv
     }
     public var warnings: [String] {
@@ -124,7 +130,7 @@ public struct RemuxRequest: Hashable, Sendable {
         // Keep the planned path stable before and after the output directory exists.
         var directory = options.outputDirectory.standardized
         if options.createSubfolder {
-            directory.appendPathComponent(try MediaName(asset.url).subfolder(title: options.title), isDirectory: true)
+            directory.appendPathComponent(try MediaName(asset.url).subfolder(title: options.title, keepYear: options.keepYear), isDirectory: true)
         }
         let output = directory.appendingPathComponent(filename + "." + resolvedFormat.rawValue)
         let inputs = Set((assets.map(\.url) + tracks.map(\.source)).map { $0.resolvingSymlinksInPath() })
@@ -180,7 +186,7 @@ public struct RemuxPlan: Equatable, Sendable {
     public var format: OutputFormat { request.resolvedFormat }
     package func updatingPreviewTitle(_ title: String) -> Self? {
         if request.options.createSubfolder {
-            guard let folder = try? MediaName(request.asset.url).subfolder(title: title),
+            guard let folder = try? MediaName(request.asset.url).subfolder(title: title, keepYear: request.options.keepYear),
                   folder == output.deletingLastPathComponent().lastPathComponent else { return nil }
         }
         var updated = request
@@ -193,6 +199,10 @@ public struct RemuxPlan: Equatable, Sendable {
     public var fixesRPU: Bool {
         let rules = request.options.appliedRPU
         return request.chosen.contains { rules.applies(to: $0) }
+    }
+    public var convertsP7: Bool {
+        let rules = request.options.appliedRPU
+        return request.chosen.contains { rules.converts($0) }
     }
     var fixesOnlyStartingConsecutiveCuts: Bool? {
         request.options.sampleSeconds != nil && request.options.rpu.edgeCuts && fixesRPU ? true : nil

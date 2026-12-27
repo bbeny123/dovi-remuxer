@@ -136,6 +136,8 @@ struct SettingsView: View {
             SettingsCard(localized("Output")) {
                 SettingsToggle(localized("Create title subfolder by default"), isOn: $model.configuration.createSubfolder,
                     help: localized("Creates a subfolder named after the movie title or episode, e.g. S01E01. Contains the output and copies of selected external SRT files."))
+                SettingsToggle(localized("Keep movie year in filenames"), isOn: $model.configuration.keepYear,
+                    help: localized("Names a movie and its subfolder “Movie (2024)” when the source name has a release year. The metadata title stays without it. Applies to newly added sources."))
                 SettingsToggle(localized("Remember last output directory"), isOn: $model.configuration.rememberOutputDirectory)
                 SettingsToggle(localized("Clear video track title"), isOn: $model.configuration.clearVideoTitle,
                     help: localized("Applies when Remux or Hybrid reads a source. Titles stay editable in Remux."))

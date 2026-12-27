@@ -20,6 +20,7 @@
   "find_rpu_in_output": true,
   "find_rpu_at_source": true,
   "create_subfolder": true,
+  "keep_year": false,                         // Name movies and their subfolders "Movie (2024)".
   "remember_output_directory": false,
   "sample_length": 15.0,                      // Starting duration in seconds when Sample is enabled manually.
   "watcher_folder": "",                       // Prefill Watcher's folder at launch. Start is manual.
@@ -107,6 +108,7 @@
       "enabled": false,
       "l5": "keep",                           // "constant" uses area; l5_detection above selects Detection instead.
       "fix_l6": true,
+      "convert_p7": "off",                    // "mel" converts only MEL to Profile 8.1; "all" also drops FEL.
       "first_cut": true,
       "edge_cuts": true,
       "last_cut": true,
@@ -161,6 +163,7 @@
     // "prores_profile": 2,                   // 0 Proxy, 1 LT, 2 422, 3 422 HQ, 4 4444, 5 4444 XQ. Omit for Auto.
     "fix": {
       "l5_mode": "Detection",                 // Auto, From base, From donor, Constant, Detection
+      "convert_p7": "off",                    // As in remux.rpu.
       "fix_l6": true,
       "l6_mode": "Auto",                      // Auto, From base, From donor, Constant
       "first_cut": true,

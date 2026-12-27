@@ -127,7 +127,7 @@ public struct GeneratePlan: Sendable {
         if options.cuts == .file(nil) { throw DoviRemuxerError(localized("Choose a cuts file (TXT or EDL).")) }
         if let asset, asset.url.resolvingSymlinksInPath() != source.resolvingSymlinksInPath() { throw DoviRemuxerError(localized("Metadata does not belong to the Generate input.")) }
         if [.mkv, .mp4].contains(resolvedOutput), asset == nil { throw DoviRemuxerError(localized("Container output requires base metadata.")) }
-        if options.transferLevels, resolvedOutput == .mp4, asset?.tracks.video?.dvProfile == 7, options.fix.editorFile == nil { throw DoviRemuxerError(localized("DV Profile 7 requires MKV. Choose MKV or change the profile with editor JSON.")) }
+        if options.transferLevels, resolvedOutput == .mp4, let video = asset?.tracks.video, video.dvProfile == 7, !options.fix.convertP7.mayConvert(video), options.fix.editorFile == nil { throw DoviRemuxerError(localized("DV Profile 7 requires MKV. Choose MKV or change the profile with editor JSON.")) }
         if options.remux.workingFiles.prores.location == .custom, options.remux.workingFiles.prores.customDirectory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw DoviRemuxerError(localized("Choose a custom ProRes directory."))
         }
@@ -140,9 +140,12 @@ public struct GeneratePlan: Sendable {
         if options.output != .auto { return options.output }
         if source.pathExtension.lowercased() == "mov" { return .rpu }
         if source.pathExtension.lowercased() == "hevc" { return .hevc }
-        let p7 = options.transferLevels && asset?.tracks.video?.dvProfile == 7
+        let video = asset?.tracks.video
+        let p7 = options.transferLevels && video?.dvProfile == 7 && !options.fix.convertP7.converts(video)
         return !p7 && !tracks.contains(where: { $0.selected && ($0.lossless || $0.bitmap) }) && !([asset, donorAsset].compactMap { $0 }.contains { $0.attachments.contains(where: \.selected) }) ? .mp4 : .mkv
     }
+    /// The final RPU is Profile 8, so video output needs only the base layer.
+    public var outputsBL: Bool { !options.transferLevels || options.fix.convertP7.converts(asset?.tracks.video) }
     public func donorTimingRequired(usesDonorL5: Bool = false) -> Bool {
         guard donor != nil else { return false }
         if options.cuts == .donor || usesDonorL5 { return true }
@@ -158,7 +161,7 @@ public struct GeneratePlan: Sendable {
         let remux = options.remux
         var directory = remux.outputDirectory
         if remux.createSubfolder {
-            directory.appendPathComponent(try MediaName(source).subfolder(title: remux.title), isDirectory: true)
+            directory.appendPathComponent(try MediaName(source).subfolder(title: remux.title, keepYear: remux.keepYear), isDirectory: true)
         }
         let suffix = resolvedOutput == .rpu ? "bin" : resolvedOutput.rawValue.lowercased()
         let filename = [.mkv, .mp4].contains(resolvedOutput) ? remux.filename : source.lastPathComponent + ".Generated"
@@ -321,7 +324,8 @@ public struct GeneratePlan: Sendable {
                 rpu = try extractRPU(video, service: service, allowExtraction: allowExtraction, runner: runner, log: log)
                 summary = try service.summary(rpu!, runner: runner, log: log)
             } catch is NoRPUMetadata { }
-            if options.transferLevels, resolvedOutput == .mp4, summary?.profile == 7, options.fix.editorFile == nil { throw DoviRemuxerError(localized("DV Profile 7 requires MKV.")) }
+            if options.transferLevels, resolvedOutput == .mp4, let summary, summary.profile == 7,
+               !options.fix.convertP7.converts(profile: 7, layer: summary.enhancementLayer), options.fix.editorFile == nil { throw DoviRemuxerError(localized("DV Profile 7 requires MKV.")) }
         }
         if options.transferLevels, rpu == nil { throw DoviRemuxerError(localized("Generate + transfer requires Base RPU.")) }
         let fpsSource = options.fps.isEmpty ? video.estimatedFPS ? localized("Default 24000/1001 — no FPS in metadata") : localized("FPS from input") : localized("Manually set FPS")

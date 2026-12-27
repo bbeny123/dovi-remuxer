@@ -52,6 +52,7 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkRemuxTruncatedSource(folder)
     }),
     ("hybrid-generate", false, { folder, _ in try checkHybridGenerate(fixtureDirectory(in: folder.path, prefix: "hybrid-generate-")) }),
+    ("remux-p7", true, { try checkRemuxP7Conversion($0, movie: $1!) }),
     ("remux-rpu", false, { folder, _ in try checkRemuxRPU(folder) }),
     ("runner", false, { _, _ in
         try checkToolDeadlines()

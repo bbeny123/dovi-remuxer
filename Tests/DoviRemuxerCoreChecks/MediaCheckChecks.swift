@@ -101,6 +101,11 @@ func checkMediaRules() throws {
                "Title requirements are independent for episodes and movies")
     try expect(finding(.filename, URL(fileURLWithPath: "/Troy.2004.mkv")).status == .warning
                && CheckFacts.cleanStem(URL(fileURLWithPath: "/Troy.Original.bin")) == "Troy.Original", "Naming uses exporter cleanup and preserves artifact suffixes")
+    facts.subtitles = []; options.keepYear = true
+    try expect(finding(.filename, URL(fileURLWithPath: "/Troy.2004.mkv")).detail.hasSuffix("→ Troy (2004).mkv")
+               && ["Troy.mkv", "Troy (2004).mkv"].allSatisfy { finding(.filename, URL(fileURLWithPath: "/" + $0)).status == .ok },
+               "A kept year is suggested, and both clean forms pass")
+    options.keepYear = false
     for (name, suggested) in [("Troy.pt-BR.srt", nil), ("Troy.zh-Hant.sdh.srt", nil), ("Troy.pl.srt", nil), ("Troy.pl-PL.srt", "Troy.pl.srt")] as [(String, String?)] {
         facts.subtitles = [CheckedSubtitle(track: Subtitles.track(at: URL(fileURLWithPath: "/" + name)), data: Data(plain.utf8))]
         let result = finding(.filename, URL(fileURLWithPath: "/Troy.mkv"))

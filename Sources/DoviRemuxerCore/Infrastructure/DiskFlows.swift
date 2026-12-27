@@ -45,12 +45,12 @@ extension GeneratePlan {
             files.append(DiskAllocation("ProRes", directory: directory, bytes: DiskSpace.proresSize(source, asset: asset, fps: options.fps, profile: options.profile ?? options.encoder.defaultProfile), start: 1))
             if options.reconstructFEL, renderingFEL || asset?.tracks.video?.dvProfile == 7, !reused.contains(.felLayers) {
                 let layers = try options.remux.workingFiles.directory(.felLayers, source: source, output: output, temp: options.remux.tempDirectory)
-                files.append(DiskAllocation("BL + EL", directory: layers, bytes: DiskSpace.videoSize(source, asset: asset, sample: nil), start: 0, end: options.transferLevels || resolvedOutput == .rpu ? 2 : 5))
+                files.append(DiskAllocation("BL + EL", directory: layers, bytes: DiskSpace.videoSize(source, asset: asset, sample: nil), start: 0, end: !outputsBL || resolvedOutput == .rpu ? 2 : 5))
             }
         }
         if resolvedOutput != .rpu {
             var readyFiles = reused
-            if !ready, renderProRes, renderingFEL, !options.transferLevels { readyFiles.insert(.baseHEVC) }
+            if !ready, renderProRes, renderingFEL, outputsBL { readyFiles.insert(.baseHEVC) }
             files += try hybridPlan(generatedRPU: nil, fix: options.fix).diskAllocations(reused: readyFiles, cachedVideo: cachedVideo)
         }
         return files

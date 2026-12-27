@@ -26,7 +26,7 @@ extension GenerateJob {
             ? reusableBaseLayer(store: store)
             : service.reusableWorkingFile(.baseHEVC, recipe: recipe, in: store, runner: runner, log: log)?.files.first
         guard existing == nil, hybrid.exportedBaseHEVC(losesEL: losesEL) == nil else { return nil }
-        let profile = plan.options.transferLevels ? prepared.summary?.profile : 8
+        let profile = plan.outputsBL ? 8 : prepared.summary?.profile
         let (hdrFilter, hdr) = try hybrid.baseHEVCFilter(profile: profile, tools: tools, runner: runner, log: log)
         let filter = losesEL ? HybridPlan.baseLayerFilter(after: hdrFilter) : hdrFilter
         var metadata = WorkingFileMetadata()
@@ -163,7 +163,7 @@ extension GenerateJob {
             if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
         }
     }
-    var keepsBL: Bool { !plan.options.transferLevels && [.hevc, .mkv, .mp4].contains(plan.resolvedOutput) }
+    var keepsBL: Bool { plan.outputsBL && [.hevc, .mkv, .mp4].contains(plan.resolvedOutput) }
     private static let felFrameCRCStage = "FEL Base frame timestamps"
     private static let proresTimingSettings = "ProRes Base frame timestamps"
     static func cachedBaseFrameCRC(_ source: URL, root: URL) -> FileStamp? {

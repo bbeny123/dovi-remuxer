@@ -42,7 +42,7 @@ extension GeneratePlan {
         let sample = value.remux.sampleSeconds
         value.remux = RemuxOptions(input: source, configuration: Configuration())
         value.remux.title = ""; value.remux.filename = ""; value.remux.outputDirectory = URL(fileURLWithPath: "/")
-        value.remux.tempDirectory = URL(fileURLWithPath: "/"); value.remux.createSubfolder = false; value.remux.sampleSeconds = sample
+        value.remux.tempDirectory = URL(fileURLWithPath: "/"); value.remux.createSubfolder = false; value.remux.keepYear = false; value.remux.sampleSeconds = sample
         value.output = .rpu; value.donorSources = []
         if value.fix.l5Mode != .file { value.fix.l5File = nil }
         if !value.separateAnalysisL5 { value.analysisL5 = RPUFixOptions() }

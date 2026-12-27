@@ -35,7 +35,7 @@ private extension HybridOptions {
     }
     var outputSubfolder: String {
         guard createSubfolder, let base else { return "" }
-        return (try? MediaName(base).subfolder(title: options.remux.title)) ?? ""
+        return (try? MediaName(base).subfolder(title: options.remux.title, keepYear: options.remux.keepYear)) ?? ""
     }
     var defaultTracks: [Track] = []
     private var manualSubtitles: [Track] = []
@@ -227,6 +227,14 @@ private extension HybridOptions {
     } }
     // Keep the layout stable while filenames or other draft fields are invalid.
     var resolvedOutput: HybridOutput { previewEffects.output }
+    /// The video whose RPU is kept or fixed. A generated RPU has none.
+    var outputRPUVideo: Track? {
+        switch operation {
+        case .donor: donorAsset?.tracks.video
+        case .generateInject: nil
+        case .base, .transfer, .generateTransfer: asset?.tracks.video
+        }
+    }
     var donorMuxTimingNeeded: Bool { previewEffects.timedDonor }
     private var previewEffects: (output: HybridOutput, timedDonor: Bool) {
         outputEffects(asset, donorAsset, tracks, showDonor)
@@ -237,7 +245,7 @@ private extension HybridOptions {
         let output: HybridOutput
         if operation.generates {
             var value = generationOptions
-            value.output = options.output; value.transferLevels = operation == .generateTransfer
+            value.output = options.output; value.fix = options.fix; value.transferLevels = operation == .generateTransfer
             output = GeneratePlan.resolvedOutput(source: base, asset: asset, tracks: selected, options: value, donorAsset: showDonor ? donorAsset : nil)
         } else {
             var value = options
@@ -827,7 +835,7 @@ private extension HybridOptions {
                 case .success(let value):
                     prepared = value
                     selectBaseHEVC(losesEL: value.losesEL)
-                    status = localized("Preview") + " · " + value.summary.profileName + " · " + outputFrameCount(value.frames)
+                    status = localized("Preview") + " · " + value.profileName + " · " + outputFrameCount(value.frames)
                     donorMetadataShiftRequired = value.usesVariableDonorMetadata
                     if let shift = value.automaticShift {
                         rememberDetectedShift(shift, warning: value.shiftWarning, sources: shiftInputs, session: context.session)

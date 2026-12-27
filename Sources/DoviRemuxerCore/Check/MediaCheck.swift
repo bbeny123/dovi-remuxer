@@ -63,6 +63,8 @@ public struct CheckOptions: Codable, Equatable, Sendable {
     public var subtitleLanguages: [String] = []
     public var requireMovieTitle = true
     public var requireEpisodeTitle = true
+    /// Set from the naming option, not saved with the check rules.
+    public var keepYear = false
     public init() {}
     public var isEnabled: Bool { CheckRule.allCases.contains(where: enabled) }
     public func enabled(_ group: CheckGroup) -> Bool {
@@ -268,7 +270,7 @@ public struct CheckFacts: Sendable {
                     add(title == expected ? .ok : .warning, title == expected ? title : "“\(title)” → “\(expected)”")
                 }
             case .filename:
-                let expected = Self.cleanStem(source)
+                let expected = Self.cleanStem(source, keepYear: options.keepYear)
                 var wrong = source.deletingPathExtension().lastPathComponent == expected ? [] : ["\(source.lastPathComponent) → \(expected).\(source.pathExtension)"]
                 for subtitle in subtitles {
                     let track = subtitle.track, name = track.source.lastPathComponent
@@ -315,13 +317,13 @@ public struct CheckFacts: Sendable {
         return result
     }
 
-    public static func cleanStem(_ source: URL) -> String {
+    public static func cleanStem(_ source: URL, keepYear: Bool = false) -> String {
         let stem = source.deletingPathExtension().lastPathComponent
         for suffix in ["Original", "Hybrid", "Generated"] where stem.hasSuffix("." + suffix) {
             let base = String(stem.dropLast(suffix.count + 1))
-            return MediaName(URL(fileURLWithPath: base + ".mkv")).title + "." + suffix
+            return MediaName(URL(fileURLWithPath: base + ".mkv")).output(keepYear: keepYear).filename + "." + suffix
         }
-        return MediaName(source).title
+        return MediaName(source).output(keepYear: keepYear).filename
     }
 
     public static func srtIssue(_ text: String) -> String? {

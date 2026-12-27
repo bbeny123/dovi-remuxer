@@ -24,6 +24,7 @@ struct RemuxSource: Identifiable, Equatable {
     var error: String?
     var title: String
     var filename: String
+    let keepYear: Bool
     var format = OutputFormat.auto
     var keepChapters = true
     var attachmentIDs = Set<Int>()
@@ -36,9 +37,9 @@ struct RemuxSource: Identifiable, Equatable {
     var l5DetectionActive = false
     var l5SampleCount: Int?
 
-    init(url: URL) {
-        self.url = url
-        title = MediaName(url).title; filename = title
+    init(url: URL, keepYear: Bool = false) {
+        self.url = url; self.keepYear = keepYear
+        (title, filename) = MediaName(url).output(keepYear: keepYear)
     }
     func request(rules: BatchRules) throws -> RemuxRequest {
         guard status != .failed, var asset else { throw DoviRemuxerError(error ?? status.title) }
@@ -67,6 +68,7 @@ struct RemuxSource: Identifiable, Equatable {
         if customRules.contains(.container) { options.format = format }
         if asset.dualTrackDV7 != nil { options.format = .mkv }
         if customRules.contains(.chapters) { options.keepChapters = keepChapters }
+        options.keepYear = keepYear
         options.rpu = effectiveRPU(rules: rules)
         return RemuxRequest(asset: asset, tracks: selectedTracks, options: options)
     }
@@ -77,6 +79,7 @@ struct RemuxSource: Identifiable, Equatable {
         if customRules.contains(.rpu) { result.enabled = rpu.enabled }
         if customRules.contains(.l5) { result.l5 = rpu.l5; result.area = rpu.area; result.l5File = rpu.l5File }
         if customRules.contains(.l6) { result.fixL6 = rpu.fixL6 }
+        if customRules.contains(.convertP7) { result.convertP7 = rpu.convertP7 }
         if customRules.contains(.firstCut) { result.firstCut = rpu.firstCut }
         if customRules.contains(.lastCut) { result.lastCut = rpu.lastCut }
         if customRules.contains(.edgeCuts) { result.edgeCuts = rpu.edgeCuts }

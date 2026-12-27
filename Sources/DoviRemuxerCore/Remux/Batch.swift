@@ -11,6 +11,7 @@ public struct BatchRules: Equatable, Sendable {
     public var outputDirectory: URL?
     public var tempDirectory: URL
     public var createSubfolder: Bool
+    public var keepYear: Bool
     public var autoSubtitles = true
     public var copyExternalSRT: Bool
     public var skipCommentary: CommentaryRules
@@ -39,7 +40,7 @@ public struct BatchRules: Equatable, Sendable {
         }
         workingFiles = configuration.workingFiles
         tempDirectory = configuration.tempURL
-        createSubfolder = configuration.createSubfolder
+        createSubfolder = configuration.createSubfolder; keepYear = configuration.keepYear
     }
     public func request(for original: MediaAsset, subtitles: [Track]) -> RemuxRequest {
         var asset = original
@@ -48,14 +49,14 @@ public struct BatchRules: Equatable, Sendable {
                                           audioLanguages: audioLanguages, srtLanguages: srtLanguages, pgsLanguages: pgsLanguages,
                                           audioAllLanguages: audioAllLanguages, srtAllLanguages: srtAllLanguages, pgsAllLanguages: pgsAllLanguages,
                                           skipCommentary: skipCommentary)
-        let title = MediaName(asset.url).title
-        return RemuxRequest(asset: asset, tracks: tracks, options: options(for: asset.url, title: title, filename: title))
+        let name = MediaName(asset.url).output(keepYear: keepYear)
+        return RemuxRequest(asset: asset, tracks: tracks, options: options(for: asset.url, title: name.title, filename: name.filename))
     }
     package func options(for input: URL, title: String, filename: String) -> RemuxOptions {
         var options = RemuxOptions(title: title, filename: filename,
                                    outputDirectory: outputDirectory ?? input.deletingLastPathComponent(), tempDirectory: tempDirectory)
         options.format = format
-        options.createSubfolder = createSubfolder; options.keepChapters = keepChapters
+        options.createSubfolder = createSubfolder; options.keepYear = keepYear; options.keepChapters = keepChapters
         options.sampleSeconds = sampleSeconds
         options.rpu = rpu; options.workingFiles = workingFiles
         options.copyExternalSRT = copyExternalSRT

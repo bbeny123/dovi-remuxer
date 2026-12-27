@@ -40,11 +40,25 @@ public struct MediaName: Sendable {
         let parts = text.components(separatedBy: CharacterSet(charactersIn: "/:\0"))
         return parts.count == 1 ? text.trimmingCharacters(in: .whitespacesAndNewlines) : spaces(parts.joined())
     }
-    var filesystemTitle: String { Self.cleaned(title) }
-    package func subfolder(title metadata: String = "") throws -> String {
+    /// Film title and release year, from a release name or a year in parentheses at the end.
+    private var dated: (title: String, year: String)? {
+        guard episode == nil else { return nil }
+        if let year { return (title, year) }
+        guard title.hasSuffix(")"), let match = title.wholeMatch(of: #/(.+?)\s*\(((?:19|20)[0-9]{2})\)/#) else { return nil }
+        return (String(match.1), String(match.2))
+    }
+    /// Default metadata title and filename. A kept year belongs to the filename only.
+    package func output(keepYear: Bool) -> (title: String, filename: String) {
+        guard keepYear, let dated else { return (title, title) }
+        return (dated.title, "\(dated.title) (\(dated.year))")
+    }
+    package func subfolder(title metadata: String = "", keepYear: Bool = false) throws -> String {
         if let episode { return episode }
-        let name = Self.cleaned(metadata)
-        return try Self.safeComponent(name.isEmpty || name == "." || name == ".." ? filesystemTitle : name)
+        let dated = keepYear ? dated : nil
+        var name = Self.cleaned(metadata)
+        if name.isEmpty || name == "." || name == ".." { name = Self.cleaned(dated?.title ?? title) }
+        if let dated, !name.hasSuffix("(\(dated.year))") { name += " (\(dated.year))" }
+        return try Self.safeComponent(name)
     }
     public static func safeComponent(_ text: String) throws -> String {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)

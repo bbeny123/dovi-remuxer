@@ -19,6 +19,15 @@ struct RemuxL5Fields: View {
     }
 }
 
+struct P7ConversionPicker: View {
+    static let info = localized("Removes the enhancement layer (EL) and writes DV Profile 8.1. The base layer is not re-encoded. MEL adds nothing to the picture. FEL does, so its picture data is lost and brightness can differ.\n\nOther profiles are unchanged. Dual-track sources stay Profile 7.")
+    @Binding var selection: P7Conversion
+    var body: some View {
+        PopUpPicker(title: localized("P7 → P8.1"), selection: $selection, labels: { $0.title }, values: P7Conversion.allCases)
+            .frame(maxWidth: .infinity).frame(height: 24)
+    }
+}
+
 struct RemuxSourceRPUView: View {
     @Binding var source: RemuxSource
     let rules: BatchRules
@@ -126,6 +135,20 @@ struct RemuxSourceRPUView: View {
                         Text(localized("Auto")).frame(width: 70, alignment: .leading).tag(true)
                     }.labelsHidden().frame(width: 110)
                     Spacer(minLength: 0)
+                }
+                // The file has one known layer, so its rule is a plain yes or no.
+                if let video = source.tracks.first(where: { $0.kind == .video && $0.selected }), video.dvProfile == 7 {
+                    HStack {
+                        Toggle(RemuxRule.convertP7.title, isOn: Binding(get: { effective.converts(video) }, set: {
+                            source.setRPU(.convertP7, \.convertP7, to: $0 ? .all : .off, rules: rules)
+                        }))
+                        RemuxRuleResetButton(source: $source, rule: .convertP7, info: P7ConversionPicker.info)
+                        if effective.converts(video), video.enhancementLayer != "MEL" {
+                            Label(localized("FEL picture data will be lost."), systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
+                        Spacer(minLength: 0)
+                    }
                 }
                 option(.firstCut, \.firstCut)
                 option(.lastCut, \.lastCut)

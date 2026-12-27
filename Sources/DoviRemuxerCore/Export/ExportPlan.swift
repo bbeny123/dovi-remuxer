@@ -75,6 +75,7 @@ public struct ExportOptions: Equatable, Sendable {
     public var outputDirectory: URL?
     public var tempDirectory: URL
     public var createSubfolder: Bool
+    public var keepYear: Bool
     public init(configuration: Configuration) {
         let defaults = configuration.export
         kinds = defaults.kinds; layers = defaults.layers
@@ -86,7 +87,7 @@ public struct ExportOptions: Equatable, Sendable {
         let directory = configuration.storage.export.output ? configuration.storage.outputDirectory : configuration.storage.export.outputDirectory
         outputDirectory = directory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? nil : URL(fileURLWithPath: (directory as NSString).expandingTildeInPath)
-        tempDirectory = configuration.tempURL; createSubfolder = configuration.createSubfolder
+        tempDirectory = configuration.tempURL; createSubfolder = configuration.createSubfolder; keepYear = configuration.keepYear
     }
     /// Automatic choice for tracks that Export can save as separate files.
     public func selects(_ track: Track) -> Bool {
@@ -172,7 +173,7 @@ public struct ExportPlan: Equatable, Sendable {
         self.enhancementLayer = enhancementLayer ?? (needsLayerConfirmation ? nil : video?.dvProfile == 7)
         let name = MediaName(input)
         var directory = options.outputDirectory ?? input.deletingLastPathComponent()
-        if options.createSubfolder { directory.appendPathComponent(try name.subfolder(), isDirectory: true) }
+        if options.createSubfolder { directory.appendPathComponent(try name.subfolder(keepYear: options.keepYear), isDirectory: true) }
         self.outputDirectory = directory
         var items: [Item] = [], skipped: [String] = [], warnings: [String] = []
         if needsLayerConfirmation { warnings.append(localized("BL/EL: layers will be checked at Run.")) }

@@ -19,6 +19,8 @@ struct RPUFixView: View {
     var resolvedL5Source: String? = nil
     var resolvedL5Warning: String? = nil
     var sourceCount = 1
+    var showsP7 = false
+    var p7Layer: String? = nil
     @State private var variableL5: (identity: String, result: Result<L5Configuration, Error>)?
     @State private var editorJSON: (identity: String, error: String?)?
     private var analysisOnly: Bool { analysisEnabled != nil }
@@ -45,6 +47,16 @@ struct RPUFixView: View {
                 L6OptionsView(options: $options, prepared: prepared?.l6, baseRPUAvailable: baseRPUAvailable,
                               donorRPUAvailable: donorRPUAvailable, sourceCount: sourceCount)
                 Divider()
+                if showsP7 {
+                    HStack(spacing: 4) {
+                        // The RPU has one layer. MEL needs no permission to drop FEL from the next source.
+                        Toggle(localized("Convert P7 to P8.1"), isOn: Binding(get: { options.convertP7.converts(profile: 7, layer: p7Layer) }, set: {
+                            options.convertP7 = !$0 ? .off : p7Layer == "MEL" ? .mel : .all
+                        })).font(.headline).fixedSize()
+                        InfoTip(text: P7ConversionPicker.info)
+                    }
+                    Divider()
+                }
                 DisclosureSection(localized("Scene cuts and editor JSON"),
                                   help: localized("Editor JSON is applied first. The selected L5, L6 and scene-cut fixes take precedence.") + "\n\n"
                                     + localized("Use frame numbers after synchronization. These fields change scene-cut flags and leave video frames intact."), accessory: {

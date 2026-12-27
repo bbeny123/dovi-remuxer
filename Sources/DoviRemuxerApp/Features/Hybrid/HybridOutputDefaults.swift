@@ -18,7 +18,9 @@ enum HybridOutputSection {
 }
 
 extension HybridModel {
-    private var defaultTitle: String { base.map { MediaName($0).title } ?? "" }
+    private var defaultName: (title: String, filename: String) {
+        base.map { MediaName($0).output(keepYear: options.remux.keepYear) } ?? ("", "")
+    }
     private func defaultGroup(_ kind: TrackKind) -> [Track] {
         let ids = Set(tracks.filter { $0.kind == kind }.map(\.id))
         return defaultTracks.filter { ids.contains($0.id) }
@@ -32,7 +34,7 @@ extension HybridModel {
         case .attachments:
             (asset?.attachments.allSatisfy { $0.selected == (defaults.attachments != .none) } ?? true)
                 && (donorAsset?.attachments.allSatisfy { $0.selected == (defaults.attachments == .both) } ?? true)
-        case .naming: base == nil || options.remux.title == defaultTitle && options.remux.filename == defaultTitle + ".Hybrid"
+        case .naming: base == nil || options.remux.title == defaultName.title && options.remux.filename == defaultName.filename + ".Hybrid"
             && createSubfolder == remuxDefaults.createSubfolder
         case .workingFiles: workingKinds.allSatisfy { options.remux.workingFiles[$0].location == remuxDefaults.workingFiles[$0].location }
         }
@@ -50,7 +52,7 @@ extension HybridModel {
             if let donorAsset { self.donorAsset?.attachments = donorAsset.attachments.map { var item = $0; item.selected = defaults.attachments == .both; return item } }
         case .naming:
             guard base != nil else { return }
-            options.remux.title = defaultTitle; options.remux.filename = defaultTitle + ".Hybrid"
+            options.remux.title = defaultName.title; options.remux.filename = defaultName.filename + ".Hybrid"
             createSubfolder = remuxDefaults.createSubfolder
         case .workingFiles:
             for kind in workingKinds { options.remux.workingFiles[kind].location = remuxDefaults.workingFiles[kind].location }

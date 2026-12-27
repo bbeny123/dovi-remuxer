@@ -107,7 +107,7 @@ struct CheckView: View {
                     }
                 }.frame(height: 28)
                 if case .report(let report) = check.outcomes[source] {
-                    if check.busy && report.options != context.configuration.check {
+                    if check.busy && report.options != context.configuration.checkOptions {
                         Text(localized("Updating checks…")).font(.caption).foregroundStyle(.secondary)
                     }
                     ScrollView {

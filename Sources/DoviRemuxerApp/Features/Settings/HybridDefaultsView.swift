@@ -27,6 +27,10 @@ struct HybridDefaultsView: View {
                 }
             }
             SettingsCard(localized("RPU defaults")) {
+                SettingsRow(title: localized("Convert P7 to P8.1"), help: P7ConversionPicker.info, width: 188) {
+                    PopUpPicker(title: localized("Convert P7 to P8.1"), selection: $defaults.fix.convertP7,
+                        labels: { $0.title }, values: P7Conversion.allCases)
+                }
                 L6OptionsView(options: $defaults.fix, showPreview: false, settingsForm: true)
                 SettingsRow(title: localized("Output L5"), width: 188) {
                     PopUpPicker(title: localized("Output L5"), selection: $defaults.fix.l5Mode,

@@ -40,6 +40,10 @@ struct RemuxDefaultsView: View {
             }
             SettingsCard(localized("Fix RPU — startup defaults")) {
                 SettingsToggle(localized("Fix RPU"), isOn: $defaults.rpu.enabled)
+                SettingsRow(title: localized("Convert P7 to P8.1"), help: P7ConversionPicker.info) {
+                    PopUpPicker(title: localized("Convert P7 to P8.1"), selection: $defaults.rpu.convertP7,
+                        labels: { $0.title }, values: P7Conversion.allCases)
+                }
                 SettingsRow(title: localized("L5")) {
                     PopUpPicker(title: localized("L5"), selection: l5, labels: { $0.title }, values: L5Rule.allCases)
                 }

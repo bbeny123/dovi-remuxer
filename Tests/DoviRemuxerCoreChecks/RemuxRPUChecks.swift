@@ -43,6 +43,8 @@ func checkRemuxRPUWorkingFiles(_ root: URL, felMovie: URL?) throws {
     if let felMovie { try checks.checkFEL(felMovie) }
 }
 
+func checkRemuxP7Conversion(_ root: URL, movie: URL) throws { try RemuxRPUChecks(root).checkP7Conversion(movie) }
+
 /// One DV 8 movie with audio, whose RPU breaks every rule that Fix RPU can repair.
 private final class RemuxRPUChecks: Sendable {
     let root: URL, tools: Tools, runner = ToolRunner(), service: RPUService, job: RemuxJob, config: Configuration
@@ -581,6 +583,96 @@ private final class RemuxRPUChecks: Sendable {
             return !reads.isEmpty && reads.allSatisfy { $0.message.contains(" -t ") }
                 && !events.contains { $0.message.contains("inject-rpu") }
         }, "Uncertain non-DV video is rejected using only a bounded sample, without full extraction or injection")
+    }
+
+    func checkP7Conversion(_ felMovie: URL) throws {
+        var config = config
+        config.remux.rpu.enabled = true; config.remux.rpu.fixL6 = false; config.remux.rpu.firstCut = false
+        config.remux.rpu.edgeCuts = false; config.remux.rpu.lastCut = false
+        let felRaw = root.appendingPathComponent("FEL.hevc"), melRaw = root.appendingPathComponent("MEL.hevc"), mel = root.appendingPathComponent("MEL.mkv")
+        _ = try run("ffmpeg", ["-v", "error", "-i", felMovie.path, "-map", "0:v:0", "-c", "copy", "-f", "hevc", felRaw.path])
+        _ = try run("dovi_tool", ["-m", "1", "convert", felRaw.path, "-o", melRaw.path])
+        _ = try run("mkvmerge", ["-o", mel.path, "--default-duration", "0:24000/1001fps", "=" + melRaw.path, audio.path])
+        func request(_ movie: URL, _ conversion: P7Conversion, _ name: String) throws -> RemuxRequest {
+            var config = config; config.remux.rpu.convertP7 = conversion
+            var request = BatchRules(configuration: config).request(for: try Inspector(tools: tools, temp: root).inspect(movie, runner: runner), subtitles: [])
+            request.options.outputDirectory = root.appendingPathComponent(name)
+            return request
+        }
+        func picture(_ file: URL) throws -> [Substring] {
+            String(decoding: try run("ffmpeg", ["-v", "error", "-i", file.path, "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "framemd5", "-"]), as: UTF8.self)
+                .split(separator: "\n").filter { !$0.hasPrefix("#") }.map { $0.split(separator: ",")[5] }
+        }
+        func converted(_ request: RemuxRequest) throws -> URL {
+            try expect(request.plan().convertsP7 && !request.mp4Problems.contains(localized("Dolby Vision Profile 7")), "The plan announces Profile 8.1")
+            let source = request.asset.url
+            let output = try RemuxJob(tools: tools, runner: runner, service: service).run(request, log: log).output
+            let raw = root.appendingPathComponent(UUID().uuidString + ".hevc"), el = root.appendingPathComponent(UUID().uuidString + ".hevc")
+            _ = try run("ffmpeg", ["-v", "error", "-i", output.path, "-map", "0:v:0", "-c", "copy", "-f", "hevc", raw.path])
+            _ = try run("ffmpeg", ["-v", "error", "-i", raw.path, "-c", "copy", "-bsf:v", "filter_units=pass_types=63", "-f", "hevc", el.path])
+            let pictures = try picture(output), original = try picture(source)
+            try expect(try dvRecord(output) == "8,1" && ((try? Data(contentsOf: el))?.isEmpty ?? true), "Converted output is Profile 8.1 without EL")
+            // A copied sample ends in decoding order, so its last pictures can come from slightly later in the movie.
+            try expect(request.options.sampleSeconds == nil ? pictures == original : pictures.count > 20 && Set(pictures).isSubset(of: original),
+                       "Conversion keeps base layer pictures of \(output.lastPathComponent)")
+            let rpu = try service.extract(output, runner: runner)
+            if request.options.sampleSeconds == nil {
+                let expected = try service.edit(service.extract(source, runner: runner), json: Data(#"{"mode":2}"#.utf8), runner: runner)
+                try expect(try Data(contentsOf: rpu) == Data(contentsOf: expected), "Conversion changes only what dovi_tool mode 2 changes")
+                try expect(pictures.count == service.summary(rpu, runner: runner).frames, "Every picture has its RPU")
+            }
+            return output
+        }
+        let fel = try request(felMovie, .mel, "p7-fel-kept")
+        try expect(fel.chosen.video?.enhancementLayer == "FEL" && !fel.plan().fixesRPU && fel.resolvedFormat == .mkv
+                   && fel.mp4Problems.contains(localized("Dolby Vision Profile 7")), "MEL only leaves a FEL movie in Profile 7")
+        // An older MediaInfo does not name the layer, so the RPU decides at Run.
+        var unnamed = fel
+        for index in unnamed.tracks.indices { unnamed.tracks[index].enhancementLayer = nil }
+        try expect(unnamed.plan().fixesRPU && !unnamed.plan().convertsP7, "An unknown layer is checked at Run")
+        try expect(try dvRecord(RemuxJob(tools: tools, runner: runner, service: service).run(unnamed, log: log).output).hasPrefix("7,"), "FEL found at Run stays Profile 7")
+        let mkv = try converted(request(felMovie, .all, "p7-mkv"))
+        try expect(try zip(timestamps(mkv), timestamps(felMovie)).allSatisfy { abs($0 - $1) < 0.002 }, "Conversion keeps video timestamps")
+        var sample = try request(felMovie, .all, "p7-sample"); sample.options.sampleSeconds = 1
+        _ = try converted(sample)
+        let melRequest = try request(mel, .mel, "p7-mel")
+        try expect(melRequest.chosen.video?.enhancementLayer == "MEL" && melRequest.resolvedFormat == .mp4, "MEL without lossless audio uses MP4 automatically")
+        _ = try converted(melRequest)
+        _ = try converted(request(felRaw, .all, "p7-raw"))
+
+        func hybrid(_ base: URL, donor: URL? = nil, whole: Bool = true, _ conversion: P7Conversion, _ name: String) throws -> (output: URL, kind: HybridOutput) {
+            let asset = try Inspector(tools: tools, temp: root).inspect(base, runner: runner)
+            var options = HybridOptions(input: base, configuration: config)
+            options.useDonorRPU = donor != nil; options.wholeRPU = donor != nil && whole; options.sync = .manual
+            options.fix.l5Mode = .keep; options.fix.fixL6 = false; options.fix.firstCut = false; options.fix.edgeCuts = false; options.fix.lastCut = false
+            options.fix.convertP7 = conversion
+            options.remux.outputDirectory = root.appendingPathComponent(name); options.remux.createSubfolder = false
+            let plan = try HybridPlan(base: base, donor: donor, asset: asset, tracks: asset.tracks, options: options)
+            let output = try HybridJob(plan: plan, tools: tools, service: service, runner: runner, log: log).run()[0]
+            return (output, plan.resolvedOutput)
+        }
+        func expectConverted(_ output: URL, rpu source: URL, picture base: URL) throws {
+            let expected = try service.edit(service.extract(source, runner: runner), json: Data(#"{"mode":2}"#.utf8), runner: runner)
+            try expect(try dvRecord(output) == "8,1" && picture(output) == picture(base)
+                       && Data(contentsOf: service.extract(output, runner: runner)) == Data(contentsOf: expected), "Hybrid \(output.lastPathComponent) is Profile 8.1")
+        }
+        try expect(try dvRecord(hybrid(felMovie, .mel, "p7-hybrid-kept").output).hasPrefix("7,"), "MEL only keeps FEL in Hybrid")
+        try expectConverted(hybrid(felMovie, .all, "p7-hybrid-fel").output, rpu: felMovie, picture: felMovie)
+        let melHybrid = try hybrid(mel, .mel, "p7-hybrid-mel")
+        try expect(melHybrid.kind == .mp4, "Converted MEL uses MP4 automatically in Hybrid")
+        try expectConverted(melHybrid.output, rpu: mel, picture: mel)
+        try expectConverted(hybrid(mkv, donor: felMovie, .all, "p7-hybrid-donor").output, rpu: felMovie, picture: mkv)
+        try expectConverted(hybrid(felMovie, donor: mel, .mel, "p7-hybrid-replaced").output, rpu: mel, picture: felMovie)
+        let transferred = try hybrid(felMovie, donor: mkv, whole: false, .all, "p7-hybrid-levels").output
+        try expect(try dvRecord(transferred) == "8,1" && picture(transferred) == picture(felMovie), "Transferred levels are written as Profile 8.1")
+        let melAsset = try Inspector(tools: tools, temp: root).inspect(mel, runner: runner)
+        var generate = GenerateOptions(input: mel, configuration: config); generate.transferLevels = true; generate.output = .auto
+        for (conversion, output) in [(P7Conversion.off, HybridOutput.mkv), (.mel, .mp4)] {
+            generate.fix.convertP7 = conversion
+            let plan = try GeneratePlan(source: mel, asset: melAsset, tracks: melAsset.tracks, options: generate)
+            try expect(plan.resolvedOutput == output && plan.outputsBL == (output == .mp4), "Generate + transfer with \(conversion) writes \(output)")
+        }
+        print("✓ P7 to P8.1: FEL and MEL in Remux and Hybrid, layer found at Run, MKV, MP4, sample and raw HEVC.")
     }
 
     func checkFEL(_ felMovie: URL) throws {

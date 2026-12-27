@@ -34,8 +34,11 @@ enum AppSection: CaseIterable {
 struct AuxiliaryNavigation {
     private(set) var returnSection = AppSection.remux
 
+    mutating func leave(_ section: AppSection) {
+        if section != .queue && section != .settings { returnSection = section }
+    }
     mutating func toggle(_ destination: AppSection, from current: AppSection) -> AppSection {
-        if current != .queue && current != .settings { returnSection = current }
+        leave(current)
         return current == destination ? returnSection : destination
     }
 }
@@ -107,12 +110,13 @@ struct AppView: View {
         .onChange(of: [hybrid.outputPath, hybrid.tempPath]) { hybrid.invalidate() }
         .onChange(of: hybrid.createSubfolder) { hybrid.invalidate() }
         .onChange(of: model.configuration.searchSubfoldersIfEmpty) { _, value in model.session.searchSubfoldersIfEmpty = value }
+        .onChange(of: model.configuration.keepYear) { _, value in export.options.keepYear = value }
         .onChange(of: model.configuration.folderSearchLevels) { _, value in model.session.folderSearchLevels = value }
     }
     // Keep cache-only checks current even when the Check view is absent.
     private var workspaceWithChecks: some View {
         configuredWorkspace
-        .onChange(of: model.configuration.check) { refreshChecks() }
+        .onChange(of: model.configuration.checkOptions) { refreshChecks() }
         .onChange(of: model.rpuRevision) { refreshChecks() }
         .onChange(of: model.analysis.busy) { if !model.analysis.busy { refreshChecks() } }
         .onChange(of: info.check.requestRevision) { refreshChecks() }
@@ -146,7 +150,7 @@ struct AppView: View {
         .onChange(of: model.session.sourcesRevision) { synchronizeSharedSources() }
         .onChange(of: info.reimportRevision) { synchronizeAnalysis() }
         .onChange(of: reportPreferences) { synchronizeAnalysis() }
-        .onChange(of: section) { synchronizeAnalysis() }
+        .onChange(of: section) { previous, _ in auxiliaryNavigation.leave(previous); synchronizeAnalysis() }
         .onChange(of: info.tab) { synchronizeAnalysis() }
         .onChange(of: info.showingFrame) { if section == .info { synchronizeAnalysis() } }
         .onChange(of: model.tools.map { ObjectIdentifier($0) }) { synchronizeSharedSources() }

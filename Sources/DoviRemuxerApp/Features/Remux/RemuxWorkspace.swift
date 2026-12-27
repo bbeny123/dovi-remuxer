@@ -3,7 +3,7 @@ import Observation
 import DoviRemuxerCore
 
 enum RemuxRule: CaseIterable, Hashable {
-    case audio, subtitles, container, chapters, attachments, rpu, l5, l6, firstCut, edgeCuts, lastCut, saveRPU
+    case audio, subtitles, container, chapters, attachments, rpu, l5, l6, convertP7, firstCut, edgeCuts, lastCut, saveRPU
     var title: String {
         switch self {
         case .audio: localized("Audio")
@@ -14,6 +14,7 @@ enum RemuxRule: CaseIterable, Hashable {
         case .rpu: localized("Fix RPU")
         case .l5: localized("L5")
         case .l6: localized("L6")
+        case .convertP7: localized("P7 → P8.1")
         case .firstCut: localized("First frame scene cut")
         case .edgeCuts: localized("Clear consecutive cuts at start/end")
         case .lastCut: localized("Remove last frame scene cut")

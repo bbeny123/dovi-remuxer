@@ -52,6 +52,8 @@ public struct Track: Identifiable, Codable, Hashable, Sendable {
     public var dvSignalled = false
     // Container signalling can be absent even when MediaInfo or an RPU sample identifies DV.
     var hasDVConfiguration = false
+    /// "FEL" or "MEL" when MediaInfo reports it.
+    public var enhancementLayer: String?
     var dvBLCompatibilityID: Int?
     var dolbyVisionHDR: DolbyVisionHDR?
     var needsMP4ColorRecord: Bool?
@@ -77,6 +79,7 @@ public struct Track: Identifiable, Codable, Hashable, Sendable {
         self.source = source; self.index = index; self.kind = kind; self.codec = codec
     }
 
+    package var dvName: String? { dvProfile.map { "DV \($0)" + (enhancementLayer.map { " " + $0 } ?? "") } }
     public var effectiveLanguage: String {
         let override = languageOverride.trimmingCharacters(in: .whitespacesAndNewlines)
         return Language.canonical(override.isEmpty ? language : override)

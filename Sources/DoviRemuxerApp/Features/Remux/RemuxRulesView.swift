@@ -150,6 +150,11 @@ private struct RemuxRuleControls: View, Equatable {
             if remux.rpu.enabled {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 4) {
+                        Text(RemuxRule.convertP7.title).fixedSize()
+                        apply(.convertP7, info: P7ConversionPicker.info).frame(width: 20)
+                        P7ConversionPicker(selection: $remux.rpu.convertP7)
+                    }.frame(width: 223) // Ends with Detect below.
+                    HStack(spacing: 4) {
                         HStack(spacing: 4) {
                             Text(localized("L5")).fixedSize()
                             apply(.l5, info: localized("Active area (black bars). Keep leaves L5 unchanged. Constant uses the same margins for every source. Detect analyses each source separately.")).frame(width: 20)

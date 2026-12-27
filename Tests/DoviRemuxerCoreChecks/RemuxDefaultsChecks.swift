@@ -19,6 +19,7 @@ func checkRemuxDefaults() throws {
     config.remux.rpu.enabled = true; config.remux.useDetectedL5 = true
     config.remux.rpu.fixL6 = false; config.remux.rpu.firstCut = false
     config.remux.rpu.edgeCuts = false; config.remux.rpu.saveRPU = false
+    config.remux.rpu.convertP7 = .mel
     let file = root.appendingPathComponent("config.json")
     try config.save(to: file)
     let loaded = try Configuration.load(from: file), rules = BatchRules(configuration: loaded), export = ExportOptions(configuration: loaded)

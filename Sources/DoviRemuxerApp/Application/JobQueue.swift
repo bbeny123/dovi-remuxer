@@ -163,6 +163,13 @@ fileprivate struct JobLeases: Sendable {
             job.finish(.stopped); job.completion?(job)
         }
     }
+    func removeCompleted() { jobs.removeAll { $0.status == .done } }
+    /// Changes places with the nearest waiting job. Other jobs keep their position.
+    func move(_ job: QueuedJob, by offset: Int) {
+        let waiting = jobs.indices.filter { jobs[$0].status == .waiting }
+        guard let position = waiting.firstIndex(where: { jobs[$0].id == job.id }), waiting.indices.contains(position + offset) else { return }
+        jobs.swapAt(waiting[position], waiting[position + offset])
+    }
     func stopAll() {
         stop(jobs)
     }

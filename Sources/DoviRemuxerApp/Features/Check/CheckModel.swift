@@ -51,7 +51,7 @@ enum CheckOutcome: Sendable {
         freshnessRefresh?.cancel(); refreshGeneration += 1
         let generation = refreshGeneration
         reconcile(urls)
-        configure(context.configuration.check)
+        configure(context.configuration.checkOptions)
         guard context.configuration.check.isEnabled else {
             stop()
             outcomes.removeAll(); outcomeKeys.removeAll()
@@ -143,7 +143,7 @@ enum CheckOutcome: Sendable {
     }
     func perform(_ urls: [URL], context: RemuxModel) {
         guard !urls.isEmpty, context.configuration.check.isEnabled else { return }
-        configure(context.configuration.check)
+        configure(context.configuration.checkOptions)
         reconcile(sources + urls.filter { !sources.contains($0) })
         for source in urls where !checkingRPU(source) { cancelRetry(source); pending[source] = .full }
         startWorker(context: context)
@@ -209,7 +209,7 @@ enum CheckOutcome: Sendable {
     private func identityInputs(_ source: URL, context: RemuxModel) -> CheckIdentity {
         let asset = try? context.analysis.reads[source]?.result?.get().asset
         let codec = asset?.tracks.video?.codec
-        return CheckIdentity(url: source, options: context.configuration.check, tools: context.tools,
+        return CheckIdentity(url: source, options: context.configuration.checkOptions, tools: context.tools,
                              directories: [context.directories.info.workingPath, context.directories.info.outputPath],
                              metadataStatus: context.analysis.reads[source]?.status, hasNonHEVCVideo: codec != nil && codec != "hevc")
     }

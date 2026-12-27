@@ -35,6 +35,7 @@ public struct RPUFixOptions: Sendable, Codable, Equatable {
     public var fixL6 = true
     public var l6Mode = L6Mode.auto
     public var l6 = L6Metadata(minimum: 1, maximum: 1000, cll: 1000, fall: 400)
+    public var convertP7 = P7Conversion.off
     public var firstCut = true
     public var edgeCuts = true
     public var lastCut = true
@@ -52,6 +53,7 @@ public struct RPUFixOptions: Sendable, Codable, Equatable {
         case fixL6 = "fix_l6"
         case l6Mode = "l6_mode"
         case l6 = "l6"
+        case convertP7 = "convert_p7"
         case firstCut = "first_cut"
         case edgeCuts = "edge_cuts"
         case lastCut = "last_cut"
@@ -148,13 +150,16 @@ extension RPUService {
         var l5: [L5Configuration.Segment]?
         var l6: L6Metadata?
         var cuts: [String: Bool] = [:]
-        var isEmpty: Bool { l5 == nil && l6 == nil && cuts.isEmpty }
+        var convertsP7 = false
+        var isEmpty: Bool { l5 == nil && l6 == nil && cuts.isEmpty && !convertsP7 }
 
         func data() throws -> Data {
             var json: [String: Any] = [:]
             if let l5 { json["active_area"] = try JSONSerialization.jsonObject(with: L5Configuration.editorData(for: l5)) }
             if let l6 { json["level6"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(l6)) }
             if !cuts.isEmpty { json["scene_cuts"] = cuts }
+            // dovi_tool mode 2 writes Profile 8.1.
+            if convertsP7 { json["mode"] = 2 }
             return try JSONSerialization.data(withJSONObject: json)
         }
     }
@@ -172,6 +177,10 @@ extension RPUService {
         }
         if options.needsCuts {
             edits.cuts = try options.cutEdits(cuts(output, runner: runner, log: log), frames: count, includeConsecutiveEndCuts: includeConsecutiveEndCuts)
+        }
+        if options.convertP7 != .off {
+            let summary = try summary(output, runner: runner, log: log)
+            edits.convertsP7 = options.convertP7.converts(profile: summary.profile, layer: summary.enhancementLayer)
         }
         return edits
     }

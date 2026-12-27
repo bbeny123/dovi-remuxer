@@ -60,6 +60,8 @@ extension DoviRemuxerAppChecks {
             let l6Frame = controlFrame(l6Picker)
             try expect(abs(pickerFrame.minX - l6Frame.minX) <= 1 && abs(pickerFrame.width - l6Frame.width) <= 1,
                        "Shared L5 and L6 selectors align at the same width: \(pickerFrame) vs \(l6Frame)")
+            let p7Frame = controlElement(window.contentView!, title: "Off").map(controlFrame)
+            try expect(p7Frame.map { abs($0.maxX - detectFrame.maxX) <= 1 } == true, "The P7 selector ends with Detect: \(String(describing: p7Frame)) vs \(detectFrame)")
             try expect(controlAttribute(rulePicker, "accessibilityValue") as? String == "Detected",
                        "Shared L5 displays Detected after explicit analysis")
             window.setContentSize(NSSize(width: 340, height: 480))
@@ -71,6 +73,10 @@ extension DoviRemuxerAppChecks {
                        "The rules fit the 340 px column including a permanent scrollbar: \(scrollFrame), host \(host.bounds)")
             var customDetection = draft.items[0]
             customDetection.customRules.insert(.l5); customDetection.l5DetectionActive = true
+            if let video = customDetection.tracks.firstIndex(where: { $0.kind == .video }) {
+                customDetection.tracks[video].dvProfile = 7; customDetection.tracks[video].enhancementLayer = "FEL"
+            }
+            customDetection.rpu.convertP7 = .all; customDetection.customRules.insert(.convertP7)
             window.setContentSize(NSSize(width: 586, height: 700))
             window.contentView = NSHostingView(rootView: RemuxSourceRPUView(source: .constant(customDetection), rules: draft.rules,
                 detect: {}, chooseJSON: {}, saveExample: {}).padding(16))

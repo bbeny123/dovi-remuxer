@@ -21,6 +21,9 @@ import DoviRemuxerCore
                         .applicationVersion: "v\(ApplicationIdentity.release)", .version: ""])
                 }
             }
+            CommandGroup(replacing: .appSettings) {
+                Button(localized("Settings…")) { section = .settings }.keyboardShortcut(",")
+            }
             CommandGroup(replacing: .newItem) {
                 Button(localized("Add files or folders…")) { model.chooseInput() }.keyboardShortcut("o")
                     .disabled(model.busy || model.waitingForTools || section != .remux)

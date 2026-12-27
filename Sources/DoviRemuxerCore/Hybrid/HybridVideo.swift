@@ -134,6 +134,7 @@ extension HybridJob {
               let video = plan.asset?.tracks.video,
               service.cachedExtraction(plan.base, outputDirectory: store.output) == nil,
               !service.hasNoRPU(plan.base) else { return nil }
+        let convertP7 = plan.options.fix.convertP7
         let check: OriginalRPUCheck
         let outputProfile: Int
         let originalDonor: FileStamp?
@@ -144,13 +145,16 @@ extension HybridJob {
                 guard donor.resolvingSymlinksInPath() != plan.base.resolvingSymlinksInPath() else { return nil }
                 // Select BL or combined HEVC using the actual Donor RPU, including when it comes from a sidecar.
                 let stamp = try service.extractedFile(donor, outputDirectory: store.output, runner: runner, log: log)
-                let profile = try service.summary(URL(fileURLWithPath: stamp.path), runner: runner, log: log).profile
+                let summary = try service.summary(URL(fileURLWithPath: stamp.path), runner: runner, log: log)
+                let profile = convertP7.converts(profile: summary.profile, layer: summary.enhancementLayer) ? 8 : summary.profile
                 guard profile == 8 || profile == 7 && baseProfile == 7 && plan.resolvedOutput != .mp4 else { return nil }
                 outputProfile = profile
                 originalDonor = stamp
             } else {
-                guard baseProfile != 7 || plan.resolvedOutput != .mp4 else { return nil }
-                outputProfile = baseProfile
+                // Run reads an unnamed layer from the RPU first.
+                guard !convertP7.mayConvert(video) || convertP7.converts(video) else { return nil }
+                outputProfile = convertP7.converts(video) ? 8 : baseProfile
+                guard outputProfile != 7 || plan.resolvedOutput != .mp4 else { return nil }
                 originalDonor = nil
             }
         } else if plan.options.wholeRPU, plan.options.sync == .manual || plan.options.automaticShift != nil,

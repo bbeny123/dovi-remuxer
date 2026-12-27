@@ -50,7 +50,9 @@ struct HybridView: View {
                                baseRPUAvailable: hybrid.baseRPUAvailable, donorRPUAvailable: hybrid.donorRPUAvailable,
                                chooseJSON: { hybrid.chooseJSON(l5: $0) }, saveJSON: { hybrid.saveJSON($0, name: $1) }, inspectL5: { inspectL5(false) }, detectL5: { hybrid.detectL5(analysis: false, context: context) }, detectL5Disabled: hybrid.base == nil || hybrid.detecting, detectingL5: hybrid.analyzing, inspectL5Disabled: hybrid.base == nil, l5Error: hybrid.l5Error(analysis: false), resolvedL5: shown?.generation?.outputL5, resolvedL5Source: shown?.generation?.outputL5Source,
                                resolvedL5Warning: shown?.generation?.outputL5Warning,
-                               sourceCount: [hybrid.base, hybrid.donor].compactMap { $0 }.count).disabled(hybrid.rpuSource == nil)
+                               sourceCount: [hybrid.base, hybrid.donor].compactMap { $0 }.count,
+                               showsP7: hybrid.outputRPUVideo?.dvProfile == 7 || shown?.preview?.summary.profile == 7,
+                               p7Layer: hybrid.outputRPUVideo?.enhancementLayer ?? shown?.preview?.summary.enhancementLayer).disabled(hybrid.rpuSource == nil)
                 }.padding([.horizontal, .bottom], 20).padding(.top, 8).steadyDisabled(hybrid.busy) }.frame(width: 340)
                 Divider()
                 ScrollView { VStack(alignment: .leading, spacing: 16) {
@@ -256,6 +258,7 @@ struct HybridView: View {
         let replacesFEL = hybrid.operation.method == .replace && hybrid.rpuSource != nil && hybrid.rpuSource != .base && baseProfile == 7
         let donorProfile = hybrid.donorAsset?.tracks.video?.dvProfile
         let removesEL = hybrid.resolvedOutput != .rpu && (prepared?.losesEL == true
+            || prepared == nil && baseProfile == 7 && hybrid.rpuSource != nil && hybrid.options.fix.convertP7.converts(hybrid.outputRPUVideo)
             || prepared == nil && replacesFEL && (hybrid.rpuSource == .generate || donorProfile != nil && donorProfile != 7))
         let reviewEL = hybrid.resolvedOutput != .rpu && replacesFEL && !removesEL
         return VStack(alignment: .leading, spacing: 10) {
@@ -281,7 +284,7 @@ struct HybridView: View {
                             .font(.headline).foregroundStyle(.orange).lineLimit(1)
                             .fastHelp(localized("Replacing with Profile 8 removes EL (FEL/MEL). Profile 7 can preserve EL, but its reconstruction metadata must match Base. Transfer levels keeps Base reconstruction metadata."))
                     } else if let prepared {
-                        Text(prepared.summary.profileName + " · " + hybrid.outputFrameCount(prepared.frames))
+                        Text(prepared.profileName + " · " + hybrid.outputFrameCount(prepared.frames))
                             .font(.headline).foregroundStyle(.purple)
                     } else {
                         Text(localized("Output RPU metadata is not available yet.")).font(.caption).foregroundStyle(.secondary)

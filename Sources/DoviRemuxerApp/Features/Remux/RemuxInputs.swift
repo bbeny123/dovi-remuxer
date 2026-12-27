@@ -10,7 +10,7 @@ extension RemuxModel {
         let wasEmpty = remux.items.isEmpty
         remux.items = urls.map { url in
             if let source = previous[url], source.inclusion === session.sourceInclusion(url) { return source }
-            var source = RemuxSource(url: url)
+            var source = RemuxSource(url: url, keepYear: configuration.keepYear)
             source.inclusion = session.sourceInclusion(url)
             if busy { remux.deferredInheritance.insert(ObjectIdentifier(source.inclusion)) }
             source.expanded = expandSingle && wasEmpty && urls.count == 1

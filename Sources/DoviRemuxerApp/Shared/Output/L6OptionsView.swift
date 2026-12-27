@@ -23,11 +23,11 @@ struct L6OptionsView: View {
                 SettingsRow(title: localized("L6"), help: help, width: 188) { picker }
             } else {
                 HStack(spacing: 8) {
-                    Text(localized("L6")).font(.headline).frame(width: 75, alignment: .leading)
                     HStack(spacing: 4) {
-                        picker
-                        InfoTip(text: help).frame(width: 24, height: 24)
-                    }
+                        Text(localized("L6")).font(.headline)
+                        InfoTip(text: help)
+                    }.frame(width: 75, alignment: .leading)
+                    picker
                 }
             }
             if options.fixL6, options.l6Mode == .constant {

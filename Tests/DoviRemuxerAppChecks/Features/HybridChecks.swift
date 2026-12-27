@@ -34,6 +34,12 @@ extension DoviRemuxerAppChecks {
         try await Task.sleep(for: .milliseconds(100))
         try expect(!hybrid.analyzing && context.logs.last?.id == lastLog, "An unchanged Hybrid preview settles instead of repeatedly loading checkpoints")
         try await snapshot(window, name: "hybrid")
+        hybrid.options.fix.convertP7 = .all
+        try await waitUntil { !hybrid.analyzing && hybrid.prepared?.convertsP7 == true }
+        try expect(hybrid.prepared?.losesEL == true, "P7 conversion announces that Hybrid removes EL")
+        try await snapshot(window, name: "hybrid-p7")
+        hybrid.options.fix.convertP7 = .off
+        try await waitUntil { !hybrid.analyzing && hybrid.prepared?.convertsP7 == false }
         let previous = queue.jobs.count
         hybrid.analyzing = true
         let clicks = (0..<2).map { _ in Task { await hybrid.submitWhenReady(context: context, queue: queue) } }

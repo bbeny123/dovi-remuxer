@@ -154,7 +154,7 @@ public final class Inspector: Sendable {
         let supportsContainerColor = ["mkv", "mp4"].contains(input.pathExtension.lowercased())
         let needsVideoMetadata = tracks.contains { track in
             track.kind == .video && track.codec == "hevc"
-                && (track.dvProfile == nil || supportsContainerColor && track.dvProfile != 7)
+                && (track.dvProfile == nil || track.dvProfile == 7 || supportsContainerColor)
         }
         guard needsVideoMetadata || indices.contains(where: { formats[tracks[$0].codec] != nil }) else { return }
         let data = try tools.metadata.read(input, query: .mediaInfo, tools: tools, runner: runner, log: log)
@@ -176,6 +176,9 @@ public final class Inspector: Sendable {
                    let profile = item["HDR_Format_Profile"] as? String,
                    let match = profile.firstMatch(of: #/(?:dvhe|dvav)\.([0-9]{2})(?:\.|\b)/#) {
                     tracks[index].dvProfile = Int(match.1)
+                }
+                if tracks[index].dvProfile == 7, let layers = item["HDR_Format_Settings"] as? String {
+                    tracks[index].enhancementLayer = ["FEL", "MEL"].first { layers.contains($0) }
                 }
                 if supportsContainerColor, tracks[index].codec == "hevc", tracks[index].dvProfile != 7 {
                     tracks[index].exportHEVCColorFilter = Self.exportHEVCColorFilter(item)
