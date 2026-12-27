@@ -295,7 +295,7 @@ public struct GeneratePlan: Sendable {
             if raw || dv8Matroska {
                 let file = try FileStamp(source)
                 // dovi_tool identifies the format by the case-sensitive extension.
-                if URL(fileURLWithPath: file.path).pathExtension == ext, raw || service.tools.supportsMatroskaRPUExtraction {
+                if URL(fileURLWithPath: file.path).pathExtension == ext, raw || service.tools.readsMatroskaRPU(source) {
                     directInput = file
                 }
             }

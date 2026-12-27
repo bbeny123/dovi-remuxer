@@ -200,7 +200,10 @@ extension ExportJob {
                 if !destinations.isEmpty || rpu != nil || !tracks.isEmpty {
                     let commands = plan.streamCommands(hevc: destinations, rpu: rpu, fullRPU: rpuSeconds == nil, tracks: tracks, outputs: outputs,
                                                        inspectLayers: inspectLayers, countVideoFrames: countVideoFrames, layered: layered, source: videoSource, tools: tools)
-                    _ = try runner.pipeline(commands, job: input.lastPathComponent, stage: localized("Stream export"), source: input, log: sink)
+                    let readsWhole = options.sampleSeconds == nil || rpu != nil && rpuSeconds == nil || tracks.contains { !$0.0.kind.supportsSample }
+                    try RemuxMux.requiringCompleteInputs(sample: !readsWhole, log: sink) {
+                        _ = try runner.pipeline(commands, job: input.lastPathComponent, stage: localized("Stream export"), source: input, log: $0)
+                    }
                 }
                 if let join {
                     _ = try runner.run(join, job: input.lastPathComponent, stage: localized("HEVC layers"), source: input, log: log)

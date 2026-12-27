@@ -285,8 +285,10 @@ extension HybridJob {
                 if timing != nil { frameCount = try service.videoFrameCount(plan.base, runner: runner, log: log) }
             }
         } else {
-            _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-stats"] + args), job: plan.base.lastPathComponent,
-                               stage: stage, source: plan.base, log: log)
+            try RemuxMux.requiringCompleteInputs(sample: plan.options.remux.sampleSeconds != nil, log: log) {
+                _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-stats"] + args), job: plan.base.lastPathComponent,
+                                   stage: stage, source: plan.base, log: $0)
+            }
         }
         if let timing {
             try VideoTimestamps.convertFrameCRC(timing, expectedFrames: frameCount, offset: timeline?.extractionOrigin ?? 0)
@@ -297,7 +299,7 @@ extension HybridJob {
         var args = ["-v", "error", "-nostdin", "-stats", "-xerror", "-i", input.path, "-map", "0:V:0", "-c:v", "copy"]
         if let filter { args += ["-bsf:v", filter] }
         args += ["-f", "hevc", output.path]
-        _ = try runner.run(ToolCommand(tools["ffmpeg"], args), job: plan.base.lastPathComponent, stage: stage, source: plan.base, log: log)
+        try RemuxMux.run(ToolCommand(tools["ffmpeg"], args), tools: tools, runner: runner, job: plan.base, stage: stage, source: plan.base, log: log)
     }
 
     private func normalizeMKVInput(_ video: URL, to hdr: DolbyVisionHDR, store: WorkingFileStore, recipe: String,

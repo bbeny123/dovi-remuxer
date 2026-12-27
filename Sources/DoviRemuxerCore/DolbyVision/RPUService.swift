@@ -499,7 +499,7 @@ public final class RPUService: @unchecked Sendable {
                     let colorFilter = tracks?.video?.exportHEVCColorFilter
                     extractionInput = ExportPlan.publishedFullHEVC(.enhancement, from: source, temp: temp, colorFilter: colorFilter)
                 } else if video.dvProfile == 8, URL(fileURLWithPath: sourceStamp.path).pathExtension == "mkv",
-                          tracks?.filter({ $0.kind == .video }).count == 1, tools.supportsMatroskaRPUExtraction {
+                          tracks?.filter({ $0.kind == .video }).count == 1, tools.readsMatroskaRPU(source) {
                     // The single video ensures the native reader selects the same stream.
                     extractionInput = sourceStamp
                 }
@@ -576,7 +576,9 @@ public final class RPUService: @unchecked Sendable {
                         args += ["-c:v", "copy"]
                         if filterEnhancementLayer { args += ["-bsf:v", "dovi_split=mode=el_rpu"] }
                         args += ["-f", "hevc", "pipe:1"]
-                        _ = try runner.pipeline([ToolCommand(tools["ffmpeg"], args, progressFrames: frames, progressDuration: duration), extract], job: source.lastPathComponent, stage: LogStage.rpuExtraction, source: source, log: sink)
+                        try RemuxMux.requiringCompleteInputs(sample: sample != nil, log: sink) { sink in
+                            _ = try runner.pipeline([ToolCommand(tools["ffmpeg"], args, progressFrames: frames, progressDuration: duration), extract], job: source.lastPathComponent, stage: LogStage.rpuExtraction, source: source, log: sink)
+                        }
                     }
                 } catch let error as ToolFailure where absent.explains(error, tools: tools) {
                     if ffmpegCopy != nil, error.command.executable != doviTool || counter.frames == nil { throw error }

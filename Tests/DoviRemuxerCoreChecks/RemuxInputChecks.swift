@@ -45,6 +45,61 @@ func checkRemuxTruncatedSource(_ root: URL) throws {
     }
 }
 
+/// A streamed Matroska declares no size, so only FFmpeg notices that it ends early, and it still exits with code 0.
+func checkIncompleteReads(_ root: URL) throws {
+    let folder = root.appendingPathComponent("incomplete"), manager = FileManager.default
+    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+    let tools = try Tools(configuration: Configuration()), runner = ToolRunner()
+    var config = Configuration(); config.tempDirectory = folder.appendingPathComponent("temp").path; config.createSubfolder = false
+    let service = RPUService(tools: tools, temp: config.tempURL, configuration: config)
+    let raw = folder.appendingPathComponent("HDR10.hevc")
+    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x128:rate=24:duration=2",
+        "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
+        "-x265-params", "pools=1:frame-threads=1:log-level=error", raw.path]), job: "Incomplete read", stage: "Fixture")
+    let rpu = try service.sync(RPUFixtures.file("profile8.bin"), baseFrames: 48, shift: 0, runner: runner)
+    let dolbyVision = folder.appendingPathComponent("DV.hevc")
+    _ = try runner.run(ToolCommand(tools["dovi_tool"], ["inject-rpu", "-i", raw.path, "-r", rpu.path, "-o", dolbyVision.path]),
+                       job: "Incomplete read", stage: "Fixture")
+    func rejects(_ message: String, _ work: () throws -> Void) throws {
+        do { try work() } catch let error as DoviRemuxerError where error.message == localized("An input could not be read completely.") { return }
+        throw DoviRemuxerError(message)
+    }
+    for (video, hasRPU) in [(raw, false), (dolbyVision, true)] {
+        let name = video.deletingPathExtension().lastPathComponent
+        let complete = folder.appendingPathComponent(name + " complete.mkv"), cut = folder.appendingPathComponent(name + " cut.mkv")
+        // mkvmerge signals the DV profile, which lets dovi_tool read a Matroska directly.
+        let signalled = folder.appendingPathComponent(name + ".mkv")
+        _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", signalled.path, "--default-duration", "0:24fps", video.path]), job: "Incomplete read", stage: "Fixture")
+        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", signalled.path, "-c", "copy", "-strict", "-2", "-live", "1", complete.path]),
+                           job: "Incomplete read", stage: "Fixture")
+        if hasRPU {
+            try expect(try service.summary(service.extract(complete, runner: runner), runner: runner).frames == 48, "A complete streamed Matroska keeps its RPU")
+        }
+        let bytes = try Data(contentsOf: complete)
+        try bytes.prefix(bytes.count * 2 / 3).write(to: cut)
+        let asset = try Inspector(tools: tools, temp: config.tempURL).inspect(cut, runner: runner)
+        try expect((asset.tracks.video?.dvProfile == 8) == hasRPU, "\(name): the container signals its DV profile")
+        try rejects("\(name): a shortened RPU was accepted") { _ = try service.extract(cut, runner: runner) }
+        try expect(!service.hasNoRPU(cut), "\(name): an incomplete read does not record a missing RPU")
+        let output = folder.appendingPathComponent(name + " output")
+        try rejects("\(name): Export published a shortened HEVC") {
+            var options = ExportOptions(configuration: config)
+            options.kinds = [.hevc]; options.layers = [.combined]; options.outputDirectory = output
+            _ = try ExportPlan(input: cut, asset: asset, options: options).task(tools: tools, service: service).run(runner, { _ in })
+        }
+        try rejects("\(name): Hybrid published a shortened movie") {
+            var remux = RemuxOptions(input: cut, configuration: config); remux.outputDirectory = output
+            var options = HybridOptions(remux: remux)
+            options.output = .hevc; options.useDonorRPU = !hasRPU; options.fix.l5Mode = .keep; options.fix.fixL6 = false
+            let plan = try HybridPlan(base: cut, donor: hasRPU ? nil : rpu, asset: asset, options: options)
+            _ = try HybridJob(plan: plan, tools: tools, service: service, runner: runner).run()
+        }
+        let files = manager.enumerator(at: output, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+        try expect(!files.contains { $0.pathExtension == "hevc" }, "\(name): an incomplete read publishes no video")
+    }
+    print("✓ Export, Hybrid and RPU extraction reject an input that FFmpeg reads only partly.")
+}
+
 func checkRemuxInputChanges(_ root: URL, asset: MediaAsset, tools: Tools) throws {
     for phase in ["identify", "validate"] {
         let folder = root.appendingPathComponent("changed-srt-" + phase)

@@ -100,7 +100,7 @@ public struct GenerateJob: Sendable {
         try plan.validateProResSelection()
         var snapshot = try GenerateSnapshot(plan, configuration: service.configuration)
         // FFmpeg at most warns about a truncated input, so analysis would cover just a part of the movie.
-        try snapshot.inputs.forEach(RemuxMux.checkContainerLength)
+        for input in snapshot.inputs { try RemuxMux.checkContainerLength(input) }
         if try resume(snapshot) != nil { return try plan.outputFiles() }
         try GenerateDependencies.requireAnalysis(tools: tools)
         try plan.validateSources()

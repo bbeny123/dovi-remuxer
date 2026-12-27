@@ -31,7 +31,7 @@ public struct HybridJob: Sendable {
         let originalRPUs = try generation == nil ? plan.originalRPUInputs(configuration: service.configuration) : []
         let inputs = allInputs.filter { generation == nil || $0 != plan.generatedRPU && $0 != plan.options.fix.l5File }
         let stamps = try inputs.map(FileStamp.init)
-        if plan.options.remux.sampleSeconds == nil { try stamps.forEach(RemuxMux.checkContainerLength) }
+        if plan.options.remux.sampleSeconds == nil { for input in stamps { try RemuxMux.checkContainerLength(input) } }
         let store = try plan.workingStore(), recipe = try generation ?? plan.workingRecipe(originalRPUs: originalRPUs)
         guard try plan.inputFiles() == allInputs else { throw DoviRemuxerError(localized("Input file changed since the job started.")) }
         let workspace = try TaskWorkspace(input: plan.base, kind: "hybrid", root: plan.options.remux.tempDirectory, runner: runner, log: log,

@@ -52,6 +52,7 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkRemuxMP4ColorRecord(folder)
         try checkRemuxSubtitleRules(folder)
         try checkRemuxTruncatedSource(folder)
+        try checkIncompleteReads(folder)
     }),
     ("hybrid-generate", false, { folder, _ in try checkHybridGenerate(fixtureDirectory(in: folder.path, prefix: "hybrid-generate-")) }),
     ("remux-p7", true, { try checkRemuxP7Conversion($0, movie: $1!) }),

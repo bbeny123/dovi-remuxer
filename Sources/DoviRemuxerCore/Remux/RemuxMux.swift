@@ -13,26 +13,36 @@ enum RemuxMux {
         }
     }
 
-    static func requiringCompleteInputs<Result>(matroska isMatroska: Bool, log: @escaping LogSink,
+    /// A sample can be complete although FFmpeg, reading ahead, reaches the end of a truncated file.
+    static func requiringCompleteInputs<Result>(matroska isMatroska: Bool = false, sample: Bool = false, log: @escaping LogSink,
                                                 _ operation: (@escaping LogSink) throws -> Result) throws -> Result {
         let incomplete = Mutex(false)
-        let result = try operation { event in
+        func check() throws {
+            if incomplete.withLock({ $0 }) { throw DoviRemuxerError(localized("An input could not be read completely.")) }
+        }
+        let sink: LogSink = { event in
             // mkvmerge can stop reading a track and still finish writing the file with exit code 1.
-            if event.level == .tool {
+            if !sample, event.level == .tool {
                 let message = event.message
                 let aborted = isMatroska && message.hasPrefix("Warning: ")
                     && (message.hasSuffix("Aborting.") || message.hasSuffix("Aborting this file."))
-                // FFmpeg can log a demuxer I/O error even when -xerror has no corrupt packet to reject.
+                // FFmpeg can exit successfully after a demuxer I/O error, even with -xerror.
                 let prematureEnd = !isMatroska && message.hasPrefix("[in#")
-                    && (message.hasSuffix("File ended prematurely") || message.hasSuffix(": partial file"))
+                    && (message.hasSuffix("File ended prematurely") || message.hasSuffix(": partial file")
+                        || message.contains("Error during demuxing"))
                 if aborted || prematureEnd { incomplete.withLock { $0 = true } }
             }
             log(event)
         }
-        if incomplete.withLock({ $0 }) {
-            throw DoviRemuxerError(localized("Remux stopped because an input could not be read completely."))
+        do {
+            let result = try operation(sink)
+            try check()
+            return result
+        } catch let error as ToolFailure {
+            // A truncated stream can also fail its consumer, for example as a video without RPU.
+            try check()
+            throw error
         }
-        return result
     }
 
     static func omitLateSampleAudio(from plan: RemuxPlan, tools: Tools, runner: ToolRunner, log: @escaping LogSink) throws -> RemuxPlan {
@@ -88,16 +98,18 @@ enum RemuxMux {
     }
 
     /// FFmpeg can read what is left of a truncated file and still succeed. Headers alone prove the missing data.
-    static func checkContainerLength(_ file: FileStamp) throws {
+    /// Returns whether the container declares its length.
+    @discardableResult
+    static func checkContainerLength(_ file: FileStamp) throws -> Bool {
         let source = URL(fileURLWithPath: file.path), type = source.pathExtension.lowercased()
-        guard ["mkv", "mp4"].contains(type) else { return }
+        guard ["mkv", "mp4"].contains(type) else { return false }
         let handle = try FileHandle(forReadingFrom: source)
         defer { try? handle.close() }
         if type == "mp4" {
             guard try !MP4DolbyVision.isTruncated(handle, size: UInt64(file.size)) else {
                 throw DoviRemuxerError(localized("MP4 input ends before its declared data size: \(file.path)"))
             }
-            return
+            return true
         }
         let header = Array(try handle.read(upToCount: 4096) ?? Data())
         func size(at offset: Int) -> (value: UInt64, end: Int)? {
@@ -111,13 +123,14 @@ enum RemuxMux {
             return (value, end)
         }
         guard header.starts(with: [0x1a, 0x45, 0xdf, 0xa3]), let ebml = size(at: 4),
-              ebml.value <= UInt64(header.count - ebml.end) else { return }
+              ebml.value <= UInt64(header.count - ebml.end) else { return false }
         let segment = ebml.end + Int(ebml.value)
         guard header.dropFirst(segment).starts(with: [0x18, 0x53, 0x80, 0x67]),
-              let declared = size(at: segment + 4), declared.end <= file.size else { return }
+              let declared = size(at: segment + 4), declared.end <= file.size else { return false }
         // A declared Segment that extends past EOF proves truncation without scanning any clusters.
         if declared.value > UInt64(file.size - declared.end) {
             throw DoviRemuxerError(localized("Matroska input ends before its declared segment size: \(file.path)"))
         }
+        return true
     }
 }

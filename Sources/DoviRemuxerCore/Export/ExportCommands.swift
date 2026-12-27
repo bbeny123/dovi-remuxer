@@ -111,7 +111,7 @@ extension ExportPlan {
             // dovi_tool identifies its input format by the case-sensitive extension.
             let rawVideo = input.pathExtension == "hevc" && hasDolbyVision
             let profile8Matroska = input.pathExtension == "mkv" && asset?.tracks.video?.dvProfile == 8
-            if rawVideo || profile8Matroska && tools.supportsMatroskaRPUExtraction {
+            if rawVideo || profile8Matroska && tools.readsMatroskaRPU(input) {
                 return [RPUService.extractionCommand(input: input.path, output: rpu, tools: tools)]
             }
         }

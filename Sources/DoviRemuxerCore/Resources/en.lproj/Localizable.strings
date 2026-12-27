@@ -107,6 +107,7 @@
 "All selected" = "All selected";
 "Also remove lines whose average signal is below the black threshold when each is weaker than both following image lines by the edge threshold ratio. Those image lines need not have similar brightness. Up to 1 or 2 pixels, according to Edge refinement. Default: on." = "Also remove lines whose average signal is below the black threshold when each is weaker than both following image lines by the edge threshold ratio. Those image lines need not have similar brightness. Up to 1 or 2 pixels, according to Edge refinement. Default: on.";
 "Always include subfolders" = "Always include subfolders";
+"An input could not be read completely." = "An input could not be read completely.";
 "Analyse selected sources that use the shared L5 rule. Sources with their own L5 setting are unchanged." = "Analyse selected sources that use the shared L5 rule. Sources with their own L5 setting are unchanged.";
 "Analysed at Run" = "Analysed at Run";
 "Analysed: %lld/%lld" = "Analysed: %lld/%lld";
@@ -1375,7 +1376,6 @@
 "Remux accepts MKV, MP4, M2TS, TS, folders and SRT/HEVC additions: %@" = "Remux accepts MKV, MP4, M2TS, TS, folders and SRT/HEVC additions: %@";
 "Remux completed and verified." = "Remux completed and verified.";
 "Remux dual-track Dolby Vision to MKV first" = "Remux dual-track Dolby Vision to MKV first";
-"Remux stopped because an input could not be read completely." = "Remux stopped because an input could not be read completely.";
 "Render new" = "Render new";
 "Replace RPU" = "Replace RPU";
 "Replace RPU on a Dolby Vision Profile 5 Base requires RPU output." = "Replace RPU on a Dolby Vision Profile 5 Base requires RPU output.";

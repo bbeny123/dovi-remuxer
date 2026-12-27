@@ -120,7 +120,7 @@ extension GenerateJob {
                     args += ["-f", "hevc", raw.path]
                 }
                 if let timing { args += VideoTimestamps.frameCRCArguments(timing) }
-                _ = try runner.run(ToolCommand(tools["ffmpeg"], args, progressFrames: prepared.frames > 0 ? prepared.frames : nil, progressDuration: prepared.video.duration), job: plan.source.lastPathComponent, stage: "ProRes", source: plan.source, log: log)
+                try RemuxMux.run(ToolCommand(tools["ffmpeg"], args, progressFrames: prepared.frames > 0 ? prepared.frames : nil, progressDuration: prepared.video.duration), tools: tools, runner: runner, job: plan.source, stage: "ProRes", source: plan.source, log: log)
             }
             frames = try checked(ProResMovie.read(movie, tools: tools, runner: runner, log: log))
             if try MOVMasteringMinimum.repairInPlace(movie) > 0 { workspace.emit("MDL", .warning, localized("ProRes: minimum MDL repaired (0.0000 → 0.0001 nits). Video and maximum luminance are unchanged.")) }
@@ -230,7 +230,9 @@ extension GenerateJob {
                 args += ["-i", plan.source.path] + outputs
                 if let timing { args += VideoTimestamps.frameCRCArguments(timing) }
                 let commands = [ToolCommand(tools["ffmpeg"], args)] + [demux].compactMap { $0 }
-                _ = try runner.pipeline(commands, job: plan.source.lastPathComponent, stage: logStage, source: plan.source, log: log)
+                try RemuxMux.requiringCompleteInputs(log: log) {
+                    _ = try runner.pipeline(commands, job: plan.source.lastPathComponent, stage: logStage, source: plan.source, log: $0)
+                }
             }
             let captureTiming = (usesNativeSplit || isTransport) && keepsBL && [.mkv, .mp4].contains(plan.resolvedOutput) && plan.options.fps.isEmpty
             let timestamps = workspace.artifact(Self.felFrameCRCStage, extension: "txt")

@@ -507,10 +507,8 @@ struct RemuxRPUJob {
         args += stream + ["-f", "framecrc", timestamps.path]
         var frames: Int?
         if let (service, output) = extractingRPU {
-            let rpu = try RemuxMux.requiringCompleteInputs(matroska: false, log: log) {
-                try service.extractOriginalWhileCopyingVideo(video.source, outputDirectory: output, ffmpegCopy: args,
-                                                             expectedProfile: video.dvProfile, embeddedOnly: true, runner: runner, log: $0)
-            }
+            let rpu = try service.extractOriginalWhileCopyingVideo(video.source, outputDirectory: output, ffmpegCopy: args,
+                                                                   expectedProfile: video.dvProfile, embeddedOnly: true, runner: runner, log: log)
             frames = try service.summary(URL(fileURLWithPath: rpu.path), runner: runner, log: log).frames
         }
         // Another job may have extracted the RPU meanwhile, in which case the shared command did not run.

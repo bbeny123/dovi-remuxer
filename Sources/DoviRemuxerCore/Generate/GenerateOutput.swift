@@ -63,17 +63,12 @@ extension GenerateJob {
             options.remux.filename = outputs[0].deletingPathExtension().lastPathComponent
             let hybrid = try HybridPlan(base: preview.base, donor: preview.donor, asset: preview.asset, tracks: preview.tracks, options: options,
                 donorAsset: preview.donorAsset, generatedRPU: preview.generatedRPU, destination: plan.outputURL())
-            let layers = try layerFiles()
             let store = try plan.workingStore()
             let bl = try baseHEVC ?? (keepsBL ? reusableBaseLayer(store: store) : nil)
-            let files = try HybridJob(plan: hybrid, tools: tools, service: service, runner: runner, log: log).run(outputs: outputs, decodedBaseFrames: metadata.frames,
+            return try HybridJob(plan: hybrid, tools: tools, service: service, runner: runner, log: log).run(outputs: outputs, decodedBaseFrames: metadata.frames,
                 validateRPUFrames: plan.options.validateRPUFrames, baseHasNoEmbeddedRPU: metadata.baseProfile == nil, generation: recipe, baseHEVC: bl, generatedStamp: stamp,
                 automaticShift: (plan.options.donorSync == .auto ? shift : nil) ?? metadata.automaticShift, additionalInputs: workspace.inputStamps,
                 preserveBaseTiming: plan.options.fps.isEmpty)
-            let temporary = Array(Set(layers + [bl].compactMap { $0.map { URL(fileURLWithPath: $0.path) } }))
-            try removeIndexes(for: temporary, workspace: workspace)
-            for layer in temporary where workspace.owns(layer) { try workspace.removeTemporary(layer) }
-            return files
         }
     }
 }

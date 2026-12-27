@@ -450,8 +450,6 @@ extension HybridPlan {
         let fixBase = try trim.flatMap { sample in
             try baseRPU.map { try service.extract($0, sample: sample, runner: runner, log: log) }
         } ?? baseRPU
-        let cachedDonor = try generatedRPU != nil && [.auto, .donor].contains(options.fix.l5Mode)
-            ? donor.flatMap { try service.existingOriginal($0, outputDirectory: outputDirectory, runner: runner, log: log) } : nil
         if let aligned, !options.wholeRPU {
             prepared = try service.edit(prepared, json: JSONSerialization.data(withJSONObject: ["source_rpu": aligned.path, "rpu_levels": options.levels, "allow_cmv4_transfer": true]), runner: runner, log: log)
         }
@@ -459,7 +457,7 @@ extension HybridPlan {
         if let trim { prepared = try service.extract(prepared, sample: trim, runner: runner, log: log) }
         // Whole RPU already contains the synchronized sample. Level transfer
         // retains the full aligned Donor, so trim its variable L6 lazily.
-        let donorForFix = generatedRPU == nil ? (options.wholeRPU ? prepared : fixDonor) : cachedDonor
+        let donorForFix = generatedRPU == nil ? (options.wholeRPU ? prepared : fixDonor) : nil
         let l6Shift: Int?
         if generatedRPU != nil { l6Shift = donorTimingForMux ? options.shift : nil }
         else { l6Shift = trim != nil && !options.wholeRPU ? 0 : nil }

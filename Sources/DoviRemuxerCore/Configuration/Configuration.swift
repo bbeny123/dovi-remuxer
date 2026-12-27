@@ -225,7 +225,11 @@ public final class Tools: Sendable, Equatable {
             try writingApplications.validate(name, at: self[name], runner: runner)
         }
     }
-    var supportsMatroskaRPUExtraction: Bool {
+    /// dovi_tool stops quietly where a file without a declared length ends. FFmpeg reports it.
+    func readsMatroskaRPU(_ source: URL) -> Bool {
+        supportsMatroskaRPUExtraction && (try? RemuxMux.checkContainerLength(FileStamp(source))) == true
+    }
+    private var supportsMatroskaRPUExtraction: Bool {
         matroskaRPUExtraction.withLock { cached in
             if let cached { return cached }
             let command = ToolCommand(self["dovi_tool"], ["extract-rpu", "--help"])
