@@ -221,10 +221,14 @@ extension DoviRemuxerAppChecks {
         // An external drive can disappear and come back while it is being watched.
         let away = root.appendingPathComponent("watcher-limit-away")
         try FileManager.default.moveItem(at: directory, to: away)
-        try await waitUntil { watcher.files.isEmpty }
-        try expect(watcher.running, "Watcher keeps waiting for a missing folder")
+        try await waitUntil { watcher.error != nil }
+        try expect(watcher.running && watcher.files.count == 2 && watcher.files.allSatisfy(\.isReady),
+                   "Watcher reports a missing folder, keeps its results and waits for it")
+        // As if the folder had disappeared during this read.
+        watcher.files[0].result = nil; watcher.files[0].error = "Interrupted"
+        try await waitUntil { watcher.files[0].needsProbe }
         try FileManager.default.moveItem(at: away, to: directory)
-        try await waitUntil { watcher.files.count == 2 && watcher.files.allSatisfy(\.isReady) }
+        try await waitUntil { watcher.error == nil && watcher.files.count == 2 && watcher.files.allSatisfy(\.isReady) }
     }
 
     @MainActor static func checkWatcherRefresh(context configured: RemuxModel, root: URL) async throws {

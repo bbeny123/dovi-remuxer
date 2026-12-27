@@ -60,6 +60,9 @@ public struct WatcherResult: Sendable {
 public enum Watcher {
     public static let extensions = Batch.inputExtensions.union(["hevc"])
     public static func scan(_ folder: URL, runner: ToolRunner, maxLevels: Int = 3, log: @escaping LogSink = { _ in }) throws -> [FileStamp] {
+        // The URL remembers its values, also after the folder disappears.
+        var folder = folder
+        folder.removeAllCachedResourceValues()
         guard try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { throw DoviRemuxerError(localized("Watcher requires a folder.")) }
         guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { url, error in
             log(LogEvent(job: url.lastPathComponent, stage: localized("Watcher scan"), source: url, level: .warning, message: error.localizedDescription)); return true

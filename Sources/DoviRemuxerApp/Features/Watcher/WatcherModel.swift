@@ -180,9 +180,13 @@ struct WatchedFile: Identifiable {
                         }
                     } catch {
                         context.lightRunners.removeValue(forKey: scanID)
-                        if generation == token { self.error = error.localizedDescription }
+                        if generation == token {
+                            self.error = error.localizedDescription
+                            // Files that failed as the folder disappeared are read again once it returns.
+                            for index in files.indices where files[index].error != nil { files[index].attempted = nil }
+                        }
                     }
-                    for path in visibleFiles.filter(\.needsProbe).map(\.id) {
+                    for path in error == nil ? visibleFiles.filter(\.needsProbe).map(\.id) : [] {
                         guard generation == token, !Task.isCancelled, remaining() > 0,
                               scanLevels(context.session) == maxLevels else { break }
                         guard let i = files.firstIndex(where: { $0.id == path && $0.isVisible && $0.needsProbe }) else { continue }
