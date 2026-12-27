@@ -29,9 +29,12 @@ import DoviRemuxerCore
     private var changedCues: Set<Int> = []
     @ObservationIgnored private var originalText: [Int: String] = [:]
     @ObservationIgnored private var savedDocument: SRTDocument?
+    /// Undo without a focused editor starts here.
+    private(set) static weak var lastEdited: SubtitleSource?
     @ObservationIgnored let undoManager = UndoManager()
     @ObservationIgnored var onEdit: ((Edit) -> Void)?
     @ObservationIgnored private(set) var data: Data?
+    @ObservationIgnored private(set) var stamp: FileStamp?
     @ObservationIgnored private var previousEncoding: SubtitleEncoding?
 
     init(_ url: URL, textFPS: String = "23.976") {
@@ -58,8 +61,8 @@ import DoviRemuxerCore
         if let encoding { self.encoding = encoding }
         loading = true; failure = nil
     }
-    func loaded(data: Data?, document: SRTDocument?, images: TopsubsIndex?, encoding: SubtitleEncoding?) {
-        self.data = data; self.document = document; self.images = images; detectedEncoding = encoding
+    func loaded(data: Data?, document: SRTDocument?, images: TopsubsIndex?, encoding: SubtitleEncoding?, stamp: FileStamp? = nil) {
+        self.data = data; self.stamp = stamp; self.document = document; self.images = images; detectedEncoding = encoding
         loading = false; failure = nil; previousEncoding = nil
         changedCues = []
         originalText = Dictionary(uniqueKeysWithValues: (document?.cues ?? []).map { ($0.id, $0.text) })
@@ -75,6 +78,7 @@ import DoviRemuxerCore
         undoManager.registerUndo(withTarget: self) { source in source.setText(old, cueID: cueID) }
         undoManager.setActionName(localized("Edit subtitle"))
         document?.cues[index].text = text
+        Self.lastEdited = self
         if text == originalText[cueID] { changedCues.remove(cueID) } else { changedCues.insert(cueID) }
         onEdit?(.text)
     }

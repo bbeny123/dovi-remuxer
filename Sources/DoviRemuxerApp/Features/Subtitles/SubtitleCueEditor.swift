@@ -186,8 +186,21 @@ struct SubtitleCueEditor: NSViewRepresentable {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // AppKit offers shortcuts to every editor in the window, starting with the first one rather than the focused one.
         let focused = window?.firstResponder
-        let undoesWithoutFocus = (focused as? NSTextView)?.isEditable != true && event.charactersIgnoringModifiers?.lowercased() == "z"
-        return (focused === self || undoesWithoutFocus) && editingShortcut(event) || super.performKeyEquivalent(with: event)
+        return (focused === self ? editingShortcut(event) : (focused as? NSTextView)?.isEditable != true && undoesLastEdit(event))
+            || super.performKeyEquivalent(with: event)
+    }
+    /// Without focus, undoes the last edited file first, then this editor's file.
+    private func undoesLastEdit(_ event: NSEvent) -> Bool {
+        guard !event.modifierFlags.isDisjoint(with: [.command, .control]), event.charactersIgnoringModifiers?.lowercased() == "z" else { return false }
+        let managers = [SubtitleSource.lastEdited, source].compactMap { $0?.undoManager }
+        if event.modifierFlags.contains(.shift) {
+            guard let manager = managers.first(where: \.canRedo) else { return false }
+            manager.redo()
+        } else {
+            guard let manager = managers.first(where: \.canUndo) else { return false }
+            manager.undo()
+        }
+        return true
     }
     override func keyDown(with event: NSEvent) { if !editingShortcut(event) { super.keyDown(with: event) } }
 }

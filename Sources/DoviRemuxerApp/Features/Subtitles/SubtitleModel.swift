@@ -208,6 +208,9 @@ import DoviRemuxerCore
         let resolved = url.resolvingSymlinksInPath()
         return URL(fileURLWithPath: resolved.path, isDirectory: isTopsubs(resolved))
     }
+    nonisolated private static func stamp(_ url: URL) throws -> FileStamp {
+        try FileStamp(url.hasDirectoryPath ? url.appendingPathComponent(TopsubsIndex.filename) : url)
+    }
     private func importSources(_ urls: [URL], session: SourceSession, asTarget: Bool, selectRoles: Bool = true) {
         let empty = sources.isEmpty
         var imported: [SubtitleSource] = [], fresh: [SubtitleSource] = []
@@ -216,7 +219,10 @@ import DoviRemuxerCore
             if let source = sources.first(where: { $0.url == url }) {
                 if !imported.contains(where: { $0 === source }) {
                     imported.append(source)
-                    if !source.loading, !source.isReady { fresh.append(source) }
+                    if !source.loading, !source.isReady || (try? Self.stamp(url)) != source.stamp {
+                        if source.modified { source.failed(localized("File changed on disk. Your edits were kept. Remove and add it again to reload it.")) }
+                        else { fresh.append(source) }
+                    }
                 }
                 continue
             }
@@ -244,7 +250,7 @@ import DoviRemuxerCore
         }
         for source in fresh {
             if !source.isTopSubs { pendingGroups.insert(source.id) }
-            load(source)
+            load(source, rereading: true)
         }
         reconcileImportedRoles()
         if selectRoles && asTarget && fresh.isEmpty { updateGroupTarget() }
@@ -357,7 +363,7 @@ import DoviRemuxerCore
         guard !source.modified else { error = localized("Encoding cannot be changed after editing. Remove and add this source again to reload it."); return }
         load(source, encoding: encoding)
     }
-    private func load(_ source: SubtitleSource, encoding: SubtitleEncoding? = nil) {
+    private func load(_ source: SubtitleSource, encoding: SubtitleEncoding? = nil, rereading: Bool = false) {
         var previous = difference
         if previous == nil, reloadPreview?.generation == generation { previous = reloadPreview?.difference }
         if busy { previous = nil }
@@ -365,7 +371,7 @@ import DoviRemuxerCore
         if let previous, source.id == targetID || source.id == reference?.id {
             reloadPreview = (generation, previous)
         }
-        let url = source.url, encoding = source.encoding, bytes = source.data
+        let url = source.url, encoding = source.encoding, bytes = rereading ? nil : source.data
         imports[source.id] = Task { [weak self, weak source] in
             let result = await Self.read(url, data: bytes, encoding: encoding)
             guard let self, let source, !Task.isCancelled, sources.contains(where: { $0 === source }) else { return }
@@ -373,7 +379,8 @@ import DoviRemuxerCore
             switch result {
             case .success(let value):
                 if source.document != nil { invalidateGroupMatches(for: source) }
-                source.loaded(data: value.data, document: value.document, images: value.images, encoding: value.encoding)
+                source.loaded(data: value.data, document: value.document, images: value.images, encoding: value.encoding,
+                              stamp: value.stamp ?? source.stamp)
                 reconcileImportedRoles()
                 if source.isImages, selectedID == source.id { tab = .timing }
                 updateGroups(); refresh()
@@ -383,18 +390,19 @@ import DoviRemuxerCore
     }
     private struct Imported: Sendable {
         let data: Data?; let document: SRTDocument?; let images: TopsubsIndex?
-        let encoding: SubtitleEncoding?
+        let encoding: SubtitleEncoding?; let stamp: FileStamp?
     }
     @concurrent private static func read(_ url: URL, data: Data?, encoding: SubtitleEncoding) async -> Result<Imported, Error> {
         Result {
+            let stamp = try data == nil ? stamp(url) : nil
             if (try url.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true {
                 let images = try TopsubsIndex.read(url)
                 guard !images.images.isEmpty else { throw DoviRemuxerError(localized("TopSubs folder contains no images.")) }
-                return Imported(data: nil, document: nil, images: images, encoding: nil)
+                return Imported(data: nil, document: nil, images: images, encoding: nil, stamp: stamp)
             }
             let data = try data ?? Data(contentsOf: url)
             let decoded = try SubtitleEncoding.decode(data, as: encoding), doc = try SRTDocument(decoded.text)
-            return Imported(data: data, document: doc, images: nil, encoding: decoded.encoding)
+            return Imported(data: data, document: doc, images: nil, encoding: decoded.encoding, stamp: stamp)
         }
     }
     func cancel() {

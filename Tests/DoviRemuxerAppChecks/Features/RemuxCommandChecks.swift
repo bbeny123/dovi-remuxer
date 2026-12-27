@@ -111,4 +111,25 @@ extension DoviRemuxerAppChecks {
                    "Missing tools show one global command error instead of repeating it under every source")
         print("PASS: multi-source Remux commands survive asynchronous growth, scrolling and reopening")
     }
+
+    @MainActor static func checkConversionCommands(context: RemuxModel, root: URL) async throws {
+        guard let tools = context.tools else { throw DoviRemuxerError("Commands require tools") }
+        let source = root.appendingPathComponent("Profile 7.mp4"), inspector = context.inspectorFor(tools, temp: context.configuration.tempURL)
+        var asset = try await Task.detached {
+            _ = try ToolRunner().run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", root.appendingPathComponent("replacement2.hevc").path, "-c", "copy", source.path]),
+                                     job: "Profile 7", stage: "Fixture")
+            return try inspector.inspect(source, runner: ToolRunner())
+        }.value
+        for i in asset.tracks.indices where asset.tracks[i].kind == .video {
+            asset.tracks[i].dvProfile = 7; asset.tracks[i].enhancementLayer = "MEL"
+        }
+        var rules = BatchRules(configuration: context.configuration)
+        rules.format = .mp4
+        var request = rules.request(for: asset, subtitles: [])
+        request.options.rpu.enabled = true; request.options.rpu.convertP7 = .all
+        try expect(try request.plan().convertsP7, "The Profile 7 fixture is converted")
+        var commands: Result<[String], Error>?
+        try await context.readRemuxCommands([request], tools: tools, log: { _ in }) { commands = $1 }
+        try expect(try commands?.get().isEmpty == true, "Commands accept a Profile 7 movie converted for MP4")
+    }
 }

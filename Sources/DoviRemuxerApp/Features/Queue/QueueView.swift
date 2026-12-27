@@ -159,12 +159,8 @@ private struct QueueJobDetails: View {
             Text(job.input.path).font(.caption.monospaced()).textSelection(.enabled)
             if let plan = job.value {
                 Text(localized("Output · \(plan.format.rawValue.uppercased()) · audio: \(plan.request.chosen.filter { $0.kind == .audio }.count) · subtitles: \(plan.request.chosen.filter { $0.kind == .subtitles }.count)")).font(.caption).foregroundStyle(.secondary)
-                Text(plan.output.path).font(.caption.monospaced()).textSelection(.enabled)
-                ForEach(plan.subtitles, id: \.destination) { Text($0.destination.path).font(.caption.monospaced()).textSelection(.enabled) }
             }
-            if job.value == nil {
-                ForEach(job.task.outputs, id: \.self) { Text($0.path).font(.caption.monospaced()).textSelection(.enabled) }
-            }
+            ForEach(job.task.outputs, id: \.self) { Text($0.path).font(.caption.monospaced()).textSelection(.enabled) }
             if !job.task.commands.isEmpty {
                 Text(localized("Commands")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Text(job.task.commands.joined(separator: "\n\n")).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)

@@ -637,6 +637,7 @@
 "Fallback for inputs without a frame rate, such as RPU/BIN and TXT/EDL. Video uses its detected FPS. Leave blank for 23.976 (24000/1001). EDL uses non-drop-frame timecode: 24 nominal frames at 23.976 FPS. Cuts keep original frame numbers, without shift." = "Fallback for inputs without a frame rate, such as RPU/BIN and TXT/EDL. Video uses its detected FPS. Leave blank for 23.976 (24000/1001). EDL uses non-drop-frame timecode: 24 nominal frames at 23.976 FPS. Cuts keep original frame numbers, without shift.";
 "File already exists: %@. Change the name or directory." = "File already exists: %@. Change the name or directory.";
 "File changed during DV analysis: %@" = "File changed during DV analysis: %@";
+"File changed on disk. Your edits were kept. Remove and add it again to reload it." = "File changed on disk. Your edits were kept. Remove and add it again to reload it.";
 "File changed since metadata was read. Reopen it: %@" = "File changed since metadata was read. Reopen it: %@";
 "File changed while computing checksum." = "File changed while computing checksum.";
 "File changed while reading MediaInfo." = "File changed while reading MediaInfo.";
@@ -1548,6 +1549,7 @@
 "Source directories removed: %lld · In use: %lld" = "Source directories removed: %lld · In use: %lld";
 "Source directory is being cleaned." = "Source directory is being cleaned.";
 "Source folders" = "Source folders";
+"Source tracks changed. Track selection was reset to the default rules." = "Source tracks changed. Track selection was reset to the default rules.";
 "Source tracks changed. Track selection was reset to the shared rules." = "Source tracks changed. Track selection was reset to the shared rules.";
 "Source was replaced during analysis." = "Source was replaced during analysis.";
 "Source was replaced during sample analysis." = "Source was replaced during sample analysis.";

@@ -68,7 +68,13 @@ struct InfoRPUAvailabilityRequest: Equatable {
     }
     @ObservationIgnored let sourceColumnSize: SplitPaneSize
     var fps = "" { didSet { if oldValue != fps { invalidate() } } }
-    var sampleSeconds: Double? { didSet { if oldValue != sampleSeconds { invalidateRPU() } } }
+    var sampleSeconds: Double? {
+        didSet {
+            guard oldValue != sampleSeconds else { return }
+            invalidateRPU()
+            resolvedAlignment = knownAnalysisShift.map { .init(shift: $0) }
+        }
+    }
     var sampleLength: Double
     private(set) var analysisReference: URL?
     private(set) var analysisSelected: URL?

@@ -122,6 +122,37 @@ extension DoviRemuxerAppChecks {
         }
     }
 
+    @MainActor static func checkHybridChangedTracks(context configured: RemuxModel, root: URL) async throws {
+        let context = modelCopy(configured), queue = JobQueue(), directory = root.appendingPathComponent("hybrid-changed-tracks"), fm = FileManager.default
+        guard let tools = context.tools else { throw DoviRemuxerError("Changed tracks require tools") }
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let base = directory.appendingPathComponent("Base.mkv"), changed = directory.appendingPathComponent("Changed.mkv")
+        try fm.copyItem(at: root.appendingPathComponent("A.2024.mkv"), to: base)
+        try await Task.detached {
+            _ = try ToolRunner().run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", base.path, "-map", "0:v:0", "-c", "copy", changed.path]), job: "Changed tracks", stage: "Fixture")
+        }.value
+        let hybrid = HybridModel(configuration: context.configuration)
+        hybrid.load(base: base, donor: nil, context: context)
+        try await waitUntil { !hybrid.busy }
+        func warned() -> Bool { context.logs.contains { $0.level == .warning && $0.source == base } }
+        hybrid.detect(context)
+        try await waitUntil { !hybrid.busy }
+        try expect(!warned(), "Reading the same tracks again gives no warning")
+        guard let video = hybrid.tracks.firstIndex(where: { $0.kind == .video }) else { throw DoviRemuxerError("Missing Base video") }
+        hybrid.tracks[video].title = "Chosen title"
+        try fm.removeItem(at: base); try fm.moveItem(at: changed, to: base)
+        hybrid.detect(context)
+        await hybrid.submitWhenReady(context: context, queue: queue)
+        try await waitUntil { !hybrid.busy }
+        try expect(warned() && queue.jobs.isEmpty, "Changed tracks warn about the reset choices and stop the waiting Run")
+        try expect(hybrid.error?.contains("Source tracks changed") == true, "The stopped Run explains the reset: \(hybrid.error ?? hybrid.status)")
+
+        hybrid.options.fps = "25"
+        hybrid.load(base: root.appendingPathComponent("C.2022.ts"), donor: nil, context: context)
+        try await waitUntil { !hybrid.busy }
+        try expect(hybrid.options.fps.isEmpty, "Another Base does not inherit the FPS entered for the previous one")
+    }
+
     /// The Base must exceed a pipe buffer, because dovi_tool stops reading it once it finds no RPU.
     @MainActor static func checkHDR10Replacement(context configured: RemuxModel, root: URL) async throws {
         let context = modelCopy(configured), queue = JobQueue(), directory = root.appendingPathComponent("hdr10-replacement")

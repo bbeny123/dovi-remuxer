@@ -201,4 +201,20 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !subtitles.anyLoading && !subtitles.busy && subtitles.difference != nil }
         try expect(subtitles.left.first?.start == 2000, "An encoding retry restores the edited timing with its newly loaded document")
     }
+
+    @MainActor static func checkSubtitleFileChange(context: RemuxModel, root: URL) async throws {
+        let url = root.appendingPathComponent("Changed on disk.srt"), model = SubtitleModel()
+        func write(_ text: String) throws { try "1\n00:00:01,000 --> 00:00:02,000\n\(text)\n".write(to: url, atomically: true, encoding: .utf8) }
+        func add() async throws {
+            _ = model.acceptDrop([url], session: context.session)
+            try await waitUntil { !model.anyLoading && !model.busy }
+        }
+        try write("Old"); try await add()
+        guard let source = model.target else { throw DoviRemuxerError("Missing changed subtitle target") }
+        try write("New text"); try await add()
+        try expect(model.sources.count == 1 && source.cues[0].text == "New text", "Adding a changed file again reads its new text")
+        source.setText("Edited", cueID: 0)
+        try write("Newest text"); try await add()
+        try expect(source.cues[0].text == "Edited" && source.failure != nil, "Adding a changed file again keeps edits and explains why")
+    }
 }

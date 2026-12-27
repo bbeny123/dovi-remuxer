@@ -91,6 +91,7 @@ extension DoviRemuxerAppChecks {
         info.restoreShifts(session)
         try expect(info.resolvedShift == 2 && session.shift(base, donor) == nil, "A sample shift stays in Info and is not shared as the full-video shift")
         info.sampleSeconds = nil
+        try expect(info.resolvedShift == nil, "A sample shift is not shown for the full videos")
         info.perform(.cuts, context: context, queue: queue)
         try await waitUntil { !info.busy }
         try expect(session.shift(base, donor) == 2, "Info shares the shift of the full videos")

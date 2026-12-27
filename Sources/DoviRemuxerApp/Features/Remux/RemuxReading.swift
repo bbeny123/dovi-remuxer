@@ -21,6 +21,7 @@ extension RemuxModel {
                     let result = await withTaskCancellationHandler {
                         await Task.detached {
                             Result<[String], Error> {
+                                if try request.plan().convertsP7 { return [] }
                                 var unchanged = request
                                 unchanged.options.rpu.enabled = false
                                 let plan = try unchanged.plan()

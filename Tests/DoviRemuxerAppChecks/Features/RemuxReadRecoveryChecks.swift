@@ -168,4 +168,18 @@ extension DoviRemuxerAppChecks {
                    "Cancelling a failed-source retry restores its failure and preserves the draft")
         print("✓ Remux metadata retry preserves drafts and blocks failed-source plans.")
     }
+
+    @MainActor static func checkReplacementDrop(context configured: RemuxModel, root: URL) async throws {
+        let replacement = root.appendingPathComponent("replacement2.hevc")
+        let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: root.appendingPathComponent("replacement-gate"))
+        defer { gate.release() }
+        try expect(context.dropInputs([root.appendingPathComponent("A.2024.mkv"), replacement]), "Remux accepts a movie with a replacement video")
+        try await waitUntil { FileManager.default.fileExists(atPath: gate.entered.path) }
+        try expect(!context.canRun, "Run waits while a dropped replacement video is still unread")
+        gate.release()
+        try await waitUntil { !context.busy }
+        await context.remux.refreshPreviews()
+        try expect(context.error == nil && context.canRun && context.remux.items[0].tracks.first { $0.kind == .video && $0.selected }?.source == replacement,
+                   "Run uses the dropped replacement video: \(context.error ?? context.status)")
+    }
 }

@@ -92,7 +92,8 @@ extension RemuxModel {
                     for source in sources where dropped.contains(source.url) && existingSources[source.url] === source.inclusion {
                         analysis.retry(source.url, context: self)
                     }
-                    readingMetadata = true
+                    // Run must wait for the additions, or it would use the movie without them.
+                    readingMetadata = drop.auxiliary.isEmpty
                     try await readRemuxMetadata(tools: tools, runner: runner, sources: sources)
                     guard tools === self.tools else { throw DoviRemuxerError(localized("Tool settings changed. Add the files again.")) }
                     if let input = drop.inputs.first, !drop.auxiliary.isEmpty {

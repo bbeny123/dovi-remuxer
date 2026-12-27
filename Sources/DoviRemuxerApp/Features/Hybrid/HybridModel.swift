@@ -121,6 +121,9 @@ private extension HybridOptions {
     }
     var l5Detection: L5Detection?
     @ObservationIgnored var l5DetectionStamp: FileStamp?
+    /// A read replaced track or attachment choices, so a waiting Run must not use the defaults.
+    @ObservationIgnored private var choicesReset = false
+    private static var choicesResetMessage: String { localized("Source tracks changed. Track selection was reset to the default rules.") }
     var outputL5DetectionError: String?
     var analysisL5DetectionError: String?
     var l5PreparationError: L5ResolutionError?
@@ -508,7 +511,7 @@ private extension HybridOptions {
         restoreShift(context.session, force: true)
         if changedDonor { donorAsset = nil; donorRPUState = .unknown }
         if changedBase {
-            manualSubtitles = []
+            manualSubtitles = []; options.fps = ""
             asset = nil; tracks = []; defaultTracks = []; chapterOverride = nil; generationOptions.prores = nil; generationOptions.newProResID = nil; proresMovies = []
             baseRPUState = .unknown
             if base?.pathExtension.lowercased() == "mov" { generationOptions.cuts = .file(generationOptions.cuts.url) }
@@ -659,11 +662,11 @@ private extension HybridOptions {
         if context.configuration.clearVideoTitle { base?.tracks.clearVideoTitles() }
         if let l5DetectionStamp, l5DetectionStamp != self.base.flatMap({ try? FileStamp($0) }) { clearL5Detection() }
         let previous = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let previousDefaults = Dictionary(defaultTracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let previousDefaults = defaultTracks, defaultsByID = Dictionary(defaultTracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         func sourceTracks(_ loaded: MediaAsset?, previous: MediaAsset?, nearby: [Track]?, donor: Bool) -> [Track] {
             let retained = previous == nil ? [] : tracks.filter { donorSources.contains($0.source) == donor }
             let metadata = loaded ?? previous.flatMap { sourceIssues[$0.url] == nil ? $0 : nil }
-            guard let metadata else { return retained.map { previousDefaults[$0.id] ?? $0 } }
+            guard let metadata else { return retained.map { defaultsByID[$0.id] ?? $0 } }
             let subtitles = nearby ?? (try? Subtitles.discover(beside: metadata.url))
                 ?? retained.filter { $0.source != metadata.url }
             return defaults.select(metadata.tracks + subtitles, donor: donor, skipCommentary: context.configuration.skipCommentary)
@@ -681,6 +684,14 @@ private extension HybridOptions {
             return stamp != nil && stamp == previous.tracks.first?.sourceStamp || loaded.hasSameTracks(as: previous)
         }
         let sameBase = isUnchanged(base, asset), sameDonor = isUnchanged(donor, donorAsset)
+        for (loaded, previous, same, attachments) in [(base, asset, sameBase, defaults.attachments != .none),
+                                                      (donor, donorAsset, sameDonor, defaults.attachments == .both)] {
+            guard let loaded, let previous, loaded.url == previous.url, !same,
+                  tracks.filter({ $0.source == loaded.url }) != previousDefaults.filter({ $0.source == loaded.url })
+                    || previous.attachments.contains(where: { $0.selected != attachments }) else { continue }
+            choicesReset = true
+            context.append(LogEvent(job: loaded.url.lastPathComponent, stage: LogStage.metadata, source: loaded.url, level: .warning, message: Self.choicesResetMessage))
+        }
         let loaded = (baseTracks + donorTracks).map { track in
             guard var old = previous[track.id], old.sourceStamp == track.sourceStamp
                     || sameBase && track.source == base?.url || sameDonor && track.source == donor?.url else { return track }
@@ -875,10 +886,11 @@ private extension HybridOptions {
     /// Lets a click made during a short read or preview wait for its result.
     func submitWhenReady(context: RemuxModel, queue: JobQueue) async {
         guard !submitting else { return }
-        submitting = true
+        submitting = true; choicesReset = false
         defer { submitting = false }
         let end = ContinuousClock.now + .seconds(1)
         while busy || analyzing, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(20)) }
+        if choicesReset { error = Self.choicesResetMessage; return }
         submit(context: context, queue: queue)
     }
     func submit(context: RemuxModel, queue: JobQueue) {
