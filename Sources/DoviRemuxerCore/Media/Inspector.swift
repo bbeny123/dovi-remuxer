@@ -115,7 +115,12 @@ public final class Inspector: Sendable {
             }
             tracks.append(track)
         }
-        try refineMetadata(&tracks, input: url, runner: runner, log: log)
+        // The order of TS tracks differs between ffprobe and MediaInfo, and TrueHD shares its ID with an AC-3 core that MediaInfo omits.
+        let isTransport = ["ts", "m2ts"].contains(url.pathExtension.lowercased())
+        let trackIDs = isTransport ? Dictionary(uniqueKeysWithValues: streams.compactMap { stream in
+            (stream["index"] as? Int).flatMap { index in VideoDetails.trackID(stream["id"]).map { (index, $0) } }
+        }) : [:]
+        try refineMetadata(&tracks, trackIDs: trackIDs, input: url, runner: runner, log: log)
         if let pair = DualTrackDV7.read(json, source: url), let index = tracks.firstIndex(where: { $0.index == pair.base }) {
             var base = tracks.remove(at: index)
             base.dualTrackDV7 = pair
@@ -148,7 +153,7 @@ public final class Inspector: Sendable {
         return asset
     }
 
-    private func refineMetadata(_ tracks: inout [Track], input: URL, runner: ToolRunner, log: @escaping LogSink) throws {
+    private func refineMetadata(_ tracks: inout [Track], trackIDs: [Int: Int], input: URL, runner: ToolRunner, log: @escaping LogSink) throws {
         let indices = tracks.indices.filter { tracks[$0].kind == .audio }
         let formats: [String: String] = ["dts": "DTS", "truehd": "MLP FBA", "mlp": "MLP FBA", "eac3": "E-AC-3", "ac3": "AC-3"]
         let supportsContainerColor = ["mkv", "mp4"].contains(input.pathExtension.lowercased())
@@ -162,10 +167,17 @@ public final class Inspector: Sendable {
               let media = json["media"] as? [String: Any], let items = media["track"] as? [[String: Any]] else {
             throw DoviRemuxerError(localized("Invalid MediaInfo metadata."))
         }
-        let videos = items.filter { $0["@type"] as? String == "Video" }
-        let videoIndices = tracks.indices.filter { tracks[$0].kind == .video }
-        if videos.count == videoIndices.count {
-            for (index, item) in zip(videoIndices, videos) {
+        /// Nil when the tracks cannot be paired.
+        func pairs(_ type: String, _ indices: [Int], in tracks: [Track]) -> [(Int, [String: Any])]? {
+            let items = items.filter { $0["@type"] as? String == type }
+            guard !trackIDs.isEmpty else { return items.count == indices.count ? Array(zip(indices, items)) : nil }
+            return indices.compactMap { index in
+                guard let id = trackIDs[tracks[index].index] else { return nil }
+                return items.first { VideoDetails.trackID($0["ID"]) == id }.map { (index, $0) }
+            }
+        }
+        if let videos = pairs("Video", tracks.indices.filter { tracks[$0].kind == .video }, in: tracks) {
+            for (index, item) in videos {
                 if tracks[index].limitedRangeVideoIndex != nil {
                     if Track.overridesFullColorRange(item) { tracks[index].needsMP4ColorRecord = true }
                     tracks[index].limitedRangeVideoIndex = nil
@@ -185,12 +197,11 @@ public final class Inspector: Sendable {
                 }
             }
         }
-        let audio = items.filter { $0["@type"] as? String == "Audio" }
-        guard audio.count == indices.count else {
+        guard let audio = pairs("Audio", indices, in: tracks) else {
             log(LogEvent(job: input.lastPathComponent, stage: LogStage.metadata, source: input, level: .warning, message: localized("MediaInfo and ffprobe report different audio counts. Original track names were preserved.")))
             return
         }
-        for (index, item) in zip(indices, audio) {
+        for (index, item) in audio {
             guard let expected = formats[tracks[index].codec] else { continue }
             // A format name would hide what the commentary is.
             if tracks[index].isCommentaryTrack, !tracks[index].title.isEmpty { continue }
@@ -276,12 +287,7 @@ public final class Inspector: Sendable {
         var profile: Int?
         if !diagnostic.absent {
             let summary = try runner.run(ToolCommand(tools["dovi_tool"], ["info", "-s", rpu.path]), job: input.lastPathComponent, stage: "DV sample", source: input, capture: true, log: log)
-            let text = String(decoding: summary, as: UTF8.self)
-            let regex = try NSRegularExpression(pattern: #"Profile:\s*([0-9]+)"#)
-            guard let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), let range = Range(match.range(at: 1), in: text), let value = Int(text[range]) else {
-                throw DoviRemuxerError(localized("RPU sample cannot determine the DV profile: \(input.lastPathComponent)"))
-            }
-            profile = value
+            profile = try RPUSummary(text: String(decoding: summary, as: UTF8.self)).profile
         }
         try JSONEncoder().encode(SampleResult(profile: profile)).write(to: marker, options: .atomic)
         return profile

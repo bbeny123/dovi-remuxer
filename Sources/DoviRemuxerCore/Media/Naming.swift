@@ -3,6 +3,8 @@ import Foundation
 public struct MediaName: Sendable {
     public let title: String
     public let episode: String?
+    /// Everything up to the episode number, with the year that the title omits.
+    let datedEpisode: String?
     /// Release year removed from a film title.
     let year: String?
     public init(_ input: URL) { self.init(stem: input.deletingPathExtension().lastPathComponent) }
@@ -13,17 +15,19 @@ public struct MediaName: Sendable {
         let dotted = stem.replacingOccurrences(of: ".", with: " ").replacingOccurrences(of: "_", with: " ")
         if let match = Self.episodePattern?.firstMatch(in: dotted, range: NSRange(dotted.startIndex..., in: dotted)),
            let range = Range(match.range, in: dotted),
-           let season = Range(match.range(at: 1), in: dotted), let number = Range(match.range(at: 2), in: dotted) {
-            let token = String(format: "S%02dE%02d", Int(dotted[season])!, Int(dotted[number])!)
+           let season = Range(match.range(at: 1), in: dotted), let number = Range(match.range(at: 2), in: dotted),
+           let joined = Range(match.range(at: 3), in: dotted) {
+            let token = String(format: "S%02dE%02d", Int(dotted[season])!, Int(dotted[number])!) + dotted[joined].uppercased()
             episode = token; year = nil
+            datedEpisode = String(dotted[..<range.upperBound])
             title = Self.spaces(withoutYear(String(dotted[..<range.lowerBound])) + " " + token)
         } else {
-            episode = nil
+            episode = nil; datedEpisode = nil
             title = Self.spaces(withoutYear(dotted))
             year = title == Self.spaces(dotted) ? nil : Self.years(dotted).last.map(String.init)
         }
     }
-    private static let episodePattern = try? NSRegularExpression(pattern: #"(?i)\bS([0-9]{1,3})E([0-9]{1,3})\b"#)
+    private static let episodePattern = try? NSRegularExpression(pattern: #"(?i)\bS([0-9]{1,3})E([0-9]{1,3})((?:-?E[0-9]{1,3})*)\b"#)
     fileprivate static func years(_ text: String) -> [Substring] {
         text.split(whereSeparator: \.isWhitespace).filter {
             // Names are parsed often while drawing, where a regex is far slower.
@@ -242,7 +246,7 @@ public struct SubtitleFolder {
     }
     public func tracks(beside input: URL) -> [Track] {
         let name = MediaName(input)
-        let stems = [input.lastPathComponent, input.deletingPathExtension().lastPathComponent].map { (text: SubtitleName.normalized($0), year: String?.none) }
+        let stems = [input.lastPathComponent, input.deletingPathExtension().lastPathComponent, name.datedEpisode].compactMap(\.self).map { (text: SubtitleName.normalized($0), year: String?.none) }
         let keys = stems + [(SubtitleName.normalized(name.title), name.year)]
         let matching = subtitles.filter { subtitle in
             guard let length = keys.filter({ subtitle.matches($0.text, year: $0.year) }).map(\.text.count).max() else { return false }

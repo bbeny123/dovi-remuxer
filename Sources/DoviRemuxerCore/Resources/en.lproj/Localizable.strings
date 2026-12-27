@@ -1289,7 +1289,6 @@
 "RPU offset must be smaller than the frame count (%lld)." = "RPU offset must be smaller than the frame count (%lld).";
 "RPU offset: %@ frames" = "RPU offset: %@ frames";
 "RPU reports, frames, plots and cuts cover only the sample. MediaInfo reads container metadata." = "RPU reports, frames, plots and cuts cover only the sample. MediaInfo reads container metadata.";
-"RPU sample cannot determine the DV profile: %@" = "RPU sample cannot determine the DV profile: %@";
 "RPU sample: %@ s. " = "RPU sample: %@ s. ";
 "RPU source" = "RPU source";
 "RPU synchronization and fixes → %@" = "RPU synchronization and fixes → %@";

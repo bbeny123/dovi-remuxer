@@ -58,9 +58,10 @@ func checkDerivedNames(_ root: URL) throws {
     var generate = GenerateOptions(input: mkv, configuration: config); generate.output = .rpu
     try expect(try GeneratePlan(source: mkv, options: generate).outputURL().lastPathComponent == "Film.2024.Release.mkv.Generated.bin", "Generate RPU retains input filename")
     let series = folder.appendingPathComponent("Show.2020.S01E02.UHD.mkv")
-    let subtitles = ["Show.S01E02.pl.srt", "Show.2020.S01E02.UHD.eng.srt", "Show.2020.S01E02.UHD.mkv.de.srt", "Show.S01E03.pl.srt", "Other.pl.srt"]
+    let subtitles = ["Show.S01E02.pl.srt", "Show.2020.S01E02.UHD.eng.srt", "Show.2020.S01E02.UHD.mkv.de.srt", "Show.2020.S01E02.fr.srt",
+                     "Show.S01E03.pl.srt", "Show.2020.S01E03E04.pl.srt", "Other.pl.srt"]
     for file in subtitles { try Data().write(to: folder.appendingPathComponent(file)) }
-    try expect(Set(try Subtitles.discover(beside: series).map { $0.source.lastPathComponent }) == Set(subtitles.prefix(3)), "adjacent SRT discovery accepts clean title, input stem and complete input filename without duplicates")
+    try expect(Set(try Subtitles.discover(beside: series).map { $0.source.lastPathComponent }) == Set(subtitles.prefix(4)), "adjacent SRT discovery accepts clean title with or without the year, input stem and complete input filename without duplicates")
     let sequels = root.appendingPathComponent("naming-years")
     try FileManager.default.createDirectory(at: sequels, withIntermediateDirectories: true)
     for file in ["Avatar.2009.pl.srt", "Avatar.en.srt", "Avatar.The.Way.of.Water.2022.pl.srt"] { try Data().write(to: sequels.appendingPathComponent(file)) }
@@ -135,6 +136,10 @@ func checkMovieNames() throws {
         try expect(MediaName(URL(fileURLWithPath: "/" + source)).title == title, "clean title for \(source)")
     }
     try expect(MediaName(URL(fileURLWithPath: "/Series.S01E02.2160p.mkv")).episode == "S01E02", "episode folder token")
+    for (source, episode) in [("Show.2019.s01e01e02.1080p.mkv", "S01E01E02"), ("Show.2019.S01E03-E04.1080p.mkv", "S01E03-E04")] {
+        let name = MediaName(URL(fileURLWithPath: "/" + source))
+        try expect(name.episode == episode && name.title == "Show " + episode, "Joined episodes keep every number: \(name.title)")
+    }
     for (file, title) in [("Blade.Runner.2049.2160p", "Blade Runner"), ("Dune.2021.2160p", "Dune"),
                           ("Blade Runner 2049", "Blade Runner 2049"), ("Wonder Woman 1984", "Wonder Woman 1984")] {
         try expect(MediaName(URL(fileURLWithPath: "/\(file).mkv")).title == title, "title of \(file)")

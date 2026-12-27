@@ -150,3 +150,17 @@ func checkTrackDescriptions(_ root: URL) throws {
     }
     print("✓ Commentary titles, subtitle regions and SDH flags reach the MKV.")
 }
+
+/// ffprobe lists TS tracks in program order and MediaInfo by PID. TrueHD also has an AC-3 core with the same PID.
+func checkTransportTrackNames(_ root: URL) throws {
+    let tools = try Tools(configuration: Configuration()), runner = ToolRunner(timeout: 60)
+    let input = ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=24:duration=1", "-f", "lavfi", "-i", "anullsrc=cl=5.1", "-f", "lavfi", "-i", "anullsrc=cl=stereo",
+                 "-map", "0", "-map", "1", "-map", "2", "-t", "1", "-c:v", "libx264", "-c:a", "ac3"]
+    for (file, options, expected) in [("Order.ts", ["-streamid", "0:256", "-streamid", "1:300", "-streamid", "2:290"], ["AC-3 5.1", "AC-3 2.0"]),
+                                      ("TrueHD.m2ts", ["-c:a:0", "truehd", "-strict", "-2", "-mpegts_m2ts_mode", "1"], ["TrueHD 5.1", "AC-3 2.0"])] {
+        let source = root.appendingPathComponent(file)
+        _ = try runner.run(ToolCommand(tools["ffmpeg"], input + options + [source.path]), job: "fixture", stage: "fixture")
+        let titles = try Inspector(tools: tools, temp: root).inspect(source, runner: runner).tracks.filter { $0.kind == .audio }.map(\.title)
+        try expect(titles.filter { !$0.isEmpty } == expected, "\(file) names each audio track after its own format: \(titles)")
+    }
+}
