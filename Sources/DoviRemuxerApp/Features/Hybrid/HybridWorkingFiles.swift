@@ -3,7 +3,8 @@ import DoviRemuxerCore
 
 extension HybridModel {
     private func reusesFELBase(_ output: HybridOutput) -> Bool {
-        operation == .generateInject && [.hevc, .mkv, .mp4].contains(output)
+        [.hevc, .mkv, .mp4].contains(output) && GeneratePlan.outputsBL(
+            transferLevels: operation == .generateTransfer, conversion: options.fix.convertP7, video: asset?.tracks.video)
     }
     var workingKinds: [WorkingFileKind] {
         guard rpuSource != nil else { return [] }

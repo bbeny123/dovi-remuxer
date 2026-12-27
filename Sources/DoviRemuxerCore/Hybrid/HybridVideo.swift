@@ -79,9 +79,10 @@ extension HybridJob {
         try workspace.withInputs(candidate.files) {
             var metadata = candidate.metadata
             if !candidate.verified {
-                workspace.emit(candidate.kind.title, .warning, localized("Run accepted a matching working file without provenance: ") + candidate.url.path)
+                var layer: String?
                 if candidate.kind == .finalRPU {
                     let summary = try service.summary(candidate.url, runner: runner, log: log)
+                    layer = summary.enhancementLayer
                     metadata.profile = summary.profile; metadata.frames = summary.frames
                     metadata.baseProfile = plan.asset?.tracks.video?.dvProfile
                     if metadata.profile == 7 && metadata.baseProfile == nil && plan.resolvedOutput != .rpu {
@@ -95,12 +96,23 @@ extension HybridJob {
                     metadata.profile = try service.videoDetails(candidate.url, runner: runner, log: log).dvProfile
                     if metadata.profile == nil {
                         let sample = try service.validationRPU(candidate.url, outputDirectory: store.output, runner: runner, log: log)
-                        metadata.profile = try service.summary(sample, runner: runner, log: log).profile
+                        let summary = try service.summary(sample, runner: runner, log: log)
+                        metadata.profile = summary.profile
+                        layer = summary.enhancementLayer
                     }
+                }
+                if metadata.profile == 7 {
+                    let source = plan.options.wholeRPU ? plan.donorAsset : plan.asset
+                    if plan.options.fix.convertP7.converts(profile: 7, layer: source?.tracks.video?.enhancementLayer ?? layer) {
+                        throw DoviRemuxerError(localized("Cannot reuse \(candidate.url.lastPathComponent). It contains DV Profile 7, but conversion to Profile 8.1 is enabled."))
+                    }
+                }
+                if candidate.kind == .hybridHEVC || candidate.kind == .muxMKV {
                     guard metadata.profile != 5, plan.resolvedOutput != .mp4 || metadata.profile != 7 else {
                         throw DoviRemuxerError(localized("Cached working video is incompatible with the selected output."))
                     }
                 }
+                workspace.emit(candidate.kind.title, .warning, localized("Run accepted a matching working file without provenance: ") + candidate.url.path)
             }
             if [.finalRPU, .hybridHEVC, .muxMKV].contains(candidate.kind) {
                 try plan.validateBaseForRPUReplacement(profile: metadata.baseProfile)

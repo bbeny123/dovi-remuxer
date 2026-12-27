@@ -656,7 +656,25 @@ private final class RemuxRPUChecks: Sendable {
             try expect(try dvRecord(output) == "8,1" && picture(output) == picture(base)
                        && Data(contentsOf: service.extract(output, runner: runner)) == Data(contentsOf: expected), "Hybrid \(output.lastPathComponent) is Profile 8.1")
         }
-        try expect(try dvRecord(hybrid(felMovie, .mel, "p7-hybrid-kept").output).hasPrefix("7,"), "MEL only keeps FEL in Hybrid")
+        let kept = root.appendingPathComponent("p7-hybrid-kept")
+        try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+        let sidecar = try kept.appendingPathComponent(TemporaryStorage.originalName(felMovie))
+        try FileManager.default.copyItem(at: service.extract(mel, runner: runner), to: sidecar)
+        try expect(try dvRecord(hybrid(felMovie, .mel, "p7-hybrid-kept").output).hasPrefix("7,"),
+                   "MEL only keeps FEL even with a mismatched MEL Original RPU in the output directory")
+        for (suffix, input) in [("Final.bin", sidecar), ("Mux.mkv", mel)] {
+            let folder = root.appendingPathComponent("p7-resume-" + suffix)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let borrowed = folder.appendingPathComponent(felMovie.lastPathComponent + "." + suffix)
+            try FileManager.default.copyItem(at: input, to: borrowed)
+            do {
+                _ = try hybrid(felMovie, .all, folder.lastPathComponent)
+                try expect(false, "Borrowed P7 \(suffix) must not bypass P8.1 conversion")
+            } catch let error as DoviRemuxerError {
+                try expect(error.localizedDescription.contains("8.1") && error.localizedDescription.contains(borrowed.lastPathComponent),
+                           "Identify the incompatible working file and requested profile")
+            }
+        }
         try expectConverted(hybrid(felMovie, .all, "p7-hybrid-fel").output, rpu: felMovie, picture: felMovie)
         let melHybrid = try hybrid(mel, .mel, "p7-hybrid-mel")
         try expect(melHybrid.kind == .mp4, "Converted MEL uses MP4 automatically in Hybrid")

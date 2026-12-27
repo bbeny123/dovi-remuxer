@@ -256,6 +256,7 @@
 "Cannot read the selected video properties." = "Cannot read the selected video properties.";
 "Cannot read the writing application." = "Cannot read the writing application.";
 "Cannot read video: %@" = "Cannot read video: %@";
+"Cannot reuse %@. It contains DV Profile 7, but conversion to Profile 8.1 is enabled." = "Cannot reuse %@. It contains DV Profile 7, but conversion to Profile 8.1 is enabled.";
 "Cannot scan Watcher folder." = "Cannot scan Watcher folder.";
 "Cannot verify remux output." = "Cannot verify remux output.";
 "Captured frame ~%lld" = "Captured frame ~%lld";
@@ -1522,6 +1523,7 @@
 "Skipped EDL: fewer than two scene boundaries. TXT can still be exported." = "Skipped EDL: fewer than two scene boundaries. TXT can still be exported.";
 "Skipped — reusing " = "Skipped — reusing ";
 "Skipping Original RPU at %@. It has DV profile %lld and the video uses profile %lld." = "Skipping Original RPU at %@. It has DV profile %lld and the video uses profile %lld.";
+"Skipping Original RPU at %@. It uses %@ and the video uses %@." = "Skipping Original RPU at %@. It uses %@ and the video uses %@.";
 "Small metadata and recovery records only. First available and writable location wins at launch." = "Small metadata and recovery records only. First available and writable location wins at launch.";
 "Some L6 values are estimated or incomplete. Review before running." = "Some L6 values are estimated or incomplete. Review before running.";
 "Source" = "Source";

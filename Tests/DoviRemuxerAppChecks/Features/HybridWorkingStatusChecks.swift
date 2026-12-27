@@ -86,6 +86,24 @@ extension DoviRemuxerAppChecks {
         directories.export.createSubfolder = false
         await hybrid.refreshWorkingFiles(context: context)
         try expect(!hybrid.canResume && fm.fileExists(atPath: borrowed.path), "Disabling the title subfolder clears stale recovery without touching the borrowed RPU")
+
+        hybrid.setOperation(.generateTransfer)
+        hybrid.options.output = .mkv
+        hybrid.generationOptions.reconstructFEL = false
+        for index in asset.tracks.indices where asset.tracks[index].kind == .video {
+            hybrid.asset?.tracks[index].dvProfile = 7
+            hybrid.asset?.tracks[index].enhancementLayer = "FEL"
+        }
+        hybrid.options.fix.convertP7 = .mel
+        try expect(!hybrid.workingKinds.contains(.felLayers), "Keeping FEL needs the full HEVC when reconstruction is off")
+        hybrid.options.fix.convertP7 = .all
+        let transfer = try hybrid.generatePlan.get()
+        let layers = ["replacement.HEVC", "replacement2.hevc"].map { root.appendingPathComponent($0) }
+        try store.remember(.felLayers, recipe: transfer.felLayerRecipe(), files: layers, owned: false)
+        try store.remember(.generatedRPU, recipe: transfer.workingRecipe(), files: [rpu], owned: false)
+        try await refresh(.generatedRPU)
+        try expect(hybrid.workingStatuses[.felLayers]?.state == .verified && hybrid.workingStatuses[.baseHEVC]?.state == .notNeeded,
+                   "Generate + transfer reuses the saved BL for P8.1 even when reconstruction is off")
         print("PASS: working-file dependency chain, downstream MP4 preparation, RPU-only output and preserved destinations")
     }
 }

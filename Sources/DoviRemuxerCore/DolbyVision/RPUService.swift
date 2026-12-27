@@ -297,7 +297,9 @@ public final class RPUService: @unchecked Sendable {
             return originalCandidates(source, outputDirectory: outputDirectory, sidecars: sidecars).first { candidate in
                 let file = URL(fileURLWithPath: candidate.path)
                 guard (try? FileStamp(file)) == candidate, !isRejectedOriginal(candidate, for: stamp) else { return false }
-                if let expectedProfile, let summary = cachedSummary(file), summary.profile != expectedProfile {
+                if expectedProfile != nil || tools.metadata.asset(stamp)?.asset.tracks.video?.enhancementLayer != nil,
+                   let summary = cachedSummary(file),
+                   originalMismatch(summary, candidate: candidate, source: stamp, expectedProfile: expectedProfile) != nil {
                     rejectOriginal(candidate, for: stamp)
                     return false
                 }
@@ -364,6 +366,16 @@ public final class RPUService: @unchecked Sendable {
         }
         if changed { availabilityChanged() }
     }
+    private func originalMismatch(_ summary: RPUSummary, candidate: FileStamp, source: FileStamp, expectedProfile: Int?) -> String? {
+        if let expectedProfile, summary.profile != expectedProfile {
+            return localized("Skipping Original RPU at \(candidate.path). It has DV profile \(summary.profile) and the video uses profile \(expectedProfile).")
+        }
+        guard summary.profile == 7, let layer = summary.enhancementLayer,
+              let videoLayer = tools.metadata.asset(source)?.asset.tracks.video?.enhancementLayer,
+              layer != videoLayer, !isFullExtraction(candidate, from: URL(fileURLWithPath: source.path)) else { return nil }
+        return localized("Skipping Original RPU at \(candidate.path). It uses \(layer) and the video uses \(videoLayer).")
+    }
+
     func existingOriginalFile(_ source: URL, outputDirectory: URL? = nil, expectedProfile: Int? = nil, excluding: Set<FileStamp> = [],
                               embeddedOnly: Bool = false,
                               runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> FileStamp? {
@@ -381,16 +393,15 @@ public final class RPUService: @unchecked Sendable {
             guard !isRejectedOriginal(stamp, for: input) else { continue }
             guard (try? FileStamp(candidate)) == stamp else { continue }
             do {
-                let profile = try summary(candidate, runner: runner, log: log).profile
+                let info = try summary(candidate, runner: runner, log: log)
                 if needsProfile {
                     needsProfile = false
                     videoProfile = try? videoDetails(source, runner: runner, log: log).dvProfile
                     try runner.checkCancellation()
                 }
-                if let videoProfile, profile != videoProfile {
+                if let warning = originalMismatch(info, candidate: stamp, source: input, expectedProfile: videoProfile) {
                     rejectOriginal(stamp, for: input)
-                    log(LogEvent(job: source.lastPathComponent, stage: LogStage.rpuExtraction, source: source, level: .warning,
-                                 message: localized("Skipping Original RPU at \(candidate.path). It has DV profile \(profile) and the video uses profile \(videoProfile).")))
+                    log(LogEvent(job: source.lastPathComponent, stage: LogStage.rpuExtraction, source: source, level: .warning, message: warning))
                     continue
                 }
             } catch is CancellationError { throw CancellationError() }

@@ -145,7 +145,12 @@ public struct GeneratePlan: Sendable {
         return !p7 && !tracks.contains(where: { $0.selected && ($0.lossless || $0.bitmap) }) && !([asset, donorAsset].compactMap { $0 }.contains { $0.attachments.contains(where: \.selected) }) ? .mp4 : .mkv
     }
     /// The final RPU is Profile 8, so video output needs only the base layer.
-    public var outputsBL: Bool { !options.transferLevels || options.fix.convertP7.converts(asset?.tracks.video) }
+    public var outputsBL: Bool {
+        Self.outputsBL(transferLevels: options.transferLevels, conversion: options.fix.convertP7, video: asset?.tracks.video)
+    }
+    package static func outputsBL(transferLevels: Bool, conversion: P7Conversion, video: Track?) -> Bool {
+        !transferLevels || conversion.converts(video)
+    }
     public func donorTimingRequired(usesDonorL5: Bool = false) -> Bool {
         guard donor != nil else { return false }
         if options.cuts == .donor || usesDonorL5 { return true }
