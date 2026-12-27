@@ -100,40 +100,48 @@ func checkGenerateCutSources(_ root: URL, source: URL, rpu: URL, tools: Tools) t
     print("✓ Generate cut-source preparation avoids unused Base exports and preserves Base/Donor/Auto results.")
 }
 
-/// FFmpeg reads what is left of a truncated Matroska and still succeeds.
+/// FFmpeg reads what is left of a truncated movie and still succeeds.
 func checkTruncatedVideoInputs(_ root: URL, source: URL, cuts: URL, rpu: URL, tools: Tools) throws {
-    let directory = root.appendingPathComponent("truncated-inputs"), runner = ToolRunner(timeout: 30)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let complete = directory.appendingPathComponent("Complete.mkv"), truncated = directory.appendingPathComponent("Truncated.mkv")
-    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", complete.path, "--default-duration", "0:24fps", source.path]), job: "Truncated input", stage: "Fixture")
-    let bytes = try Data(contentsOf: complete)
-    try bytes.prefix(bytes.count * 2 / 3).write(to: truncated)
-    var configuration = Configuration(); configuration.tempDirectory = directory.appendingPathComponent("temp").path
-    let service = RPUService(tools: tools, temp: configuration.tempURL, configuration: configuration)
-    var generate = GenerateOptions(input: truncated, configuration: configuration)
-    generate.output = .rpu; generate.cuts = .file(cuts); generate.fix.l5Mode = .manual; generate.mastering = .p3_1000
-    var hybrid = HybridOptions(input: truncated, configuration: configuration)
-    hybrid.output = .hevc; hybrid.wholeRPU = true; hybrid.sync = .manual; hybrid.fix.l5Mode = .manual
-    var export = ExportOptions(configuration: configuration)
-    export.kinds = [.hevc]; export.layers = [.combined]
-    let asset = try Inspector(tools: tools, temp: configuration.tempURL).inspect(truncated, runner: runner)
-    let tasks = try [
-        ExportPlan(input: truncated, asset: asset, options: export).task(tools: tools, service: service),
-        GeneratePlan(source: truncated, options: generate).task(tools: tools, service: service, configuration: configuration),
-        HybridPlan(base: truncated, donor: rpu, options: hybrid).task(tools: tools, service: service)
-    ]
-    for task in tasks {
-        let commands = Mutex(0)
-        let result = Result { try task.run(runner) { event in if event.level == .command { commands.withLock { $0 += 1 } } } }
-        guard case .failure(let error) = result else { throw DoviRemuxerError("\(task.kind) accepted a truncated movie") }
-        try expect(error.localizedDescription.contains("before its declared segment size") && commands.withLock { $0 } == 0,
-                   "\(task.kind) rejects a truncated Matroska before any work: \(error.localizedDescription)")
+    for suffix in ["mkv", "mp4"] {
+        let directory = root.appendingPathComponent("truncated-inputs-" + suffix), runner = ToolRunner(timeout: 30)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let complete = directory.appendingPathComponent("Complete.mkv"), truncated = directory.appendingPathComponent("Truncated." + suffix)
+        _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", complete.path, "--default-duration", "0:24fps", source.path]), job: "Truncated input", stage: "Fixture")
+        let movie = directory.appendingPathComponent("Complete." + suffix)
+        if suffix == "mp4" {
+            _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", complete.path, "-c", "copy", "-movflags", "+faststart", movie.path]), job: "Truncated", stage: "Fixture")
+        }
+        let bytes = try Data(contentsOf: movie)
+        try bytes.prefix(bytes.count * 2 / 3).write(to: truncated)
+        var configuration = Configuration(); configuration.tempDirectory = directory.appendingPathComponent("temp").path
+        let service = RPUService(tools: tools, temp: configuration.tempURL, configuration: configuration)
+        var generate = GenerateOptions(input: truncated, configuration: configuration)
+        generate.output = .rpu; generate.cuts = .file(cuts); generate.fix.l5Mode = .manual; generate.mastering = .p3_1000
+        var hybrid = HybridOptions(input: truncated, configuration: configuration)
+        hybrid.output = .hevc; hybrid.wholeRPU = true; hybrid.sync = .manual; hybrid.fix.l5Mode = .manual
+        var export = ExportOptions(configuration: configuration)
+        export.kinds = [.hevc]; export.layers = [.combined]
+        let asset = try Inspector(tools: tools, temp: configuration.tempURL).inspect(truncated, runner: runner)
+        let tasks = try [
+            ExportPlan(input: truncated, asset: asset, options: export).task(tools: tools, service: service),
+            GeneratePlan(source: truncated, options: generate).task(tools: tools, service: service, configuration: configuration),
+            HybridPlan(base: truncated, donor: rpu, options: hybrid).task(tools: tools, service: service)
+        ]
+        for task in tasks {
+            let commands = Mutex(0)
+            let result = Result { try task.run(runner) { event in if event.level == .command { commands.withLock { $0 += 1 } } } }
+            guard case .failure(let error) = result else { throw DoviRemuxerError("\(task.kind) accepted a truncated movie") }
+            try expect(error.localizedDescription.contains("before its declared") && commands.withLock { $0 } == 0,
+                       "\(task.kind) rejects a truncated \(suffix) before any work: \(error.localizedDescription)")
+        }
+        // This MP4 is too short for a sample to end before the cut.
+        guard suffix == "mkv" else { continue }
+        export.sampleSeconds = 0.1
+        export.outputDirectory = directory.appendingPathComponent("samples")
+        let samples = try ExportPlan(input: truncated, asset: asset, options: export).task(tools: tools, service: service).run(runner) { _ in }
+        try expect(samples.count == 1, "A sample still exports from the available part of a truncated movie")
     }
-    export.sampleSeconds = 0.1
-    export.outputDirectory = directory.appendingPathComponent("samples")
-    let samples = try ExportPlan(input: truncated, asset: asset, options: export).task(tools: tools, service: service).run(runner) { _ in }
-    try expect(samples.count == 1, "A sample still exports from the available part of a truncated movie")
-    print("✓ Generate, Hybrid and Export reject a truncated Matroska before rendering or copying.")
+    print("✓ Generate, Hybrid and Export reject truncated MKV and MP4 before rendering or copying.")
 }
 
 func checkGenerateL5Sources(_ root: URL, source: URL, rpu: URL, tools: Tools) throws {

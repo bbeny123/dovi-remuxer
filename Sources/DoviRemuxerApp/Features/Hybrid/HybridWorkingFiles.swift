@@ -20,7 +20,7 @@ extension HybridModel {
             if base?.pathExtension.lowercased() != "mov" {
                 kinds.append(.prores)
                 let reconstructsFEL = generationOptions.reconstructFEL
-                    && (generationPrepared?.fel ?? (asset?.tracks.video?.dvProfile == 7))
+                    && (generationPrepared?.fel ?? mayHaveFEL)
                 if reusesFELBase(output) || reconstructsFEL { kinds.append(.felLayers) }
             }
             kinds.append(.generatedRPU)

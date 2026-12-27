@@ -20,7 +20,7 @@ public final class RemuxJob: Sendable {
         try recovery.checkInputs()
         let initialPlan = try original.plan()
         if original.options.sampleSeconds == nil {
-            for source in recovery.inputs { try RemuxMux.checkMatroskaLength(source) }
+            for source in recovery.inputs { try RemuxMux.checkContainerLength(source) }
         }
         for copy in initialPlan.subtitles { try copy.checkExistingDestination() }
         let sources = Set(original.assets.map(\.url) + original.chosen.map(\.source))

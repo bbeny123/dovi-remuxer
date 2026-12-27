@@ -299,7 +299,9 @@ public final class RPUService: @unchecked Sendable {
                 guard (try? FileStamp(file)) == candidate, !isRejectedOriginal(candidate, for: stamp) else { return false }
                 if expectedProfile != nil || tools.metadata.asset(stamp)?.asset.tracks.video?.enhancementLayer != nil,
                    let summary = cachedSummary(file),
-                   originalMismatch(summary, candidate: candidate, source: stamp, expectedProfile: expectedProfile) != nil {
+                   originalMismatch(summary, candidate: candidate, source: stamp, expectedProfile: expectedProfile, videoLayer: {
+                       tools.metadata.asset(stamp)?.asset.tracks.video?.enhancementLayer
+                   }) != nil {
                     rejectOriginal(candidate, for: stamp)
                     return false
                 }
@@ -366,13 +368,14 @@ public final class RPUService: @unchecked Sendable {
         }
         if changed { availabilityChanged() }
     }
-    private func originalMismatch(_ summary: RPUSummary, candidate: FileStamp, source: FileStamp, expectedProfile: Int?) -> String? {
+    private func originalMismatch(_ summary: RPUSummary, candidate: FileStamp, source: FileStamp, expectedProfile: Int?,
+                                  videoLayer: () -> String?) -> String? {
         if let expectedProfile, summary.profile != expectedProfile {
             return localized("Skipping Original RPU at \(candidate.path). It has DV profile \(summary.profile) and the video uses profile \(expectedProfile).")
         }
         guard summary.profile == 7, let layer = summary.enhancementLayer,
-              let videoLayer = tools.metadata.asset(source)?.asset.tracks.video?.enhancementLayer,
-              layer != videoLayer, !isFullExtraction(candidate, from: URL(fileURLWithPath: source.path)) else { return nil }
+              !isFullExtraction(candidate, from: URL(fileURLWithPath: source.path)),
+              let videoLayer = videoLayer(), layer != videoLayer else { return nil }
         return localized("Skipping Original RPU at \(candidate.path). It uses \(layer) and the video uses \(videoLayer).")
     }
 
@@ -399,7 +402,12 @@ public final class RPUService: @unchecked Sendable {
                     videoProfile = try? videoDetails(source, runner: runner, log: log).dvProfile
                     try runner.checkCancellation()
                 }
-                if let warning = originalMismatch(info, candidate: stamp, source: input, expectedProfile: videoProfile) {
+                // Inspection reuses known metadata and reads the headers again only after the session cache dropped them.
+                let warning = originalMismatch(info, candidate: stamp, source: input, expectedProfile: videoProfile) {
+                    try? Inspector(tools: tools, temp: temp).inspect(source, runner: runner, log: log).tracks.video?.enhancementLayer
+                }
+                try runner.checkCancellation()
+                if let warning {
                     rejectOriginal(stamp, for: input)
                     log(LogEvent(job: source.lastPathComponent, stage: LogStage.rpuExtraction, source: source, level: .warning, message: warning))
                     continue

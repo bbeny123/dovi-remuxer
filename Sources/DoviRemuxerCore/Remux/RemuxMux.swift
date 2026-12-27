@@ -87,10 +87,18 @@ enum RemuxMux {
         return Set(indices)
     }
 
-    static func checkMatroskaLength(_ file: FileStamp) throws {
-        guard URL(fileURLWithPath: file.path).pathExtension.lowercased() == "mkv" else { return }
-        let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: file.path))
+    /// FFmpeg can read what is left of a truncated file and still succeed. Headers alone prove the missing data.
+    static func checkContainerLength(_ file: FileStamp) throws {
+        let source = URL(fileURLWithPath: file.path), type = source.pathExtension.lowercased()
+        guard ["mkv", "mp4"].contains(type) else { return }
+        let handle = try FileHandle(forReadingFrom: source)
         defer { try? handle.close() }
+        if type == "mp4" {
+            guard try !MP4DolbyVision.isTruncated(handle, size: UInt64(file.size)) else {
+                throw DoviRemuxerError(localized("MP4 input ends before its declared data size: \(file.path)"))
+            }
+            return
+        }
         let header = Array(try handle.read(upToCount: 4096) ?? Data())
         func size(at offset: Int) -> (value: UInt64, end: Int)? {
             guard header.indices.contains(offset), header[offset] != 0 else { return nil }

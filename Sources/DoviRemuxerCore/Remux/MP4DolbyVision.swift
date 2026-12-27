@@ -162,6 +162,23 @@ enum MP4DolbyVision {
         return false
     }
 
+    /// Unknown trailing bytes are not evidence, so only atoms that hold the movie count.
+    static func isTruncated(_ handle: FileHandle, size: UInt64) throws -> Bool {
+        var offset: UInt64 = 0
+        while offset < size, size - offset >= 8 {
+            try handle.seek(toOffset: offset)
+            guard let header = try handle.read(upToCount: 16), header.count >= 8 else { return false }
+            var length = Atom.number(header.prefix(4))
+            if length == 1, header.count == 16 { length = Atom.number(header.suffix(8)) }
+            guard length >= 8 else { return false } // Zero extends to the end of the file.
+            if length > size - offset {
+                return ["mdat", "moov", "moof"].contains(String(decoding: header.dropFirst(4).prefix(4), as: UTF8.self))
+            }
+            offset += length
+        }
+        return false
+    }
+
     private static func readMovie(_ handle: FileHandle) throws -> (Int, Data) {
         guard let end = try Int(exactly: handle.seekToEnd()) else { throw invalidStructure }
         var offset = 0

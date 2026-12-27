@@ -80,6 +80,18 @@ func checkDiskSpace() throws {
                "confirmed FEL reconstruction allocates both layers even without a lightweight video profile")
     try expect(try !unknown.diskAllocations(reused: [.felLayers], renderingFEL: true).contains { $0.name == "BL + EL" },
                "an existing FEL pair needs no new layer allocation")
+    video.dvProfile = 7
+    func names(_ layer: String?, reused: Set<WorkingFileKind> = [], prores: Bool = true) throws -> Set<String> {
+        video.enhancementLayer = layer
+        var options = options; options.output = .hevc; options.reconstructFEL = prores
+        return try Set(GeneratePlan(source: source, asset: MediaAsset(url: source, tracks: [video]), options: options).diskAllocations(reused: reused).map(\.name))
+    }
+    try expect(try names("FEL").isSuperset(of: ["BL + EL"]) && !names("FEL").contains("Base HEVC"), "Extracted FEL layers already provide the BL")
+    try expect(try names("MEL").contains("Base HEVC") && !names("MEL").contains("BL + EL"), "Known MEL needs no layers for reconstruction")
+    for (reused, reconstructs) in [(Set([WorkingFileKind.felLayers, .generatedRPU]), true), ([.felLayers, .prores], true), ([.felLayers], false)] {
+        try expect(try !names("FEL", reused: reused, prores: reconstructs).contains("Base HEVC"), "Saved layers replace Base HEVC with \(reused)")
+    }
+    try expect(try names("FEL", reused: [.felLayers, .finalRPU]).contains("Base HEVC"), "Resuming from the final RPU copies Base again")
     options.reconstructFEL = false
     try expect(try !GeneratePlan(source: source, options: options).diskAllocations(renderingFEL: true).contains { $0.name == "BL + EL" },
                "BL-only rendering never allocates an FEL pair")

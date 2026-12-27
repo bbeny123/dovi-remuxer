@@ -15,7 +15,7 @@ struct ExportJob {
         }
         // PNG and samples do not need the end of the movie.
         if plan.items.contains(where: { $0.kind != .png && (plan.options.sampleSeconds == nil || !$0.kind.supportsSample) }) {
-            try RemuxMux.checkMatroskaLength(FileStamp(plan.input))
+            try RemuxMux.checkContainerLength(FileStamp(plan.input))
         }
         let workspace = try TaskWorkspace(input: plan.input, kind: "export", root: plan.options.tempDirectory, runner: runner, log: log)
         if plan.needsLayerConfirmation {

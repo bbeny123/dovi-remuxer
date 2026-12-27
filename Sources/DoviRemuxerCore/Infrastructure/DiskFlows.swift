@@ -39,18 +39,22 @@ extension GeneratePlan {
         let ready = reused.contains(.generatedRPU) || reused.contains(.finalRPU)
             || videoOutput && !reused.intersection([.muxMKV, .hybridHEVC]).isEmpty
         let renderProRes = options.newProResID != nil || options.prores == nil && !reused.contains(.prores)
+        let video = asset?.tracks.video
+        let rendersFEL = !ready && renderProRes && options.reconstructFEL
+            && (renderingFEL || video?.dvProfile == 7 && video?.enhancementLayer != "MEL")
         var files: [DiskAllocation] = []
         if !ready, renderProRes {
             let directory = try options.remux.workingFiles.directory(.prores, source: source, output: output, temp: options.remux.tempDirectory)
             files.append(DiskAllocation("ProRes", directory: directory, bytes: DiskSpace.proresSize(source, asset: asset, fps: options.fps, profile: options.profile ?? options.encoder.defaultProfile), start: 1))
-            if options.reconstructFEL, renderingFEL || asset?.tracks.video?.dvProfile == 7, !reused.contains(.felLayers) {
+            if rendersFEL, !reused.contains(.felLayers) {
                 let layers = try options.remux.workingFiles.directory(.felLayers, source: source, output: output, temp: options.remux.tempDirectory)
                 files.append(DiskAllocation("BL + EL", directory: layers, bytes: DiskSpace.videoSize(source, asset: asset, sample: nil), start: 0, end: !outputsBL || resolvedOutput == .rpu ? 2 : 5))
             }
         }
         if resolvedOutput != .rpu {
             var readyFiles = reused
-            if !ready, renderProRes, renderingFEL, outputsBL { readyFiles.insert(.baseHEVC) }
+            // Resuming from the final RPU copies Base again.
+            if outputsBL, rendersFEL || reused.contains(.felLayers) && !reused.contains(.finalRPU) { readyFiles.insert(.baseHEVC) }
             files += try hybridPlan(generatedRPU: nil, fix: options.fix).diskAllocations(reused: readyFiles, cachedVideo: cachedVideo)
         }
         return files

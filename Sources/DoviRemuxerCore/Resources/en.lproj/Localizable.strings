@@ -992,6 +992,7 @@
 "Matching external SRT files are muxed without language filtering. MP4 converts them to mov_text. Copy external SRT beside output in Settings controls separate SRT copies. Manually added SRT files remain available when Nearby SRT is off." = "Matching external SRT files are muxed without language filtering. MP4 converts them to mov_text. Copy external SRT beside output in Settings controls separate SRT copies. Manually added SRT files remain available when Nearby SRT is off.";
 "Matching file without provenance. Run accepts it for this source and settings; the file will be preserved.\n" = "Matching file without provenance. Run accepts it for this source and settings; the file will be preserved.\n";
 "Matching: %lld/%lld" = "Matching: %lld/%lld";
+"MP4 input ends before its declared data size: %@" = "MP4 input ends before its declared data size: %@";
 "Matroska input ends before its declared segment size: %@" = "Matroska input ends before its declared segment size: %@";
 "MaxCLL" = "MaxCLL";
 "MaxFALL" = "MaxFALL";

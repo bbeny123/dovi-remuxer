@@ -17,7 +17,14 @@ func checkRemuxTruncatedSource(_ root: URL) throws {
         let suffix = source.pathExtension
         let truncated = root.appendingPathComponent("Truncated." + suffix)
         let bytes = try Data(contentsOf: source)
-        try bytes.prefix(bytes.count / 2).write(to: truncated)
+        // FFmpeg reports a packet cut in half, but not a file that ends between packets.
+        let packets = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-show_entries", "packet=pos,size", "-of", "csv=p=0", source.path]),
+                                     job: "Truncated source", stage: "Fixture", capture: true)
+        let ends = String(decoding: packets, as: UTF8.self).split(whereSeparator: \.isNewline).compactMap { line -> Int? in
+            let values = line.split(separator: ",").compactMap { Int($0) }
+            return values.count == 2 ? values[0] + values[1] : nil
+        }.sorted()
+        try bytes.prefix(suffix == "mp4" ? ends[ends.count / 2] : bytes.count / 2).write(to: truncated)
         let asset = try Inspector(tools: tools, temp: root).inspect(truncated, runner: runner)
         try expect((asset.duration ?? 0) > 4.9 && asset.tracks.count == 2, "Truncated \(suffix) still has readable track and duration headers")
         for format in [OutputFormat.mp4, .mkv] {
@@ -27,9 +34,8 @@ func checkRemuxTruncatedSource(_ root: URL) throws {
             do {
                 _ = try job.run(request)
                 throw NSError(domain: "\(format.rawValue) published a truncated movie", code: 1)
-            } catch is ToolFailure where suffix == "mp4" && format == .mp4 {
             } catch let error as DoviRemuxerError {
-                let expected = suffix == "mkv" ? "before its declared segment size" : "could not be read completely"
+                let expected = suffix == "mkv" ? "before its declared segment size" : "before its declared data size"
                 try expect(error.message.contains(expected), "Remux reports the incomplete \(suffix) input")
             }
             let directory = plan.output.deletingLastPathComponent().path

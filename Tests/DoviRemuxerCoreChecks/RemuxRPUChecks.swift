@@ -660,6 +660,9 @@ private final class RemuxRPUChecks: Sendable {
         try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
         let sidecar = try kept.appendingPathComponent(TemporaryStorage.originalName(felMovie))
         try FileManager.default.copyItem(at: service.extract(mel, runner: runner), to: sidecar)
+        // New tools start without the metadata read earlier in the session.
+        let unread = try RPUService(tools: Tools(configuration: config), temp: root.appendingPathComponent("p7-unread"), configuration: config)
+        try expect(try unread.existingOriginal(felMovie, outputDirectory: kept, runner: runner) == nil, "A MEL Original RPU is rejected for FEL without cached metadata")
         try expect(try dvRecord(hybrid(felMovie, .mel, "p7-hybrid-kept").output).hasPrefix("7,"),
                    "MEL only keeps FEL even with a mismatched MEL Original RPU in the output directory")
         for (suffix, input) in [("Final.bin", sidecar), ("Mux.mkv", mel)] {
