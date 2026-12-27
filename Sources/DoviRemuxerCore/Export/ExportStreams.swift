@@ -111,7 +111,16 @@ extension ExportJob {
                 let optional = Set(tracks.indices.filter { options.sampleSeconds != nil && tracks[$0].0.kind == .topsubs })
                 let published = try workspace.stageFiles("Tracks", inputs: [input], settings: settings, outputs: outputs, optional: optional) { indices, destinations in
                     ran = true
-                    try work(indices.map { tracks[$0] }, destinations)
+                    var missing: [((ExportPlan.Item, Track), URL)] = []
+                    for (index, destination) in zip(indices, destinations) {
+                        // Another topsubs mode or directory may already hold the same SUP.
+                        if tracks[index].0.kind == .topsubs,
+                           let file = try workspace.publishedFile("Tracks", inputs: [input], settings: settings[index],
+                                                                  filename: outputs[index].lastPathComponent, movedTo: nil) {
+                            try workspace.withInputs([file]) { try runner.copyFile(URL(fileURLWithPath: file.path), to: destination) }
+                        } else { missing.append((tracks[index], destination)) }
+                    }
+                    try work(missing.map(\.0), missing.map(\.1))
                     for (index, file) in zip(indices, destinations) where optional.contains(index) {
                         try removeEmptySUP(file)
                     }
@@ -349,7 +358,7 @@ extension ExportJob {
                     if !pending.isEmpty { try run(tracks: pending, outputs: trackFiles) }
                 }
             }
-            files += tracks.map { $0.0.output }.filter { trackFiles[$0] != nil }
+            files += tracks.map(\.0).filter { trackFiles[$0.output] != nil && ($0.images == nil || options.topsubsOutput != .images) }.map(\.output)
         }
         return (files, rpus, trackFiles, missingRPU ? rpuScope : nil)
     }

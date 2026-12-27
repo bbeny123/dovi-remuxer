@@ -528,7 +528,7 @@ private func checkDualTrackSamples(_ root: URL, bl: URL, el: URL, referenceRPU: 
     var options = ExportOptions(configuration: config)
     options.outputDirectory = root.appendingPathComponent("dual-track-sample-output")
     options.kinds = [.hevc, .rpu, .topsubs, .mp3]; options.layers = [.combined]; options.sampleSeconds = 1.5
-    options.audioLanguages.all = true; options.topsubsLanguages.all = true; options.maximumY = 600
+    options.audioLanguages.all = true; options.topsubsLanguages.all = true; options.maximumY = 600; options.topsubsOutput = .imagesAndSUP
     do {
         _ = try ExportPlan(input: input, asset: asset, options: options)
         throw DoviRemuxerError("Dual-track HEVC sample should be blocked")

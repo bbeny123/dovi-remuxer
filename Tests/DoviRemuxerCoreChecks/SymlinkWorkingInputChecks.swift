@@ -8,7 +8,7 @@ func checkTopsubsSymlinks(_ root: URL, source: URL, asset: MediaAsset?, tools: T
     try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: target)
     var config = Configuration(); config.tempDirectory = folder.appendingPathComponent("temp").path
     var options = ExportOptions(configuration: config)
-    options.outputDirectory = alias; options.kinds = [.topsubs]; options.maximumY = 600; options.topsubsLanguages.all = true
+    options.outputDirectory = alias; options.kinds = [.topsubs]; options.maximumY = 600; options.topsubsLanguages.all = true; options.topsubsOutput = .imagesAndSUP
     let files = try ExportPlan(input: source, asset: asset, options: options)
         .task(tools: tools, service: RPUService(tools: tools, temp: config.tempURL)).run(runner, { _ in })
     let index = try TopsubsIndex.read(files.last!.deletingLastPathComponent())

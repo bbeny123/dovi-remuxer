@@ -95,13 +95,13 @@ extension ExportPlan {
            publishedOriginalRPU(for: item) != nil {
             reusable.insert(item.output)
         }
-        // A verified SUP can generate another threshold in its existing companion directory.
-        for item in items where item.kind == .topsubs && reusable.contains(item.output) {
-            let directory = item.output.deletingPathExtension()
-            guard existing.contains(directory),
-                  let values = try? directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
-                  values.isDirectory == true, values.isSymbolicLink != true else { continue }
-            reusable.insert(directory)
+        // Without a finished index, a recorded SUP shows that this export was interrupted.
+        for item in items {
+            guard let images = item.images, existing.contains(images), let checkpoint = try? checkpoint(for: item) else { continue }
+            let index = images.appendingPathComponent(TopsubsIndex.filename)
+            let expected = FileManager.default.fileExists(atPath: index.path)
+                ? ("Topsubs index", "", index) : (checkpoint.name, checkpoint.settings, item.output)
+            if !TaskWorkspace.publishedFiles(in: folder, input: input, matching: [expected], includingPendingPublication: true).isEmpty { reusable.insert(images) }
         }
         return reusable
     }

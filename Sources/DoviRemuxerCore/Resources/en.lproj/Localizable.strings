@@ -58,8 +58,8 @@
 "About Dovi Remuxer" = "About Dovi Remuxer";
 "Absent from both RPUs" = "Absent from both RPUs";
 "Active and queued jobs are protected." = "Active and queued jobs are protected.";
-"Active area (black bars). Keep leaves L5 unchanged. Constant uses the same margins for every source. Detect analyses each source separately." = "Active area (black bars). Keep leaves L5 unchanged. Constant uses the same margins for every source. Detect analyses each source separately.";
 "Active area (black bars). Keep leaves L5 unchanged. Constant uses fixed margins. JSON file sets L5 per frame range. Detect analyses this source." = "Active area (black bars). Keep leaves L5 unchanged. Constant uses fixed margins. JSON file sets L5 per frame range. Detect analyses this source.";
+"Active area (black bars). Keep leaves L5 unchanged. Constant uses the same margins for every source. Detect analyses each source separately." = "Active area (black bars). Keep leaves L5 unchanged. Constant uses the same margins for every source. Detect analyses each source separately.";
 "Active: %@" = "Active: %@";
 "Add / drop HEVC…" = "Add / drop HEVC…";
 "Add / drop SRT…" = "Add / drop SRT…";
@@ -152,7 +152,6 @@
 "Audio: %lld" = "Audio: %lld";
 "Auto" = "Auto";
 "Auto alignment failed. Using shift 0." = "Auto alignment failed. Using shift 0.";
-"Auto captures the midpoint for videos up to 10 minutes, 1/3 and 2/3 for longer videos, and 25%, 50% and 75% for videos over 30 minutes. Timestamps are calculated per source." = "Auto captures the midpoint for videos up to 10 minutes, 1/3 and 2/3 for longer videos, and 25%, 50% and 75% for videos over 30 minutes. Timestamps are calculated per source.";
 "Auto chooses MP4 for DV 5/8 without lossless audio, bitmap subtitles or attachments. Other cases use MKV." = "Auto chooses MP4 for DV 5/8 without lossless audio, bitmap subtitles or attachments. Other cases use MKV.";
 "Auto detect" = "Auto detect";
 "Auto shift" = "Auto shift";
@@ -165,7 +164,6 @@
 "Auto: %lld" = "Auto: %lld";
 "Auto: MP4 for DV 5/8 without lossless audio, bitmap subtitles or attachments; otherwise MKV." = "Auto: MP4 for DV 5/8 without lossless audio, bitmap subtitles or attachments; otherwise MKV.";
 "Auto: Not found" = "Auto: Not found";
-"Automatic timestamps" = "Automatic timestamps";
 "Automatic track names" = "Automatic track names";
 "Available disk space is unknown." = "Available disk space is unknown.";
 "BL" = "BL";
@@ -345,6 +343,7 @@
 "Cleanup" = "Cleanup";
 "Cleanup menu" = "Cleanup menu";
 "Clear All Inputs" = "Clear All Inputs";
+"Clear completed" = "Clear completed";
 "Clear consecutive cuts at start" = "Clear consecutive cuts at start";
 "Clear consecutive cuts at start/end" = "Clear consecutive cuts at start/end";
 "Clear cuts" = "Clear cuts";
@@ -374,6 +373,7 @@
 "Comparison reference and sync base" = "Comparison reference and sync base";
 "Comparison reference · RPU available, waiting for comparison" = "Comparison reference · RPU available, waiting for comparison";
 "Comparison reference: %@" = "Comparison reference: %@";
+"Complete PGS subtitles" = "Complete PGS subtitles";
 "Complete pending checks of the existing full RPU, without extracting it again." = "Complete pending checks of the existing full RPU, without extracting it again.";
 "Completed" = "Completed";
 "Completed in %lld s" = "Completed in %lld s";
@@ -395,6 +395,10 @@
 "Contains italics." = "Contains italics.";
 "Contains top-alignment tags {\\an8}." = "Contains top-alignment tags {\\an8}.";
 "Control" = "Control";
+"Convert P7 to P8.1" = "Convert P7 to P8.1";
+"Convert P7 to P8.1: extract BL without EL, inject RPU, then remux; preserve timestamps" = "Convert P7 to P8.1: extract BL without EL, inject RPU, then remux; preserve timestamps";
+"Converting P7 to P8.1 and removing %@." = "Converting P7 to P8.1 and removing %@.";
+"Converts HDR frames to SDR. SDR video is unchanged." = "Converts HDR frames to SDR. SDR video is unchanged.";
 "Copy SHA-256" = "Copy SHA-256";
 "Copy all Export commands" = "Copy all Export commands";
 "Copy all Remux commands" = "Copy all Remux commands";
@@ -441,7 +445,6 @@
 "Cuts do not indicate an unambiguous shift. Enter the shift manually." = "Cuts do not indicate an unambiguous shift. Enter the shift manually.";
 "Cuts file" = "Cuts file";
 "Cuts must be strictly increasing, non-negative frame numbers without duplicates." = "Cuts must be strictly increasing, non-negative frame numbers without duplicates.";
-"DV %lld" = "DV %lld";
 "DV Profile 7 requires MKV." = "DV Profile 7 requires MKV.";
 "DV Profile 7 requires MKV. Choose MKV or change the profile with editor JSON." = "DV Profile 7 requires MKV. Choose MKV or change the profile with editor JSON.";
 "DV configuration" = "DV configuration";
@@ -532,6 +535,7 @@
 "Drop videos, HEVC or RPU." = "Drop videos, HEVC or RPU.";
 "Drop-frame EDL is not supported." = "Drop-frame EDL is not supported.";
 "Duplicate keyframe. Choose another frame" = "Duplicate keyframe. Choose another frame";
+"EDL" = "EDL";
 "EDL requires at least two scene boundaries." = "EDL requires at least two scene boundaries.";
 "EDL source ranges are discontinuous or reversed." = "EDL source ranges are discontinuous or reversed.";
 "EDL · original frame numbers" = "EDL · original frame numbers";
@@ -564,7 +568,6 @@
 "English" = "English";
 "Enter a whole-number shift in milliseconds." = "Enter a whole-number shift in milliseconds.";
 "Enter at least one PNG timestamp." = "Enter at least one PNG timestamp.";
-"Enter seconds, HH:MM:SS or whole percentages from 0% to 99%, separated by commas. Percentages use each video's duration." = "Enter seconds, HH:MM:SS or whole percentages from 0% to 99%, separated by commas. Percentages use each video's duration.";
 "Error" = "Error";
 "Error, Warning and Review levels are fixed. Rule changes apply to the next check. Save settings to keep them after restart." = "Error, Warning and Review levels are fixed. Rule changes apply to the next check. Save settings to keep them after restart.";
 "Estimate from existing file sizes and metadata; analysis and stream selection may reduce it. ProRes size varies with profile, encoder and content.\n" = "Estimate from existing file sizes and metadata; analysis and stream selection may reduce it. ProRes size varies with profile, encoder and content.\n";
@@ -586,8 +589,6 @@
 "Export jobs queued: %lld" = "Export jobs queued: %lld";
 "Export must not replace a source file." = "Export must not replace a source file.";
 "Export the current L5 active area and frame ranges as JSON." = "Export the current L5 active area and frame ranges as JSON.";
-"Export types" = "Export types";
-"Export types — startup defaults" = "Export types — startup defaults";
 "Export would overwrite the source or another output." = "Export would overwrite the source or another output.";
 "External" = "External";
 "External SRT" = "External SRT";
@@ -614,6 +615,7 @@
 "Extraction is already queued." = "Extraction is already queued.";
 "FEL BL and EL" = "FEL BL and EL";
 "FEL input" = "FEL input";
+"FEL picture data will be lost." = "FEL picture data will be lost.";
 "FEL reconstruction" = "FEL reconstruction";
 "FEL reconstruction needs %@. Configure these tools in Settings → Tools or select BL only." = "FEL reconstruction needs %@. Configure these tools in Settings → Tools or select BL only.";
 "FEL requires %@. Configure it in Settings → Tools." = "FEL requires %@. Configure it in Settings → Tools.";
@@ -660,12 +662,13 @@
 "Font size" = "Font size";
 "For a consecutive run touching the first or last frame, keeps its first and last scene-cut flags and clears those between them. Of two adjacent flags, keeps only the one on the first or last frame. Video frames are unchanged." = "For a consecutive run touching the first or last frame, keeps its first and last scene-cut flags and clears those between them. Of two adjacent flags, keeps only the one on the first or last frame. Video frames are unchanged.";
 "Forced" = "Forced";
-"Found %lld images with Y ≤ %lld. SUP preserved." = "Found %lld images with Y ≤ %lld. SUP preserved.";
+"Found %lld images with Y ≤ %lld." = "Found %lld images with Y ≤ %lld.";
 "Frame" = "Frame";
 "Frame count" = "Frame count";
 "Frame is too dark. Choose a brighter scene" = "Frame is too dark. Choose a brighter scene";
 "Frame ≈" = "Frame ≈";
 "Frame: %@ · %lld × %lld" = "Frame: %@ · %lld × %lld";
+"Frames" = "Frames";
 "French" = "French";
 "Full" = "Full";
 "Full HEVC" = "Full HEVC";
@@ -699,12 +702,10 @@
 "HDR luminance is outside the L6 range." = "HDR luminance is outside the L6 range.";
 "HDR preview" = "HDR preview";
 "HDR without tone mapping — preview colors may be incorrect. Dimensions and pixel coordinates remain unchanged." = "HDR without tone mapping — preview colors may be incorrect. Dimensions and pixel coordinates remain unchanged.";
-"HDR-to-SDR mapping used by all L5 previews. Reinhard is the default. SDR is unchanged. Source-luminance HDR detection is independent of this setting." = "HDR-to-SDR mapping used by all L5 previews. Reinhard is the default. SDR is unchanged. Source-luminance HDR detection is independent of this setting.";
+"HDR-to-SDR mapping used by all L5 previews. SDR is unchanged. Source-luminance HDR detection is independent of this setting." = "HDR-to-SDR mapping used by all L5 previews. SDR is unchanged. Source-luminance HDR detection is independent of this setting.";
 "HEVC" = "HEVC";
 "HEVC layers" = "HEVC layers";
-"HEVC outputs" = "HEVC outputs";
 "HEVC samples are unavailable for dual-track Dolby Vision" = "HEVC samples are unavailable for dual-track Dolby Vision";
-"HEVC skipped" = "HEVC skipped";
 "HEVC skipped: no output variants selected." = "HEVC skipped: no output variants selected.";
 "HEVC: input has no HEVC video." = "HEVC: input has no HEVC video.";
 "Height of the expanded log at launch." = "Height of the expanded log at launch.";
@@ -862,6 +863,7 @@
 "Keep chapters" = "Keep chapters";
 "Keep chapters (%lld)" = "Keep chapters (%lld)";
 "Keep leaves L6 unchanged. Auto uses the RPU, then HDR metadata. Missing values use L1." = "Keep leaves L6 unchanged. Auto uses the RPU, then HDR metadata. Missing values use L1.";
+"Keep movie year in filenames" = "Keep movie year in filenames";
 "Keep original" = "Keep original";
 "Keep subtitle %@" = "Keep subtitle %@";
 "Keeps the first audio track, plus the first same-language AC-3 or E-AC-3 for TrueHD. Additional languages keep all matching tracks. Track order follows the source unless edited." = "Keeps the first audio track, plus the first same-language AC-3 or E-AC-3 for TrueHD. Additional languages keep all matching tracks. Track order follows the source unless edited.";
@@ -971,6 +973,8 @@
 "MDL max" = "MDL max";
 "MDL min" = "MDL min";
 "MDL min %lld · MDL max %lld · MaxCLL %lld · MaxFALL %lld" = "MDL min %lld · MDL max %lld · MaxCLL %lld · MaxFALL %lld";
+"MEL and FEL" = "MEL and FEL";
+"MEL only" = "MEL only";
 "MKV" = "MKV";
 "MKV/MP4 output requires base video metadata." = "MKV/MP4 output requires base video metadata.";
 "MOV changed while reading metadata." = "MOV changed while reading metadata.";
@@ -979,6 +983,7 @@
 "MOV was replaced during repair." = "MOV was replaced during repair.";
 "MP3" = "MP3";
 "MP4" = "MP4";
+"MP4 input ends before its declared data size: %@" = "MP4 input ends before its declared data size: %@";
 "MP4 unavailable: %@" = "MP4 unavailable: %@";
 "Majority" = "Majority";
 "Majority result — review in Inspect L5." = "Majority result — review in Inspect L5.";
@@ -992,8 +997,8 @@
 "Matching external SRT files are muxed without language filtering. MP4 converts them to mov_text. Copy external SRT beside output in Settings controls separate SRT copies. Manually added SRT files remain available when Nearby SRT is off." = "Matching external SRT files are muxed without language filtering. MP4 converts them to mov_text. Copy external SRT beside output in Settings controls separate SRT copies. Manually added SRT files remain available when Nearby SRT is off.";
 "Matching file without provenance. Run accepts it for this source and settings; the file will be preserved.\n" = "Matching file without provenance. Run accepts it for this source and settings; the file will be preserved.\n";
 "Matching: %lld/%lld" = "Matching: %lld/%lld";
-"MP4 input ends before its declared data size: %@" = "MP4 input ends before its declared data size: %@";
 "Matroska input ends before its declared segment size: %@" = "Matroska input ends before its declared segment size: %@";
+"Max Y" = "Max Y";
 "MaxCLL" = "MaxCLL";
 "MaxFALL" = "MaxFALL";
 "Maximum 12 samples" = "Maximum 12 samples";
@@ -1033,6 +1038,7 @@
 "Mux" = "Mux";
 "Mux MKV" = "Mux MKV";
 "N/A" = "N/A";
+"Names a movie and its subfolder “Movie (2024)” when the source name has a release year. The metadata title stays without it. Applies to newly added sources." = "Names a movie and its subfolder “Movie (2024)” when the source name has a release year. The metadata title stays without it. Applies to newly added sources.";
 "Names and metadata" = "Names and metadata";
 "Names are clean." = "Names are clean.";
 "Names match." = "Names match.";
@@ -1054,7 +1060,6 @@
 "No Dolby Vision RPU found" = "No Dolby Vision RPU found";
 "No Dolby Vision RPU found in this range. Extraction will be skipped." = "No Dolby Vision RPU found in this range. Extraction will be skipped.";
 "No Dolby Vision RPU metadata found." = "No Dolby Vision RPU metadata found.";
-"No HEVC variants selected. Other export types are unaffected." = "No HEVC variants selected. Other export types are unaffected.";
 "No HEVC video found: %@" = "No HEVC video found: %@";
 "No L5." = "No L5.";
 "No L6." = "No L6.";
@@ -1093,7 +1098,6 @@
 "No required languages configured." = "No required languages configured.";
 "No subtitles to export after applying the shift and edits." = "No subtitles to export after applying the shift and edits.";
 "No supported inputs found." = "No supported inputs found.";
-"No tone mapping" = "No tone mapping";
 "No top-alignment tags {\\an8} — check whether they are needed." = "No top-alignment tags {\\an8} — check whether they are needed.";
 "No tracks" = "No tracks";
 "No tracks with an automatic naming rule." = "No tracks with an automatic naming rule.";
@@ -1150,14 +1154,17 @@
 "Output file already exists: %@" = "Output file already exists: %@";
 "Output file conflict: %@" = "Output file conflict: %@";
 "Output files" = "Output files";
+"Output files were moved or deleted." = "Output files were moved or deleted.";
 "Output naming" = "Output naming";
 "Output of stage %@ changed: %@" = "Output of stage %@ changed: %@";
+"Output removes EL, so analysis includes picture data that the output will not have. BL only matches the output." = "Output removes EL, so analysis includes picture data that the output will not have. BL only matches the output.";
 "Output saves the XML used to generate the RPU beside the result. Analysis checkpoints stay in working files." = "Output saves the XML used to generate the RPU beside the result. Analysis checkpoints stay in working files.";
 "Output subfolder and sample length defaults are in General. Changes here apply at the next launch." = "Output subfolder and sample length defaults are in General. Changes here apply at the next launch.";
 "Output track count differs from the selection." = "Output track count differs from the selection.";
 "Output uses BL without EL; the FEL/MEL layer will be lost." = "Output uses BL without EL; the FEL/MEL layer will be lost.";
 "Output · %@ · audio: %lld · subtitles: %lld" = "Output · %@ · audio: %lld · subtitles: %lld";
 "Output: %@" = "Output: %@";
+"P7 → P8.1" = "P7 → P8.1";
 "PGS" = "PGS";
 "PGS Max Y" = "PGS Max Y";
 "PGS subtitle languages" = "PGS subtitle languages";
@@ -1181,6 +1188,7 @@
 "PGS: unsupported segment type %lld." = "PGS: unsupported segment type %lld.";
 "PNG" = "PNG";
 "PNG %@ s: beyond the end of the video." = "PNG %@ s: beyond the end of the video.";
+"PNG images of subtitles placed high in the frame" = "PNG images of subtitles placed high in the frame";
 "PNG percentages must be whole numbers from 0% to 99%." = "PNG percentages must be whole numbers from 0% to 99%.";
 "PNG percentages skipped: video duration is unknown." = "PNG percentages skipped: video duration is unknown.";
 "PNG timestamps" = "PNG timestamps";
@@ -1274,7 +1282,6 @@
 "RPU changed; preparing video with the same DV profile and enhancement layer." = "RPU changed; preparing video with the same DV profile and enhancement layer.";
 "RPU comparison trim" = "RPU comparison trim";
 "RPU covers %lld of %lld sampled video frames." = "RPU covers %lld of %lld sampled video frames.";
-"RPU data" = "RPU data";
 "RPU defaults" = "RPU defaults";
 "RPU editing" = "RPU editing";
 "RPU export changed while reading metadata." = "RPU export changed while reading metadata.";
@@ -1283,7 +1290,6 @@
 "RPU has %lld frames: trimming %lld from the start and %lld from the end would remove the entire range. Reduce trimming or increase the sample." = "RPU has %lld frames: trimming %lld from the start and %lld from the end would remove the entire range. Reduce trimming or increase the sample.";
 "RPU injection cannot overwrite an input file." = "RPU injection cannot overwrite an input file.";
 "RPU length" = "RPU length";
-"RPU metadata" = "RPU metadata";
 "RPU offset" = "RPU offset";
 "RPU offset in frames" = "RPU offset in frames";
 "RPU offset must be smaller than the frame count (%lld)." = "RPU offset must be smaller than the frame count (%lld).";
@@ -1363,6 +1369,7 @@
 "Removed %lld trailing RPU frames; video is unchanged." = "Removed %lld trailing RPU frames; video is unchanged.";
 "Removed lines must have less than this percentage of the retained image signal above black. Normally, the first two retained lines may differ by at most this percentage of the brighter one. Higher values are more aggressive. Default: 10%." = "Removed lines must have less than this percentage of the retained image signal above black. Normally, the first two retained lines may differ by at most this percentage of the brighter one. Higher values are more aggressive. Default: 10%.";
 "Removes application-owned files from the shared session Working directory, including ProRes/MOV checkpoints. App data is cleaned separately. Files stored beside the source or in the output directory remain unchanged." = "Removes application-owned files from the shared session Working directory, including ProRes/MOV checkpoints. App data is cleaned separately. Files stored beside the source or in the output directory remain unchanged.";
+"Removes the enhancement layer (EL) and writes DV Profile 8.1. The base layer is not re-encoded. MEL adds nothing to the picture. FEL does, so its picture data is lost and brightness can differ.\n\nOther profiles are unchanged. Dual-track sources stay Profile 7." = "Removes the enhancement layer (EL) and writes DV Profile 8.1. The base layer is not re-encoded. MEL adds nothing to the picture. FEL does, so its picture data is lost and brightness can differ.\n\nOther profiles are unchanged. Dual-track sources stay Profile 7.";
 "Remux" = "Remux";
 "Remux %@" = "Remux %@";
 "Remux accepts MKV, MP4, M2TS, TS, folders and SRT/HEVC additions: %@" = "Remux accepts MKV, MP4, M2TS, TS, folders and SRT/HEVC additions: %@";
@@ -1432,6 +1439,7 @@
 "SRT" = "SRT";
 "SRT end precedes start at line %lld." = "SRT end precedes start at line %lld.";
 "SRT syntax" = "SRT syntax";
+"SUP" = "SUP";
 "SUP changed during analysis." = "SUP changed during analysis.";
 "Same-language AC-3 or E-AC-3 is present." = "Same-language AC-3 or E-AC-3 is present.";
 "Sample" = "Sample";
@@ -1490,6 +1498,7 @@
 "Settings loaded" = "Settings loaded";
 "Settings saved" = "Settings saved";
 "Settings saved. The unreadable file was kept as config.json.bak." = "Settings saved. The unreadable file was kept as config.json.bak.";
+"Settings…" = "Settings…";
 "Shadows" = "Shadows";
 "Shared L5 rule" = "Shared L5 rule";
 "Shared L6 rule" = "Shared L6 rule";
@@ -1513,6 +1522,7 @@
 "Show edits" = "Show edits";
 "Show full error message" = "Show full error message";
 "Show full log archive in the temp directory" = "Show full log archive in the temp directory";
+"Show in Finder" = "Show in Finder";
 "Show original RPU without shift, injection, trimming or normalization. Checksums also use the originals." = "Show original RPU without shift, injection, trimming or normalization. Checksums also use the originals.";
 "Show sample report" = "Show sample report";
 "Skip commentary audio" = "Skip commentary audio";
@@ -1669,7 +1679,6 @@
 "Topsubs" = "Topsubs";
 "Topsubs Y threshold must not be negative." = "Topsubs Y threshold must not be negative.";
 "Track defaults" = "Track defaults";
-"Track filters" = "Track filters";
 "Track languages" = "Track languages";
 "Track title" = "Track title";
 "Tracks" = "Tracks";
@@ -1787,7 +1796,7 @@
 "Working files can take up hundreds of GB. Choose a drive with enough free space." = "Working files can take up hundreds of GB. Choose a drive with enough free space.";
 "Wrap text" = "Wrap text";
 "Writing application" = "Writing application";
-"Y is measured in pixels from the top of the frame: smaller values are higher. Select images with Y ≤ this threshold. SUP and PNG files are preserved; changing the threshold reuses the SUP." = "Y is measured in pixels from the top of the frame: smaller values are higher. Select images with Y ≤ this threshold. SUP and PNG files are preserved; changing the threshold reuses the SUP.";
+"Y is measured in pixels from the top of the frame: smaller values are higher. Select images with Y ≤ this threshold." = "Y is measured in pixels from the top of the frame: smaller values are higher. Select images with Y ≤ this threshold.";
 "Y threshold must not be negative." = "Y threshold must not be negative.";
 "Yes" = "Yes";
 "Yes — %lld–%lld, %lld consecutive frames." = "Yes — %lld–%lld, %lld consecutive frames.";
@@ -1819,5 +1828,7 @@
 "video mastering display" = "video mastering display";
 "·" = "·";
 "—" = "—";
+"• Auto: the midpoint for videos up to 10 minutes, 1/3 and 2/3 for longer videos, and 25%, 50% and 75% for videos over 30 minutes\n• Custom: seconds, HH:MM:SS or whole percentages from 0% to 99%, separated by commas\n\nPercentages use each video's duration." = "• Auto: the midpoint for videos up to 10 minutes, 1/3 and 2/3 for longer videos, and 25%, 50% and 75% for videos over 30 minutes\n• Custom: seconds, HH:MM:SS or whole percentages from 0% to 99%, separated by commas\n\nPercentages use each video's duration.";
+"• Reinhard: balanced, compresses the whole range\n• Hable: keeps highlight detail, darker picture\n• Mobius: keeps midtones, compresses only highlights\n• Clip: keeps brightness, cuts off highlights\n• Off: no conversion, colors look washed out" = "• Reinhard: balanced, compresses the whole range\n• Hable: keeps highlight detail, darker picture\n• Mobius: keeps midtones, compresses only highlights\n• Clip: keeps brightness, cuts off highlights\n• Off: no conversion, colors look washed out";
 "≠" = "≠";
 "✓" = "✓";

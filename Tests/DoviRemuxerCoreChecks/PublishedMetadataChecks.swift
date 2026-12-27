@@ -68,7 +68,7 @@ func checkTopsubsPublication(_ root: URL, source: URL, asset: MediaAsset?, tools
     var config = Configuration(); config.tempDirectory = folder.appendingPathComponent("temp").path
     var options = ExportOptions(configuration: config)
     options.outputDirectory = folder.appendingPathComponent("output"); options.kinds = [.topsubs]
-    options.maximumY = 600; options.topsubsLanguages.all = true
+    options.maximumY = 600; options.topsubsLanguages.all = true; options.topsubsOutput = .imagesAndSUP
     let plan = try ExportPlan(input: source, asset: asset, options: options)
     let sup = plan.items[0].output
     let replacement = PublishedFileReplacement(sup, stage: asset == nil ? "SUP" : "Tracks")

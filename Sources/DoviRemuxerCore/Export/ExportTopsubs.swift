@@ -26,12 +26,13 @@ extension ExportJob {
             return []
         }
         guard let sup else { throw DoviRemuxerError(localized("Working file changed before reuse.")) }
-        var results = item.track == nil ? [item.output] : []
+        var results = item.track == nil && options.topsubsOutput != .images ? [item.output] : []
+        guard let folder = item.images else { return results }
         let supFile = URL(fileURLWithPath: sup.path)
-        let folder = item.output.deletingPathExtension().appendingPathComponent("Y-\(options.maximumY)")
         let count = try workspace.withInputs([sup]) {
             guard try FileStamp(item.output) == sup else { throw DoviRemuxerError(localized("Working file changed before reuse.")) }
-            let inputs = [input, supFile]
+            // SUP moves between the output and the working directory, so its stamp cannot identify the images.
+            let inputs = [input]
             let index = folder.appendingPathComponent(TopsubsIndex.filename)
             if try workspace.completed("Topsubs index", inputs: inputs, outputs: [index]),
                let saved = try? TopsubsIndex.read(folder) {
@@ -59,7 +60,7 @@ extension ExportJob {
             return count
         }
         guard try FileStamp(item.output) == sup else { throw DoviRemuxerError(localized("Working file changed before reuse.")) }
-        workspace.emit("Topsubs", count == 0 ? .warning : .success, localized("Found \(count) images with Y ≤ \(options.maximumY). SUP preserved."))
+        workspace.emit("Topsubs", count == 0 ? .warning : .success, localized("Found \(count) images with Y ≤ \(options.maximumY)."))
         return results
     }
 }

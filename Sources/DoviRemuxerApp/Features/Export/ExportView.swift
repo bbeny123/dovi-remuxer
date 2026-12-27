@@ -80,70 +80,44 @@ struct ExportView: View {
     private func rules(_ planning: ExportPlanningResult?, previews: [URL: Result<ExportPlan, Error>]) -> some View {
         let allocations = planning?.allocations ?? []
         return VStack(alignment: .leading, spacing: 16) {
-            Text(localized("Export types")).font(.headline)
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 12) {
-                ForEach(ExportKind.allCases.filter { ![.l5, .cuts, .edl].contains($0) }, id: \.self) { kind in
-                    Toggle(kind.title, isOn: Binding(get: { export.options.kinds.contains(kind) }, set: { value in if value { export.options.kinds.insert(kind) } else { export.options.kinds.remove(kind) } }))
+            GroupBox {
+                VStack(alignment: .leading, spacing: 10) {
+                    ExportRPUToggles(kinds: $export.options.kinds)
+                    if export.needsFallbackFPS { fallbackFPS }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
+            } label: { Text(localized("RPU")).font(.subheadline.weight(.semibold)) }
+            GroupBox {
+                ExportHEVCToggles(kinds: $export.options.kinds, layers: $export.options.layers)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(4)
+            } label: {
+                HStack {
+                    Text(localized("HEVC")).font(.subheadline.weight(.semibold))
+                    InfoTip(text: localized("Select any combination to save separate files. Full HEVC preserves the complete stream, including EL when present. BL saves the base layer; EL requires DV P7. No video encoding."))
                 }
             }
             GroupBox {
                 VStack(alignment: .leading, spacing: 10) {
-                    metadataTypes
-                    if export.needsFallbackFPS { fallbackFPS }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
-            } label: { Text(localized("RPU metadata")).font(.subheadline.weight(.semibold)) }
-            if export.options.kinds.contains(.hevc) {
-                GroupBox {
-                    HStack(spacing: 10) {
-                        ForEach(HEVCLayer.allCases, id: \.self) { layer in
-                            Toggle(layer.title, isOn: Binding(get: { export.options.layers.contains(layer) }, set: { selected in
-                                if selected { export.options.layers.insert(layer) } else { export.options.layers.remove(layer) }
-                            }))
-                        }
-                        Spacer(minLength: 0)
-                        if export.options.layers.isEmpty {
-                            Label(localized("HEVC skipped"), systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption).foregroundStyle(.orange).fixedSize()
-                                .help(localized("No HEVC variants selected. Other export types are unaffected."))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(4)
-                } label: {
-                    HStack {
-                        Text(localized("HEVC outputs")).font(.subheadline.weight(.semibold))
-                        InfoTip(text: localized("Select any combination to save separate files. Full HEVC preserves the complete stream, including EL when present. BL saves the base layer; EL requires DV P7. No video encoding."))
-                    }
-                }
-            }
-            if export.options.kinds.contains(where: { [.mp3, .srt, .topsubs].contains($0) }) {
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if export.options.kinds.contains(.mp3) { languages(localized("MP3"), filter: $export.options.audioLanguages, kind: .mp3) }
-                        if export.options.kinds.contains(.srt) { languages(localized("SRT"), filter: $export.options.srtLanguages, kind: .srt) }
-                        if export.options.kinds.contains(.topsubs) {
-                            languages(localized("PGS"), filter: $export.options.topsubsLanguages, kind: .topsubs)
-                            HStack(spacing: 6) {
-                                Text(localized("PGS Max Y")).foregroundStyle(.secondary)
-                                TextField("600", value: $export.options.maximumY, format: .number).frame(width: 75)
-                                    .accessibilityLabel(localized("PGS Max Y"))
-                                InfoTip(text: localized("Y is measured in pixels from the top of the frame: smaller values are higher. Select images with Y ≤ this threshold. SUP and PNG files are preserved; changing the threshold reuses the SUP."))
-                            }
-                        }
-                    }.padding(4)
-                } label: { Text(localized("Tracks")).font(.subheadline.weight(.semibold)) }
-            }
-            if export.options.kinds.contains(.png) {
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Toggle(localized("Automatic timestamps"), isOn: $export.automaticPictures)
-                            InfoTip(text: localized("Auto captures the midpoint for videos up to 10 minutes, 1/3 and 2/3 for longer videos, and 25%, 50% and 75% for videos over 30 minutes. Timestamps are calculated per source."))
-                        }
+                    languages(localized("MP3"), filter: $export.options.audioLanguages, kind: .mp3, enabled: [$export.options.kinds.contains(.mp3)])
+                    languages(localized("SRT"), filter: $export.options.srtLanguages, kind: .srt, enabled: [$export.options.kinds.contains(.srt)])
+                    Divider()
+                    let images = Binding.topsubs(.images, kinds: $export.options.kinds, output: $export.options.topsubsOutput)
+                    let sup = Binding.topsubs(.sup, kinds: $export.options.kinds, output: $export.options.topsubsOutput)
+                    languages(localized("PGS"), filter: $export.options.topsubsLanguages, kind: .topsubs, enabled: [images, sup])
+                    topsubs(images: images, sup: sup)
+                }.padding(4)
+            } label: { Text(localized("Tracks")).font(.subheadline.weight(.semibold)) }
+            GroupBox {
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle(ExportKind.png.title, isOn: $export.options.kinds.contains(.png))
+                    if export.options.kinds.contains(.png) {
+                        frameOption(localized("Timestamps"), help: PNGTimestampField.modeHelp) { PNGTimestampPicker(automatic: $export.automaticPictures) }
                         if !export.automaticPictures { PNGTimestampField(text: $export.pictureTimes) }
-                        Picker(localized("Tone mapping"), selection: $export.options.toneMap) { ForEach(HDRToneMap.allCases, id: \.self) { Text($0.title).tag($0) } }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
-                } label: { Text(ExportKind.png.title).font(.subheadline.weight(.semibold)) }
-            }
+                        frameOption(localized("Tone mapping"), help: localized("Converts HDR frames to SDR. SDR video is unchanged.") + "\n" + HDRToneMap.modesHelp) {
+                            PopUpPicker(title: localized("Tone mapping"), selection: $export.options.toneMap, labels: { $0.title }, values: HDRToneMap.allCases)
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
+            } label: { Text(localized("Frames")).font(.subheadline.weight(.semibold)) }
             Divider()
             HStack {
                 Text(localized("Output")).font(.headline); Spacer()
@@ -161,21 +135,34 @@ struct ExportView: View {
             previewSections(previews, planning: planning)
         }.textFieldStyle(.roundedBorder)
     }
-    private func languages(_ title: String, filter: Binding<ExportLanguages>, kind: ExportKind) -> some View {
+    private func languages(_ title: String, filter: Binding<ExportLanguages>, kind: ExportKind, enabled: [Binding<Bool>]) -> some View {
         HStack(spacing: 8) {
-            LanguageFilterField(title, languages: filter.languages, all: filter.all)
+            LanguageFilterField(title, languages: filter.languages, all: filter.all, enabled: enabled)
             applyFilter(kind)
         }
     }
-    private var metadataTypes: some View {
-        HStack(spacing: 14) {
-            ForEach([ExportKind.l5, .cuts, .edl], id: \.self) { kind in
-                Toggle(kind.title, isOn: Binding(get: { export.options.kinds.contains(kind) }, set: { value in
-                    if value { export.options.kinds.insert(kind) } else { export.options.kinds.remove(kind) }
-                }))
+    private func topsubs(images: Binding<Bool>, sup: Binding<Bool>) -> some View {
+        HStack(spacing: 8) {
+            ExportTopsubsToggles(images: images, sup: sup)
+            Spacer(minLength: 0)
+            if images.wrappedValue {
+                Text(localized("Max Y")).foregroundStyle(.secondary)
+                TextField("600", value: $export.options.maximumY, format: .number).frame(width: 60)
+                    .accessibilityLabel(localized("PGS Max Y"))
+                trailingTip(localized("Y is measured in pixels from the top of the frame: smaller values are higher. Select images with Y ≤ this threshold."))
             }
+        }.frame(minHeight: 24)
+    }
+    private func frameOption(_ title: String, help: String, @ViewBuilder control: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            Text(title).foregroundStyle(.secondary).accessibilityHidden(true)
+            Spacer(minLength: 0)
+            control().frame(width: 130)
+            trailingTip(help)
         }
     }
+    /// Shares its column with the filter checkmarks.
+    private func trailingTip(_ text: String) -> some View { InfoTip(text: text).frame(width: 20) }
     private func applyFilter(_ kind: ExportKind) -> some View {
         Button { export.applyFiltersToAll(kind) } label: {
             Image(systemName: "checkmark").frame(width: 20, height: 20).contentShape(Rectangle())
@@ -304,18 +291,5 @@ struct ExportView: View {
                 }
             }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
-    }
-}
-
-struct PNGTimestampField: View {
-    @Binding var text: String
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(localized("Timestamps")).foregroundStyle(.secondary).fixedSize().accessibilityHidden(true)
-            DraftTextField(localized("e.g. 120, 33%, 00:20:00"), text: $text)
-                .accessibilityLabel(localized("PNG timestamps"))
-            InfoTip(text: localized("Enter seconds, HH:MM:SS or whole percentages from 0% to 99%, separated by commas. Percentages use each video's duration."))
-        }
     }
 }

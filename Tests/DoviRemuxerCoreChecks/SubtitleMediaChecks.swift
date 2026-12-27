@@ -17,7 +17,7 @@ func checkSubtitleMedia(_ root: URL) throws {
             try run("ffmpeg", ["-v", "error", "-i", mux.path, "-map", "0", "-c", "copy", "-output_ts_offset", String(containerOffset), input.path])
         } else { try FileManager.default.moveItem(at: mux, to: input) }
         let asset = try Inspector(tools: tools, temp: root).inspect(input, runner: runner)
-        var options = ExportOptions(configuration: Configuration()); options.kinds = [.topsubs]; options.maximumY = 2000
+        var options = ExportOptions(configuration: Configuration()); options.kinds = [.topsubs]; options.maximumY = 2000; options.topsubsOutput = .imagesAndSUP
         options.tempDirectory = root
         options.outputDirectory = root.appendingPathComponent(name + "-output")
         options.topsubsLanguages = ExportLanguages(["eng"])
@@ -35,7 +35,7 @@ func checkSubtitleMedia(_ root: URL) throws {
         let parentIndex = try TopsubsIndex.read(indexFile.deletingLastPathComponent().deletingLastPathComponent())
         try expect(parentIndex.images.allSatisfy { $0.file.hasPrefix("Y-2000/") }, "The generated parent folder also resolves its indexed images")
     }
-    var options = ExportOptions(configuration: Configuration()); options.kinds = [.topsubs]; options.maximumY = 2000
+    var options = ExportOptions(configuration: Configuration()); options.kinds = [.topsubs]; options.maximumY = 2000; options.topsubsOutput = .imagesAndSUP
     options.outputDirectory = root.appendingPathComponent("direct-sup"); options.tempDirectory = root
     let plan = try ExportPlan(input: sup, asset: nil, options: options)
     let direct = try plan.task(tools: tools, service: RPUService(tools: tools, temp: root)).run(runner, { _ in })

@@ -27,6 +27,9 @@ public enum ExportKind: String, CaseIterable, Codable, Sendable {
         }
     }
 }
+public enum TopsubsOutput: String, Codable, Sendable {
+    case images, imagesAndSUP = "images_sup", sup
+}
 public enum HEVCLayer: String, CaseIterable, Codable, Sendable {
     case combined = "Full HEVC", base = "BL", enhancement = "EL"
     public var title: String {
@@ -68,6 +71,7 @@ public struct ExportOptions: Equatable, Sendable {
     public var sampleSeconds: Double?
     var sampleScope: String { Self.sampleScope(seconds: sampleSeconds) }
     static func sampleScope(seconds: Double?) -> String { seconds.map { "sample-\($0)" } ?? "full" }
+    public var topsubsOutput: TopsubsOutput
     public var maximumY: Int
     public var pictureTimes: [PictureTime]?
     public var toneMap: HDRToneMap
@@ -83,7 +87,7 @@ public struct ExportOptions: Equatable, Sendable {
         topsubsLanguages = ExportLanguages(defaults.pgsLanguages); audioLanguages = ExportLanguages(defaults.audioLanguages)
         srtLanguages.all = defaults.srtAllLanguages; topsubsLanguages.all = defaults.pgsAllLanguages; audioLanguages.all = defaults.audioAllLanguages
         skipCommentary = configuration.skipCommentary
-        maximumY = defaults.maximumY; toneMap = defaults.toneMap; fps = defaults.fps
+        topsubsOutput = defaults.topsubsOutput; maximumY = defaults.maximumY; toneMap = defaults.toneMap; fps = defaults.fps
         let directory = configuration.storage.export.output ? configuration.storage.outputDirectory : configuration.storage.export.outputDirectory
         outputDirectory = directory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? nil : URL(fileURLWithPath: (directory as NSString).expandingTildeInPath)
@@ -103,7 +107,7 @@ public struct ExportOptions: Equatable, Sendable {
                 throw DoviRemuxerError(localized("Sample duration must be a positive number of seconds."))
             }
         }
-        guard !kinds.contains(.topsubs) || maximumY >= 0 else { throw DoviRemuxerError(localized("Topsubs Y threshold must not be negative.")) }
+        guard !kinds.contains(.topsubs) || topsubsOutput == .sup || maximumY >= 0 else { throw DoviRemuxerError(localized("Topsubs Y threshold must not be negative.")) }
         if kinds.contains(.png), let pictureTimes {
             guard !pictureTimes.isEmpty else { throw DoviRemuxerError(localized("Enter at least one PNG timestamp.")) }
             for time in pictureTimes {
@@ -121,7 +125,10 @@ public struct ExportPlan: Equatable, Sendable {
     public static let inputExtensions: Set<String> = ["mkv", "mp4", "ts", "m2ts", "hevc", "rpu", "bin", "sup", "txt", "edl"]
     public struct Item: Equatable, Sendable {
         public let kind: ExportKind
+        /// Topsubs without SUP keep it in the working directory.
         public let output: URL
+        /// Topsubs image folder.
+        public let images: URL?
         public let track: Track?
         public let seconds: Double?
         public let layer: HEVCLayer?
@@ -146,7 +153,12 @@ public struct ExportPlan: Equatable, Sendable {
         guard let video = asset?.tracks.video else { return false }
         return video.dvSignalled || video.dvProfile != nil
     }
-    public var outputs: [URL] { items.flatMap { $0.kind == .topsubs ? [$0.output, $0.output.deletingPathExtension()] : [$0.output] } }
+    public var outputs: [URL] {
+        items.flatMap { item in
+            guard let images = item.images else { return [item.output] }
+            return options.topsubsOutput == .images ? [images] : [item.output, images]
+        }
+    }
 
     public init(input: URL, asset: MediaAsset?, options: ExportOptions) throws {
         try self.init(input: input, asset: asset, options: options, enhancementLayer: nil)
@@ -184,7 +196,14 @@ public struct ExportPlan: Equatable, Sendable {
         let rpu = ["rpu", "bin"].contains(ext), cutsFile = ["txt", "edl"].contains(ext)
         func add(_ kind: ExportKind, _ suffix: String, track: Track? = nil, seconds: Double? = nil, layer: HEVCLayer? = nil) {
             let output = Self.outputFile(in: directory, basename: input.lastPathComponent, sampleSeconds: kind.supportsSample ? options.sampleSeconds : nil, suffix: suffix)
-            items.append(Item(kind: kind, output: output, track: track, seconds: seconds, layer: layer))
+            items.append(Item(kind: kind, output: output, images: nil, track: track, seconds: seconds, layer: layer))
+        }
+        func addTopsubs(_ suffix: String, track: Track? = nil) throws {
+            let sup = Self.outputFile(in: directory, basename: input.lastPathComponent, sampleSeconds: options.sampleSeconds, suffix: suffix)
+            let images = options.topsubsOutput == .sup ? nil : sup.deletingPathExtension().appendingPathComponent("Y-\(options.maximumY)")
+            let output = options.topsubsOutput == .images
+                ? try TemporaryStorage.operationDirectory(input, kind: "export", root: options.tempDirectory).appendingPathComponent(sup.lastPathComponent) : sup
+            items.append(Item(kind: .topsubs, output: output, images: images, track: track, seconds: nil, layer: nil))
         }
         func trackSuffix(_ track: Track, kind: ExportKind) -> String {
             let sdh = track.hearingImpaired || track.title.lowercased().contains("sdh")
@@ -230,12 +249,15 @@ public struct ExportPlan: Equatable, Sendable {
                     add(kind, "\(Self.filenameTime(seconds)).png", seconds: seconds)
                 }
             case .srt, .mp3, .topsubs:
-                if kind == .topsubs, ext == "sup" { add(kind, "topsubs.sup"); continue }
+                if kind == .topsubs, ext == "sup" { try addTopsubs("topsubs.sup"); continue }
                 let tracks = (asset?.tracks ?? []).filter { track in
                     kind.accepts(track) && (options.trackIDs.map { $0.contains(track.id) } ?? options.selects(track))
                 }
                 if tracks.isEmpty { skip(localized("\(kind.rawValue): no matching selected tracks."), warning: false) }
-                for track in tracks { add(kind, trackSuffix(track, kind: kind), track: track) }
+                for track in tracks {
+                    let suffix = trackSuffix(track, kind: kind)
+                    if kind == .topsubs { try addTopsubs(suffix, track: track) } else { add(kind, suffix, track: track) }
+                }
             }
         }
         let paths = items.map { $0.output.resolvingSymlinksInPath() }

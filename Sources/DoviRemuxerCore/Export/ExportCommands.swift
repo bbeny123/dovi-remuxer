@@ -75,7 +75,8 @@ extension ExportPlan {
                 }
                 return streamCommands(rpu: item.output, tools: tools).map(\.shellDescription).joined(separator: " | ")
             }
-            return "\(item.kind.title) → \(item.output.path)"
+            let output = options.topsubsOutput == .images ? item.images ?? item.output : item.output
+            return "\(item.kind.title) → \(output.path)"
         }
         return commands
     }

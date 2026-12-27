@@ -209,7 +209,7 @@ struct SettingsView: View {
                     PopUpPicker(title: localized("Initial view"), selection: $model.configuration.l5Preview.initialView,
                         labels: { $0.title }, values: L5PreviewDefaults.InitialView.allCases)
                 }
-                SettingsRow(title: localized("Tone mapping"), help: localized("HDR-to-SDR mapping used by all L5 previews. Reinhard is the default. SDR is unchanged. Source-luminance HDR detection is independent of this setting.")) {
+                SettingsRow(title: localized("Tone mapping"), help: localized("HDR-to-SDR mapping used by all L5 previews. SDR is unchanged. Source-luminance HDR detection is independent of this setting.") + "\n" + HDRToneMap.modesHelp) {
                     PopUpPicker(title: localized("Tone mapping"), selection: $model.configuration.l5ToneMap, labels: { $0.title }, values: HDRToneMap.allCases)
                 }
                 SettingsNumberField(localized("Full zoom"), value: $model.configuration.l5Preview.fullZoom, in: L5PreviewDefaults.fullZoomRange, step: 0.1)

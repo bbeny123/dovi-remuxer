@@ -25,16 +25,22 @@ extension DoviRemuxerAppChecks {
         try await pressControl("BL", in: window)
         try await waitUntil { export.options.layers == [.enhancement] }
         try await pressControl("EL", in: window)
-        try await waitUntil { export.options.layers.isEmpty }
+        try await waitUntil { export.options.kinds.isEmpty }
+        try await pressControl("Full HEVC", in: window)
+        try await waitUntil { export.options.kinds == [.hevc] && export.options.layers == [.combined] }
+        try await pressControl("PGS", in: window, role: .checkBox)
+        try await waitUntil { export.options.kinds == [.hevc, .topsubs] && export.options.topsubsOutput == .imagesAndSUP && controlElement(window.contentView!, title: "PGS Max Y") != nil }
         window.setContentSize(NSSize(width: 1050, height: 900))
-        try await snapshot(window, name: "export-hevc-empty")
-        try expect(controlElement(window.contentView!, title: "HEVC skipped") != nil, "An empty HEVC selection shows its inline warning")
+        try await snapshot(window, name: "export-pgs")
+        try await pressControl("Topsubs", in: window, role: .checkBox)
+        try await waitUntil { export.options.topsubsOutput == .sup && controlElement(window.contentView!, title: "PGS Max Y") == nil }
+        try await pressControl("PGS", in: window, role: .checkBox)
+        try await waitUntil { export.options.kinds.contains(.topsubs) && export.options.topsubsOutput == .imagesAndSUP }
+        try await pressControl("PGS", in: window, role: .checkBox)
+        try await waitUntil { export.options.kinds == [.hevc] }
+        try await pressControl("SUP", in: window, role: .checkBox)
+        try await waitUntil { export.options.kinds == [.hevc, .topsubs] && export.options.topsubsOutput == .sup }
         window.setContentSize(NSSize(width: 1200, height: 900))
-        let count = queue.jobs.count
-        export.submit(context: context, queue: queue)
-        try await waitUntil { !export.submitting }
-        try expect(queue.jobs.count == count && export.error == nil, "An empty HEVC-only selection adds no jobs and no global error")
-        export.error = nil
         export.options.kinds = [.edl]
         try await snapshot(window, name: "export-metadata-video")
         try expect(controlElement(window.contentView!, title: "Fallback FPS") == nil, "Known video frame rates do not show a manual fallback field")

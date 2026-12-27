@@ -9,7 +9,7 @@ func checkExportDefaults() throws {
     config.export.kinds = Set(ExportKind.allCases); config.export.layers = Set(HEVCLayer.allCases)
     config.export.audioAllLanguages = true; config.export.srtAllLanguages = true; config.export.pgsAllLanguages = true
     config.export.audioLanguages = ["jpn"]; config.export.srtLanguages = ["deu"]; config.export.pgsLanguages = ["fra"]
-    config.export.maximumY = 250; config.export.automaticPictures = false; config.export.pictureTimes = "1, 33%, 00:00:02.5"
+    config.export.topsubsOutput = .sup; config.export.maximumY = 250; config.export.automaticPictures = false; config.export.pictureTimes = "1, 33%, 00:00:02.5"
     config.export.toneMap = .hable; config.export.fps = "25"; config.storage.outputDirectory = root.appendingPathComponent("output").path
     config.createSubfolder = true
     try config.save(to: file)
@@ -18,13 +18,13 @@ func checkExportDefaults() throws {
     try expect(options.kinds == Set(ExportKind.allCases) && options.layers == Set(HEVCLayer.allCases)
                && options.audioLanguages.all && options.srtLanguages.all && options.topsubsLanguages.all
                && options.audioLanguages.languages == ["jpn"] && options.srtLanguages.languages == ["deu"] && options.topsubsLanguages.languages == ["fra"]
-               && options.maximumY == 250 && options.toneMap == .hable && options.fps == "25"
+               && options.topsubsOutput == .sup && options.maximumY == 250 && options.toneMap == .hable && options.fps == "25"
                && options.outputDirectory?.path == config.storage.outputDirectory && options.createSubfolder && options.sampleSeconds == nil,
                "Export initializes configured types, layers, filters, PNG, FPS and output without Sample")
     try #"{"export":{"kinds":[],"srt_all_languages":true}}"#.write(to: file, atomically: true, encoding: .utf8)
     let partial = try Configuration.load(from: file)
     try expect(partial.export.kinds.isEmpty && partial.export.srtAllLanguages && !partial.export.pgsAllLanguages
-               && partial.export.layers == [.combined] && partial.export.automaticPictures && partial.export.maximumY == 600,
+               && partial.export.layers == [.combined] && partial.export.automaticPictures && partial.export.maximumY == 600 && partial.export.topsubsOutput == .images,
                "Omitted Export fields use their defaults and an explicitly empty type selection stays empty")
     try #"{"export":{"kinds":["HEVC"],"layers":[]}}"#.write(to: file, atomically: true, encoding: .utf8)
     try expect(try Configuration.load(from: file).export.layers.isEmpty, "An empty HEVC variant selection is a valid saved default")
@@ -37,7 +37,7 @@ func checkExportDefaults() throws {
     }
     try config.save(to: file)
     let saved = try Data(contentsOf: file)
-    config.export.maximumY = -1
+    config.export.maximumY = -1; config.export.topsubsOutput = .images
     do { try config.save(to: file); throw NSError(domain: "Invalid Export defaults saved", code: 1) }
     catch is DoviRemuxerError { }
     try expect(try Data(contentsOf: file) == saved, "Invalid Export defaults cannot replace the saved configuration")

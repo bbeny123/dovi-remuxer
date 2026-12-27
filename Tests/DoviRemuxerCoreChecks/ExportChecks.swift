@@ -132,7 +132,7 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     try expect(try Data(contentsOf: backToTXT) == Data(contentsOf: txt), "EDL to TXT reverses the conversion at the same FPS")
     rateOptions.fps = "invalid"
     try expect(try ExportPlan(input: txt, asset: nil, options: rateOptions).items.count == 1, "Plain Cuts TXT does not require FPS")
-    options.kinds = [.topsubs]; options.outputDirectory = root.appendingPathComponent("export-pgs")
+    options.kinds = [.topsubs]; options.topsubsOutput = .imagesAndSUP; options.outputDirectory = root.appendingPathComponent("export-pgs")
     let sup = root.appendingPathComponent("positioned.sup")
     try pgsFixture().write(to: sup)
     let pgs = try ExportPlan(input: sup, asset: nil, options: options)
@@ -142,8 +142,8 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     try expect(try Data(contentsOf: pgsFiles[0]) == Data(contentsOf: sup), "topsubs preserves original SUP bytes")
     var changedThreshold = options; changedThreshold.maximumY -= 1
     let changedPGS = try ExportPlan(input: sup, asset: nil, options: changedThreshold)
-    try expect(changedPGS.reusableOutputs(in: Set(pgs.outputs)) == Set(pgs.outputs),
-               "Topsubs preflight preserves the verified SUP and its directory for a new threshold")
+    try expect(changedPGS.reusableOutputs(in: Set(changedPGS.outputs.filter { FileManager.default.fileExists(atPath: $0.path) })) == [pgs.items[0].output],
+               "Topsubs preflight reuses the verified SUP for a new threshold")
     let task = try pgs.task(tools: tools, service: service)
     let replay = Mutex<[LogEvent]>([])
     let restored = try task.run(runner) { event in replay.withLock { $0.append(event) } }
@@ -179,6 +179,7 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     let pgsPlan = try ExportPlan(input: movie, asset: pgsAsset, options: options)
     let moviePGS = try pgsPlan.task(tools: tools, service: service).run(runner, { _ in })
     try expect(moviePGS.count == 3 && moviePGS[0].lastPathComponent.contains(".forced.sdh.pl."), "movie PGS sample respects language/forced/SDH and exports one positioned PNG")
+    try checkTopsubsOutputs(root, sources: [(sup, nil), (movie, pgsAsset)], tools: tools, runner: runner)
     options.kinds = [.png]; options.sampleSeconds = nil; options.pictureTimes = [.seconds(1)]
     let pictures = try ExportPlan(input: movie, asset: pgsAsset, options: options).task(tools: tools, service: service).run(runner, { _ in })
     let expectedPNG = root.appendingPathComponent("sdr-reference.png")
@@ -226,4 +227,56 @@ func checkMP4Subtitles(_ root: URL, video: URL, tools: Tools, service: RPUServic
     try expect(outputs.count == 1 && outputs[0].lastPathComponent.contains(".pl.") && text.contains("Zażółć gęślą jaźń")
                && text.contains("<i>") && text.contains("00:00:00,000 --> 00:00:01,000") && !text.contains("Hello world"),
                "Explicit MP4 track selection converts to UTF-8 SRT with the original text, italics and timing")
+}
+
+private func checkTopsubsOutputs(_ root: URL, sources: [(URL, MediaAsset?)], tools: Tools, runner: ToolRunner) throws {
+    let manager = FileManager.default
+    for (source, asset) in sources {
+        let folder = root.appendingPathComponent("topsubs-outputs-\(asset == nil)")
+        var config = Configuration(); config.tempDirectory = folder.appendingPathComponent("temp").path
+        let service = RPUService(tools: tools, temp: config.tempURL)
+        func plan(_ output: TopsubsOutput, _ directory: String, y: Int = 600) throws -> ExportPlan {
+            var options = ExportOptions(configuration: config)
+            options.kinds = [.topsubs]; options.topsubsOutput = output; options.topsubsLanguages.all = true; options.maximumY = y
+            options.outputDirectory = folder.appendingPathComponent(directory)
+            return try ExportPlan(input: source, asset: asset, options: options)
+        }
+        func run(_ output: TopsubsOutput, _ directory: String, y: Int = 600) throws {
+            let plan = try plan(output, directory, y: y)
+            let existing = Set(plan.outputs.filter { manager.fileExists(atPath: $0.path) })
+            try expect(plan.reusableOutputs(in: existing) == existing, "Topsubs \(output) at \(y) have no conflict in \(directory)")
+            _ = try plan.task(tools: tools, service: service).run(runner, { _ in })
+        }
+        func files(_ directory: String) throws -> [String] {
+            let items = manager.enumerator(at: folder.appendingPathComponent(directory), includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+            return items.filter { !$0.hasDirectoryPath }.map(\.pathExtension).sorted()
+        }
+        let images = try plan(.images, "images")
+        let results = try images.task(tools: tools, service: service).run(runner, { _ in })
+        try expect(try files("images") == ["json", "png"] && results.count == 2 && results.allSatisfy { manager.fileExists(atPath: $0.path) },
+                   "Topsubs alone keep SUP out of the output")
+        try expect(images.reusableOutputs(in: Set(images.outputs)) == Set(images.outputs), "Finished Topsubs can run again")
+        // Only the receipts remain after a working files cleanup.
+        try manager.removeItem(at: images.items[0].output)
+        try expect(images.reusableOutputs(in: Set(images.outputs)) == Set(images.outputs)
+                   && images.task(tools: tools, service: service).run(runner, { _ in }) == results, "Topsubs are reused without their working SUP")
+        for (output, y) in [(TopsubsOutput.sup, 600), (.imagesAndSUP, 600), (.images, 500), (.images, 600), (.imagesAndSUP, 500)] {
+            try run(output, "images", y: y)
+        }
+        try run(.imagesAndSUP, "second"); try run(.images, "images"); try run(.images, "second")
+        if asset != nil {
+            let copied = Mutex(false)
+            _ = try plan(.sup, "copied").task(tools: tools, service: service).run(runner) { event in
+                if event.stage == localized("Stream export") { copied.withLock { $0 = true } }
+            }
+            try expect(try files("copied") == ["sup"] && !copied.withLock { $0 }, "A recorded SUP is copied without reading the source again")
+        }
+        let foreign = try plan(.images, "foreign")
+        try manager.createDirectory(at: foreign.outputs[0], withIntermediateDirectories: true)
+        try manager.removeItem(at: images.items[0].output)
+        try expect(foreign.reusableOutputs(in: Set(foreign.outputs)).isEmpty, "An unrelated image folder is a conflict")
+        _ = try plan(.sup, "sup").task(tools: tools, service: service).run(runner, { _ in })
+        try expect(try files("sup") == ["sup"], "SUP alone creates no images")
+    }
+    print("✓ Topsubs export images, SUP or both.")
 }
