@@ -241,6 +241,8 @@ struct RemuxRPUJob {
         let container = video.source.pathExtension.lowercased(), output = plan.output.deletingLastPathComponent()
         guard container != "hevc", video.dualTrackDV7 == nil, !video.dvUncertain, let profile = video.dvProfile,
               profile == 5 || profile == 8 && (video.dvBLCompatibilityID != nil || !video.canRestoreMKVDVRecord) || profile == 7 && container == "mkv",
+              // Only the RPU shows whether an unnamed layer is converted, and so which layers to copy.
+              plan.convertsP7 || !request.options.appliedRPU.convertP7.mayConvert(video),
               !service.hasNoRPU(video.source),
               try service.existingOriginalFile(video.source, outputDirectory: output, expectedProfile: profile, embeddedOnly: true, runner: runner, log: log) == nil,
               // An exported enhancement layer already holds the RPU in a much smaller file.

@@ -639,6 +639,14 @@ private final class RemuxRPUChecks: Sendable {
         let melRequest = try request(mel, .mel, "p7-mel")
         try expect(melRequest.chosen.video?.enhancementLayer == "MEL" && melRequest.resolvedFormat == .mp4, "MEL without lossless audio uses MP4 automatically")
         _ = try converted(melRequest)
+        // Without a named layer only the RPU shows that BL alone is needed, so BL+EL must not be copied first.
+        var unnamedMEL = try request(mel, .mel, "p7-mel-unnamed")
+        for index in unnamedMEL.tracks.indices { unnamedMEL.tracks[index].enhancementLayer = nil }
+        unnamedMEL.options.rpu.l5 = .constant; unnamedMEL.options.rpu.area = ActiveArea(top: 20, bottom: 20)
+        unnamedMEL.options.tempDirectory = root.appendingPathComponent("p7-mel-unnamed-work")
+        let unnamedOutput = try RemuxJob(tools: tools, runner: runner, service: RPUService(tools: tools, temp: unnamedMEL.options.tempDirectory)).run(unnamedMEL, log: log).output
+        let leftovers = try FileManager.default.subpathsOfDirectory(atPath: unnamedMEL.options.tempDirectory.path).filter { $0.hasSuffix(".hevc") }
+        try expect(try dvRecord(unnamedOutput) == "8,1" && leftovers.isEmpty, "MEL found at Run leaves no video copy: \(leftovers)")
         _ = try converted(request(felRaw, .all, "p7-raw"))
 
         func hybrid(_ base: URL, donor: URL? = nil, whole: Bool = true, _ conversion: P7Conversion, _ name: String) throws -> (output: URL, kind: HybridOutput) {
