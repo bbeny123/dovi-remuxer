@@ -28,7 +28,7 @@ struct SourceListHeader: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             // Two values give the native mixed state without a binding per source.
-            Toggle(sources: [Binding(get: { selected > 0 }, set: selectAll),
+            Toggle(sources: [Binding(get: { selected > 0 }, set: { selectAll($0) }),
                              Binding(get: { count > 0 && selected == count }, set: { _ in })], isOn: \.self) {
                 Text(localized("Sources · \(selected)/\(count)")).font(.headline)
             }.toggleStyle(.checkbox).disabled(count == 0)
