@@ -151,7 +151,7 @@ struct SubtitleTimingView: View {
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
                         .id(cue.id)
                     }
                 }

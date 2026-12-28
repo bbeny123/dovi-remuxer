@@ -471,17 +471,10 @@ public final class RPUService: @unchecked Sendable {
             // A short DV7 sample can precede the first EL packet.
             filterEnhancementLayer = sample == nil && ext == "mkv" && video.dvProfile == 7
             if let pair = video.dualTrackDV7 { videoMap = "0:\(pair.enhancement)" }
-            if allowExtraction, sample == nil, ffmpegCopy == nil, ext == "mkv" {
-                let tracks = tools.metadata.asset(sourceStamp)?.asset.tracks
-                if filterEnhancementLayer {
-                    // Export EL contains the original RPU in the same picture order.
-                    let colorFilter = tracks?.video?.exportHEVCColorFilter
-                    extractionInput = ExportPlan.publishedFullHEVC(.enhancement, from: source, temp: temp, colorFilter: colorFilter)
-                } else if video.dvProfile == 8, sourceStamp.url.pathExtension == "mkv",
-                          tracks?.filter({ $0.kind == .video }).count == 1, tools.readsMatroskaRPU(source) {
-                    // The single video ensures the native reader selects the same stream.
-                    extractionInput = sourceStamp
-                }
+            if allowExtraction, ffmpegCopy == nil, filterEnhancementLayer {
+                // Export EL contains the original RPU in the same picture order.
+                let colorFilter = tools.metadata.asset(sourceStamp)?.asset.tracks.video?.exportHEVCColorFilter
+                extractionInput = ExportPlan.publishedFullHEVC(.enhancement, from: source, temp: temp, colorFilter: colorFilter)
             }
         } else {
             filterEnhancementLayer = false

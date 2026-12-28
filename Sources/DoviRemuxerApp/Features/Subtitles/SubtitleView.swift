@@ -118,7 +118,7 @@ struct SubtitleView: View {
             .padding(.horizontal, 12).frame(height: AnalysisSourceField.standardHeight)
             .analysisSourceBackground()
             .contentShape(Rectangle())
-            .dropDestination(for: URL.self) { urls, _ in acceptDrop(urls, asTarget) }
+            .fileDropTarget { acceptDrop($0, asTarget) }
         }
     }
 
@@ -181,8 +181,8 @@ struct SubtitleView: View {
                 }
             } else if model.difference != nil {
                 SubtitleTimingView(model: model, appearance: context.configuration.diff)
-            } else if model.busy {
-                Color.clear
+            } else if model.busy || model.anyLoading {
+                AnalysisPlaceholder(title: localized("Reading sources…"), symbol: "captions.bubble", busy: true, loadingOnly: true)
             } else {
                 AnalysisPlaceholder(title: model.target?.failure ?? model.reference?.failure ?? localized("Subtitle workshop"), symbol: "captions.bubble",
                     detail: localized("Compare and edit SRT text, adjust timing, or use a TopSubs folder as a placement reference. Source files stay unchanged."),

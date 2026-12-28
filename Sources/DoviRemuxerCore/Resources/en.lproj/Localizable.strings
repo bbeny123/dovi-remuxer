@@ -366,6 +366,7 @@
 "Combined export failed; checking data separately. %@" = "Combined export failed; checking data separately. %@";
 "Command" = "Command";
 "Commands" = "Commands";
+"Commands copied" = "Commands copied";
 "Commentary" = "Commentary";
 "Compact" = "Compact";
 "Compact shows progress and errors. Detailed also shows raw FFmpeg diagnostics, commands and cm_analyze frame updates. Full commands remain in job archives. Applies immediately." = "Compact shows progress and errors. Detailed also shows raw FFmpeg diagnostics, commands and cm_analyze frame updates. Full commands remain in job archives. Applies immediately.";

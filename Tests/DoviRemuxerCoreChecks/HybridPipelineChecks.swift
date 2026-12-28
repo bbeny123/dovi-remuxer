@@ -167,10 +167,9 @@ func checkHybridProfile8Copy(_ root: URL, raw: URL, tools: Tools) throws {
         }
     }.run()[0]
     let extraction = commands.withLock { $0 }
-    let supportsNative = String(decoding: try run("dovi_tool", ["extract-rpu", "--help"]), as: UTF8.self).contains("--track-number")
     try expect(extraction.count == 1 && extraction[0].contains("extract-rpu") && extraction[0].contains(base.path)
-               && extraction[0].contains(tools["ffmpeg"].path) == !supportsNative,
-               "Standalone DV8 Matroska RPU extraction uses the native reader when available")
+               && extraction[0].contains(tools["ffmpeg"].path),
+               "Standalone DV8 Matroska RPU extraction reads the Base once through ffmpeg")
     try expect(try Data(contentsOf: original) == Data(contentsOf: rpu), "Standalone extraction preserves the Base RPU byte for byte")
 
     let mp4Base = root.appendingPathComponent("P8 Base.mp4")

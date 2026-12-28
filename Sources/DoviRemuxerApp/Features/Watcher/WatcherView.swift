@@ -83,7 +83,7 @@ struct WatcherView: View {
         }
         .buttonStyle(.hoverBordered)
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 9))
+        .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func toolbarIcon(_ symbol: String) -> some View {

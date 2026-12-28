@@ -143,6 +143,8 @@ public struct RPUFixed: Sendable {
     public let l6: L6Metadata?
     public let l6Source: String
     public let l6Warning: Bool
+    /// The only edits applied, when dovi_tool can also make them while converting the video.
+    var convertEdits: Data?
 }
 
 extension RPUService {
@@ -151,6 +153,8 @@ extension RPUService {
         var l6: L6Metadata?
         var cuts: [String: Bool] = [:]
         var convertsP7 = false
+        /// convert silently ignores cuts and L5 frame ranges.
+        var worksInConvert: Bool { !isEmpty && cuts.isEmpty && (l5?.count ?? 1) == 1 }
         var isEmpty: Bool { l5 == nil && l6 == nil && cuts.isEmpty && !convertsP7 }
 
         func data() throws -> Data {
@@ -240,8 +244,9 @@ extension RPUService {
                                 l5Segments: l5Segments, l6: l6Resolution?.value, runner: runner, log: log)
         if !edits.isEmpty { try apply(edits.data()) }
         try checkOutput()
+        let convertEdits = try options.editorFile == nil && edits.worksInConvert ? edits.data() : nil
         return RPUFixed(file: produced, l5: l5Resolution.configuration, l5Source: l5Resolution.source, l5Warning: l5Resolution.warning != nil,
                         l6: l6Resolution?.value, l6Source: l6Resolution?.source ?? localized("Keep"),
-                        l6Warning: l6Resolution?.review ?? false)
+                        l6Warning: l6Resolution?.review ?? false, convertEdits: convertEdits)
     }
 }

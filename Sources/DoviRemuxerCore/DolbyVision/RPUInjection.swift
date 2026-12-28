@@ -30,4 +30,22 @@ extension RPUService {
             throw DoviRemuxerError(localized("Video and RPU frame counts differ."))
         }
     }
+
+    /// Same result as extracting the video and injecting the edited RPU, in one read. The video must carry its RPU and access unit delimiters.
+    func convert(ffmpeg: [String], edits: Data, output: URL, source: URL, discardingEL: Bool, config: URL, runner: ToolRunner, log: @escaping LogSink) throws {
+        try edits.write(to: config, options: .atomic)
+        let commands = [ToolCommand(tools["ffmpeg"], ffmpeg),
+                        ToolCommand(tools["dovi_tool"], ["--edit-config", config.path, "convert"] + (discardingEL ? ["--discard"] : []) + ["-o", output.path, "-"])]
+        try RemuxMux.requiringCompleteInputs(log: log) {
+            _ = try runner.pipeline(commands, job: source.lastPathComponent, stage: "HEVC inject", source: source, log: $0)
+        }
+    }
+
+    /// inject-rpu adds missing access unit delimiters and convert does not.
+    func startsWithDelimiter(_ video: Track, runner: ToolRunner, log: @escaping LogSink) throws -> Bool {
+        let frame = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-i", video.source.path, "-map", "0:\(video.index)",
+                                                               "-c:v", "copy", "-frames:v", "1", "-f", "hevc", "pipe:1"]),
+                                   job: video.source.lastPathComponent, stage: "HEVC", source: video.source, capture: true, log: log)
+        return frame.range(of: Data([0, 0, 1, 0x46])) != nil
+    }
 }

@@ -882,7 +882,8 @@ private extension HybridOptions {
             let planning = currentPlanning()
             guard canRun(context: context, planning: planning), let tools = context.tools else {
                 // Committing the edited field restarts the analysis that Run waits for.
-                if operation.generates, generationPrepared == nil, !canResume, !previewCancelled, planning.validationError == nil {
+                let unprepared = operation.generates && generationPrepared == nil && !canResume && !previewCancelled
+                if unprepared || analyzing, planning.validationError == nil {
                     status = localized("Analysis in progress. Run again when it finishes.")
                 }
                 return

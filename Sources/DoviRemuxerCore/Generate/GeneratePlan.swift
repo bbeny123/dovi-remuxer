@@ -285,17 +285,10 @@ public struct GeneratePlan: Sendable {
             }
         }
         var directInput: FileStamp?
-        if allowExtraction {
-            let ext = source.pathExtension.lowercased()
-            let raw = ext == "hevc" && confirmedDV
-            let dv8Matroska = ext == "mkv" && video.dvProfile == 8
-            if raw || dv8Matroska {
-                let file = try FileStamp(source)
-                // dovi_tool identifies the format by the case-sensitive extension.
-                if file.url.pathExtension == ext, raw || service.tools.readsMatroskaRPU(source) {
-                    directInput = file
-                }
-            }
+        if allowExtraction, confirmedDV {
+            let file = try FileStamp(source)
+            // dovi_tool identifies the format by the case-sensitive extension.
+            if file.url.pathExtension == "hevc" { directInput = file }
         }
         let full = try service.extractedFile(source, outputDirectory: directory, allowExtraction: allowExtraction,
                                              directInput: directInput, runner: runner, log: log)

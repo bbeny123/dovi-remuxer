@@ -65,7 +65,7 @@ struct AnalysisSourceField: View {
         .frame(maxWidth: .infinity, minHeight: compact ? 44 : Self.standardHeight)
         .analysisSourceBackground(selected: selected)
         .contentShape(Rectangle()).onTapGesture { select?() }
-        .dropDestination(for: URL.self) { urls, _ in acceptDrop(urls) }
+        .fileDropTarget(action: acceptDrop)
     }
     private var sourceLabel: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -150,7 +150,7 @@ struct SourceSelectionButton<Label: View>: View {
 extension View {
     func analysisSourceBackground(selected: Bool = false) -> some View {
         background(selected ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.05),
-                   in: RoundedRectangle(cornerRadius: 9))
+                   in: RoundedRectangle(cornerRadius: 8))
     }
 }
 

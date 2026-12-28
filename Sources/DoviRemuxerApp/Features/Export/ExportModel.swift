@@ -112,7 +112,7 @@ import DoviRemuxerCore
         deferredInheritance.formIntersection(items.map { ObjectIdentifier($0.inclusion) })
         if !busy { status = sourceListStatus }
     }
-    func inherit(_ context: RemuxModel, deferredOnly: Bool = false, expandSingle: Bool = false) {
+    func inherit(_ context: RemuxModel, deferredOnly: Bool = false, expandSingle: Bool = false, analysisIsCurrent: Bool = false) {
         synchronizeSources(context)
         for i in items.indices {
             let source = items[i]
@@ -125,7 +125,7 @@ import DoviRemuxerCore
         }
         guard !busy, let tools = context.tools else { return }
         let pending = items.filter {
-            ($0.status == .pending || $0.status == .reading || $0.status == .ready && $0.needsAnalysis)
+            ($0.status == .pending || $0.status == .reading || $0.status == .ready && (analysisIsCurrent ? context.analysis.changed($0.url, since: $0.stamp) : $0.needsAnalysis))
                 && (!deferredOnly || deferredInheritance.contains(ObjectIdentifier($0.inclusion)))
         }
         if deferredOnly { deferredInheritance.removeAll() }

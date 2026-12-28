@@ -21,7 +21,7 @@ extension RemuxModel {
         if !busy { statusMessage = nil }
     }
 
-    func inheritRemuxInputs(deferredOnly: Bool = false, expandSingle: Bool = false) {
+    func inheritRemuxInputs(deferredOnly: Bool = false, expandSingle: Bool = false, analysisIsCurrent: Bool = false) {
         synchronizeRemuxInputs()
         for i in remux.items.indices {
             let source = remux.items[i]
@@ -34,7 +34,7 @@ extension RemuxModel {
         }
         guard !busy, let tools else { return }
         let pending = remux.items.filter {
-            ($0.status == .pending || $0.status == .reading || $0.status == .ready && $0.needsAnalysis)
+            ($0.status == .pending || $0.status == .reading || $0.status == .ready && (analysisIsCurrent ? analysis.changed($0.url, since: $0.stamp) : $0.needsAnalysis))
                 && (!deferredOnly || remux.deferredInheritance.contains(ObjectIdentifier($0.inclusion)))
         }
         if deferredOnly { remux.deferredInheritance.removeAll() }

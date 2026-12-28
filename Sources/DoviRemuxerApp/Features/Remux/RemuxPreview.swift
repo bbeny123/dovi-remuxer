@@ -144,6 +144,8 @@ struct RemuxPreview: View {
         let tools = model.tools
         let byURL = Dictionary(uniqueKeysWithValues: plans.map { ($0.plan.request.asset.url, $0) })
         var commands: [String] = []
+        model.status = localized("Reading command metadata…")
+        defer { if model.status == localized("Reading command metadata…") { model.status = "" } }
         do {
             try await model.readRemuxCommands(plans.map { $0.plan.request }, tools: tools, log: log) { url, result in
                 guard let entry = byURL[url], let values = try? result.get() else { return }
@@ -154,6 +156,7 @@ struct RemuxPreview: View {
         catch { model.error = error.localizedDescription; return }
         guard !commands.isEmpty else { model.error = localized("No valid commands to copy."); return }
         NSPasteboard.copy(commands.joined(separator: "\n\n"))
+        model.status = localized("Commands copied")
     }
     private func needsL5Detection(_ plan: RemuxPlan, rules: BatchRules) -> Bool {
         remux.items.first(where: { $0.url == plan.request.asset.url })?

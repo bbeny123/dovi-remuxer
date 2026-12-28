@@ -233,6 +233,8 @@ struct ExportView: View {
     }
 
     private func copyCommands(_ request: CommandRequest) async {
+        export.status = localized("Reading command metadata…")
+        defer { if export.status == localized("Reading command metadata…") { export.status = "" } }
         let results = if let commandPreview, commandPreview.request == request { commandPreview.results }
             else { await readCommands(request) }
         guard !Task.isCancelled, request.tools === context.tools else { return }
@@ -243,6 +245,7 @@ struct ExportView: View {
         }.joined(separator: "\n\n")
         guard !commands.isEmpty else { export.error = localized("No valid commands to copy."); return }
         NSPasteboard.copy(commands)
+        export.status = localized("Commands copied")
     }
     private func previewEntries(_ plans: [(URL, Result<ExportPlan, Error>)], commands: Bool, results: CommandResults? = nil, settingsError: Error?) -> some View {
         LazyVStack(alignment: .leading, spacing: 20) {

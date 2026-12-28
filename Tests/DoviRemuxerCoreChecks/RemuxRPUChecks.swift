@@ -634,6 +634,7 @@ private final class RemuxRPUChecks: Sendable {
         try expect(try dvRecord(RemuxJob(tools: tools, runner: runner, service: service).run(unnamed, log: log).output).hasPrefix("7,"), "FEL found at Run stays Profile 7")
         let mkv = try converted(request(felMovie, .all, "p7-mkv"))
         try expect(try zip(timestamps(mkv), timestamps(felMovie)).allSatisfy { abs($0 - $1) < 0.002 }, "Conversion keeps video timestamps")
+        try checkOneRead([("fel", felMovie, .off), ("fel-p81", felMovie, .all), ("mel", mel, .off), ("mel-p81", mel, .mel), ("p8", mkv, .off)], request: request)
         var sample = try request(felMovie, .all, "p7-sample"); sample.options.sampleSeconds = 1
         _ = try converted(sample)
         let melRequest = try request(mel, .mel, "p7-mel")
@@ -703,6 +704,63 @@ private final class RemuxRPUChecks: Sendable {
             try expect(plan.resolvedOutput == output && plan.outputsBL == (output == .mp4), "Generate + transfer with \(conversion) writes \(output)")
         }
         print("✓ P7 to P8.1: FEL and MEL in Remux and Hybrid, layer found at Run, MKV, MP4, sample and raw HEVC.")
+    }
+
+    /// With the RPU already extracted, constant L5, L6 and conversion need one read. The result must match injection of the edited RPU.
+    private func checkOneRead(_ movies: [(name: String, movie: URL, conversion: P7Conversion)],
+                              request: (URL, P7Conversion, String) throws -> RemuxRequest) throws {
+        func packets(_ file: URL) throws -> [Substring] {
+            String(decoding: try run("ffmpeg", ["-v", "error", "-i", file.path, "-map", "0:v:0", "-c", "copy", "-f", "framemd5", "-"]), as: UTF8.self)
+                .split(separator: "\n").filter { !$0.hasPrefix("#") }.map { $0.split(separator: ",")[5] }
+        }
+        func injected(_ movie: URL, rpu: URL, baseOnly: Bool) throws -> URL {
+            let raw = root.appendingPathComponent("one-read.hevc"), video = root.appendingPathComponent("one-read-injected.hevc"), mkv = root.appendingPathComponent("one-read.mkv")
+            _ = try run("ffmpeg", ["-v", "error", "-y", "-i", movie.path, "-map", "0:v:0", "-c", "copy"] + (baseOnly ? ["-bsf:v", "dovi_split=mode=bl"] : []) + ["-f", "hevc", raw.path])
+            _ = try run("dovi_tool", ["inject-rpu", "-i", raw.path, "-r", rpu.path, "-o", video.path])
+            _ = try run("mkvmerge", ["-o", mkv.path, "--default-duration", "0:24000/1001fps", "=" + video.path])
+            return mkv
+        }
+        func remux(_ request: RemuxRequest) throws -> (plan: RemuxPlan, converted: Bool) {
+            _ = try service.extract(request.asset.url, runner: runner)
+            logs.withLock { $0.removeAll() }
+            let plan = try RemuxJob(tools: tools, runner: runner, service: service).run(request, log: log)
+            let messages = logs.withLock { $0.map(\.message) }
+            let converted = messages.contains { $0.contains(" convert ") }
+            try expect(converted != messages.contains { $0.contains("inject-rpu") }, "Fix RPU writes the video once")
+            return (plan, converted)
+        }
+        // Profile 5 and a cut on the last frame need their own RPU on the same pictures.
+        let p8 = movies.last!.movie, original = try service.extract(p8, runner: runner), count = try service.summary(original, runner: runner).frames
+        let p5Config = root.appendingPathComponent("p5.json"), p5RPU = root.appendingPathComponent("p5.bin"), p5 = root.appendingPathComponent("P5.mkv")
+        try Data(#"{"cm_version":"V40","profile":"5","length":\#(count),"level6":{"max_display_mastering_luminance":1000,"min_display_mastering_luminance":1,"max_content_light_level":1000,"max_frame_average_light_level":400}}"#.utf8).write(to: p5Config)
+        _ = try run("dovi_tool", ["generate", "-j", p5Config.path, "-o", p5RPU.path])
+        try FileManager.default.moveItem(at: injected(p8, rpu: p5RPU, baseOnly: false), to: p5)
+        for (name, movie, conversion) in movies + [("p5", p5, .off)] {
+            var constant = try request(movie, conversion, "one-read-" + name)
+            constant.options.rpu.l5 = .constant; constant.options.rpu.area = ActiveArea(top: 276, bottom: 276, left: 0, right: 0)
+            constant.options.rpu.fixL6 = true; constant.options.rpu.saveRPU = true
+            let (plan, converted) = try remux(constant)
+            try expect(converted, "\(name) is fixed in one read")
+            try expect(try Data(contentsOf: service.extract(plan.output, runner: runner)) == Data(contentsOf: plan.rpuOutput!)
+                       && packets(plan.output) == packets(injected(movie, rpu: plan.rpuOutput!, baseOnly: conversion != .off)),
+                       "One read of \(name) gives the same video as injection")
+        }
+        // convert silently ignores these edits.
+        let cutRPU = try service.edit(original, json: Data(#"{"scene_cuts":{"\#(count - 1)-\#(count - 1)":true}}"#.utf8), runner: runner), cut = root.appendingPathComponent("Last cut.mkv")
+        try FileManager.default.moveItem(at: injected(p8, rpu: cutRPU, baseOnly: false), to: cut)
+        var lastCut = try request(cut, .off, "one-read-cut")
+        lastCut.options.rpu.l5 = .constant; lastCut.options.rpu.area = ActiveArea(top: 276, bottom: 276, left: 0, right: 0)
+        lastCut.options.rpu.lastCut = true
+        var variable = try request(p8, .off, "one-read-variable"), file = root.appendingPathComponent("variable-l5.json")
+        try Data(#"{"active_area":{"presets":[{"id":0,"left":0,"right":0,"top":276,"bottom":276},{"id":1,"left":0,"right":0,"top":0,"bottom":0}],"edits":{"0-9":0,"10-\#(count - 1)":1}}}"#.utf8).write(to: file)
+        file.resolveSymlinksInPath()
+        variable.options.rpu.l5 = .file; variable.options.rpu.l5File = file
+        for (name, request) in [("last cut", lastCut), ("variable L5", variable)] {
+            var request = request; request.options.rpu.saveRPU = true
+            let (plan, converted) = try remux(request)
+            try expect(try !converted && Data(contentsOf: service.extract(plan.output, runner: runner)) == Data(contentsOf: plan.rpuOutput!)
+                       && Data(contentsOf: plan.rpuOutput!) != Data(contentsOf: service.extract(request.asset.url, runner: runner)), "A \(name) fix still uses injection")
+        }
     }
 
     func checkFEL(_ felMovie: URL) throws {

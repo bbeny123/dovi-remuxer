@@ -58,11 +58,11 @@ struct SettingsView: View {
                         if item == .remux { Divider().padding(.vertical, 8) }
                         Button { NSApp.keyWindow?.makeFirstResponder(nil); section = item } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: item.symbol).frame(width: 20).accessibilityHidden(true)
+                                Image(systemName: item.symbol).frame(width: 20, height: 16).accessibilityHidden(true)
                                 Text(item.title)
                             }
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 10)
-                                .background(section == item ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                                .background(section == item ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 8))
                                 .contentShape(Rectangle())
                         }.buttonStyle(.plain).buttonHover().accessibilityLabel(item.title)
                             .accessibilityAddTraits(section == item ? [.isSelected] : [])
@@ -360,6 +360,6 @@ struct SettingsCard<Content: View>: View {
             Text(title).font(.headline)
             content()
         }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
     }
 }

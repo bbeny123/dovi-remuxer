@@ -63,7 +63,7 @@ struct InfoResultsView: View {
             LevelDiff(files: files, level: info.selectedLevel, titles: titles, context: context, selector: selector) {
                 info.levelExports = [:]
                 info.perform(.levels, context: context, queue: queue)
-            }.id(files.map(\.file))
+            }
         }
     }
 
@@ -309,30 +309,34 @@ private struct LevelDiff<Selector: View>: View {
     let context: RemuxModel
     let selector: Selector
     let retry: () -> Void
-    @State private var texts: [String] = []
-    @State private var error: String?
+    @State private var loaded: (files: [RPUComparisonLevel], level: Int, titles: [String], result: Result<[String], Error>)?
+    @State private var held = HeldValue<(files: [RPUComparisonLevel], level: Int, titles: [String], result: Result<[String], Error>)>()
 
     var body: some View {
-        if texts.isEmpty {
-            VStack(spacing: 6) {
-                selector.frame(maxWidth: .infinity, alignment: .leading)
-                if let error {
-                    AnalysisPlaceholder(title: error, symbol: "exclamationmark.triangle", actionTitle: localized("Retry"), action: retry)
-                } else if files.allSatisfy({ $0.file.size == 0 }) {
-                    AnalysisPlaceholder(title: localized("No data for this level"), symbol: "tablecells")
-                } else {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .task {
-                            do {
-                                let values = try await Self.read(files)
-                                if !Task.isCancelled { texts = values }
-                            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-                        }
+        // The previous level stays while the next one is read.
+        let shown = held(loaded?.files == files ? loaded : nil)
+        let empty = files.allSatisfy { $0.file.size == 0 }
+        Group {
+            if !empty, let shown, case .success(let texts) = shown.result {
+                TextDiffView(texts: texts, preferences: context.textDisplay, titles: shown.titles,
+                             appearance: context.configuration.diff, level: shown.level) { selector }
+            } else {
+                VStack(spacing: 6) {
+                    selector.frame(maxWidth: .infinity, alignment: .leading)
+                    if empty {
+                        AnalysisPlaceholder(title: localized("No data for this level"), symbol: "tablecells")
+                    } else if case .failure(let error)? = shown?.result {
+                        AnalysisPlaceholder(title: error.localizedDescription, symbol: "exclamationmark.triangle", actionTitle: localized("Retry"), action: retry)
+                    } else {
+                        AnalysisPlaceholder(title: localized("Preparing text…"), symbol: "tablecells", busy: true, loadingOnly: true)
+                    }
                 }
             }
-        } else {
-            TextDiffView(texts: texts, preferences: context.textDisplay, titles: titles,
-                         appearance: context.configuration.diff, level: level) { selector }
+        }
+        .task(id: files) {
+            let result: Result<[String], Error>
+            do { result = .success(try await Self.read(files)) } catch { result = .failure(error) }
+            if !Task.isCancelled { loaded = (files, level, titles, result) }
         }
     }
 

@@ -186,7 +186,6 @@ public final class Tools: Sendable, Equatable {
     public static let optionalNames = ["cm_analyze"]
     public let paths: [String: URL]
     private let executableStamps: [String: FileStamp]
-    private let matroskaRPUExtraction = Mutex<Bool?>(nil)
     let metadata = MediaMetadataCache()
     let l5 = L5Cache()
     let writingApplications = WritingApplicationCache()
@@ -223,20 +222,6 @@ public final class Tools: Sendable, Equatable {
         for name in ["ffmpeg", "ffprobe"] {
             try runner.renewTimeout(3)
             try writingApplications.validate(name, at: self[name], runner: runner)
-        }
-    }
-    /// dovi_tool stops quietly where a file without a declared length ends. FFmpeg reports it.
-    func readsMatroskaRPU(_ source: URL) -> Bool {
-        supportsMatroskaRPUExtraction && (try? RemuxMux.checkContainerLength(FileStamp(source))) == true
-    }
-    private var supportsMatroskaRPUExtraction: Bool {
-        matroskaRPUExtraction.withLock { cached in
-            if let cached { return cached }
-            let command = ToolCommand(self["dovi_tool"], ["extract-rpu", "--help"])
-            let output = try? ToolRunner(timeout: 3).run(command, job: "dovi_tool", stage: LogStage.metadata, capture: true)
-            let supported = output.map { String(decoding: $0, as: UTF8.self).contains("--track-number") } ?? false
-            cached = supported
-            return supported
         }
     }
     public subscript(_ name: String) -> URL { paths[name]! }

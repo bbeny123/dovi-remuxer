@@ -55,7 +55,7 @@ struct HybridTracksView: View {
                         if track.selected {
                             HStack { DraftTextField(localized("Track title"), text: binding.title); TrackLanguageField(track: binding).frame(width: 65) }
                         }
-                    }.padding(10).background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
+                    }.padding(10).background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
                 }
             }
             HStack {
@@ -82,7 +82,7 @@ struct HybridTracksView: View {
                 if showDonor { attachments($hybrid.donorAsset, donor: true) }
             }
         }.font(.body)
-            .dropDestination(for: URL.self) { urls, _ in hybrid.addSubtitles(urls, session: session) }
+            .fileDropTarget { hybrid.addSubtitles($0, session: session) }
     }
     private func badge(_ title: String, color: Color, width: CGFloat) -> some View {
         Text(title).inlineFont(.caption1, weight: .medium).monospacedDigit().foregroundStyle(color)

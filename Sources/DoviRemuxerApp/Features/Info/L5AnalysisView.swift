@@ -83,7 +83,7 @@ struct L5AnalysisView: View {
                         }.font(.caption).foregroundStyle(.secondary)
                     }
                     .font(.callout).fixedSize().padding(10)
-                    .background(info.selectedL5Sample == index ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 7))
+                    .background(info.selectedL5Sample == index ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain).buttonHover().steadyDisabled(info.busy)
                     .accessibilityLabel(localized("L5 sample \(index + 1)"))

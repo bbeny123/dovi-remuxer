@@ -179,58 +179,39 @@ func checkHEVCExports(_ root: URL, source: URL) throws {
 }
 
 private func checkDV8MatroskaRPU(_ root: URL, video: URL, reference: URL, tools: Tools, runner: ToolRunner) throws {
-    let mkv = root.appendingPathComponent("DV8 native.mkv"), uppercase = root.appendingPathComponent("DV8 uppercase.MKV")
+    let mkv = root.appendingPathComponent("DV8.mkv")
     _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", mkv.path, "--default-duration", "0:24000/1001fps", "=" + video.path]),
                        job: "DV8 RPU", stage: "Fixture")
-    try FileManager.default.copyItem(at: mkv, to: uppercase)
-    let help = try runner.run(ToolCommand(tools["dovi_tool"], ["extract-rpu", "--help"]), job: "DV8 RPU", stage: "Fixture", capture: true)
-    let nativeSupported = String(decoding: help, as: UTF8.self).contains("--track-number")
     var generateConfig = Configuration()
     generateConfig.tempDirectory = root.appendingPathComponent("dv8-generate-temp").path
     let generateService = RPUService(tools: tools, temp: generateConfig.tempURL, configuration: generateConfig)
-    for (input, usesFFmpeg) in [(mkv, !nativeSupported), (uppercase, true)] {
-        var options = GenerateOptions(input: input, configuration: generateConfig)
-        options.output = .rpu
-        let plan = try GeneratePlan(source: input, options: options)
-        let events = Mutex<[String]>([])
-        let rpu = try plan.extractRPU(service: generateService, runner: runner) { event in
-            if event.level == .command, event.stage == LogStage.rpuExtraction { events.withLock { $0.append(event.message) } }
-        }
-        let commands = events.withLock { $0 }
-        try expect(try Data(contentsOf: rpu) == Data(contentsOf: reference), "Generate preserves the full DV8 Matroska RPU bytes")
-        try expect(commands.count == 1 && commands[0].contains(input.path)
-                   && commands[0].contains(tools["ffmpeg"].path) == usesFFmpeg,
-                   "Generate uses direct extraction for supported DV8 Matroska and the pipe for uppercase extensions")
-    }
+    var generateOptions = GenerateOptions(input: mkv, configuration: generateConfig)
+    generateOptions.output = .rpu
+    let generated = try GeneratePlan(source: mkv, options: generateOptions).extractRPU(service: generateService, runner: runner)
+    try expect(try Data(contentsOf: generated) == Data(contentsOf: reference), "Generate preserves the full DV8 Matroska RPU bytes")
 
     var config = Configuration()
     config.tempDirectory = root.appendingPathComponent("dv8-matroska-temp").path
     let inspector = Inspector(tools: tools, temp: config.tempURL)
-    let cases: [(name: String, input: URL, hevc: Bool, sample: Double?, usesFFmpeg: Bool)] = [
-        ("standalone", mkv, false, nil, !nativeSupported),
-        ("joint", mkv, true, nil, true),
-        ("sample", mkv, false, 0.2, true),
-        ("uppercase", uppercase, false, nil, true)
-    ]
-    for (name, input, hevc, sample, usesFFmpeg) in cases {
-        let asset = try inspector.inspect(input, runner: runner)
+    let asset = try inspector.inspect(mkv, runner: runner)
+    for (name, hevc, sample) in [("standalone", false, nil), ("joint", true, nil), ("sample", false, 0.2)] as [(String, Bool, Double?)] {
         try expect(asset.tracks.first { $0.kind == .video }?.dvProfile == 8, "The Matroska fixture advertises DV8")
         var options = ExportOptions(configuration: config)
         options.kinds = hevc ? [.hevc, .rpu] : [.rpu]
         options.layers = [.combined]; options.sampleSeconds = sample
         options.tempDirectory = config.tempURL.appendingPathComponent(name)
         options.outputDirectory = root.appendingPathComponent("dv8-matroska-" + name)
-        let plan = try ExportPlan(input: input, asset: asset, options: options)
+        let plan = try ExportPlan(input: mkv, asset: asset, options: options)
         let service = RPUService(tools: tools, temp: options.tempDirectory, configuration: config)
         let events = Mutex<[String]>([])
         let files = try plan.task(tools: tools, service: service).run(runner) { event in
-            if event.level == .command, event.source == input, event.message.contains("extract-rpu") {
+            if event.level == .command, event.source == mkv, event.message.contains("extract-rpu") {
                 events.withLock { $0.append(event.message) }
             }
         }
         let commands = events.withLock { $0 }, preview = plan.commands(tools: tools)
-        try expect(commands.count == 1 && preview.count == 1 && commands[0].contains(tools["ffmpeg"].path) == usesFFmpeg
-                   && preview[0].contains(tools["ffmpeg"].path) == usesFFmpeg,
+        try expect(commands.count == 1 && preview.count == 1 && commands[0].contains(tools["ffmpeg"].path)
+                   && preview[0].contains(tools["ffmpeg"].path),
                    "DV8 Matroska \(name) uses the intended command in Export and its preview")
         guard files.count == (hevc ? 2 : 1), let rpu = files.first(where: { $0.pathExtension == "bin" }) else {
             throw DoviRemuxerError("DV8 Matroska \(name) did not write the selected files.")
@@ -248,7 +229,6 @@ private func checkDV8MatroskaRPU(_ root: URL, video: URL, reference: URL, tools:
     options.tempDirectory = config.tempURL.appendingPathComponent("moved")
     options.outputDirectory = root.appendingPathComponent("dv8-relocated-export")
     options.kinds = [.hevc]; options.layers = [.combined]
-    let asset = try inspector.inspect(mkv, runner: runner)
     let service = RPUService(tools: tools, temp: options.tempDirectory, configuration: config)
     let full = try ExportPlan(input: mkv, asset: asset, options: options).task(tools: tools, service: service).run(runner) { _ in }[0]
     let besideSource = mkv.deletingLastPathComponent()
@@ -295,7 +275,9 @@ private func checkDV8MatroskaRPU(_ root: URL, video: URL, reference: URL, tools:
     }
     try expect(try Set(outputs) == Set(beside.outputs) && [movedFull, movedRPU].map(FileStamp.init) == stamps && commands.withLock { $0 == 0 },
                "Export reuses both moved outputs at their new location without opening the video")
-    try checkMovedExtraction(uppercase, in: root, tools: tools, runner: runner)
+    let copy = root.appendingPathComponent("DV8 copy.mkv")
+    try FileManager.default.copyItem(at: mkv, to: copy)
+    try checkMovedExtraction(copy, in: root, tools: tools, runner: runner)
 }
 
 private func checkMovedExtraction(_ source: URL, in root: URL, tools: Tools, runner: ToolRunner) throws {

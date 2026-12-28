@@ -69,7 +69,7 @@ struct RemuxRPUJob {
                     } else {
                         workspace.emit("Fix RPU", .stage, localized("RPU changed; preparing video with the same DV profile and enhancement layer."))
                     }
-                    prepared = try prepareVideo(video, rpu: correction.original, fixed: correction.fixed.rpu, plan: plan, rawRate: rawRate,
+                    prepared = try prepareVideo(video, rpu: correction.original, fixed: correction.fixed.rpu, edits: correction.convertEdits, plan: plan, rawRate: rawRate,
                                                 convertsP7: convertsP7, timeline: timeline, metadata: metadata, service: service, workspace: workspace)
                 } else {
                     if correction != nil {
@@ -153,7 +153,7 @@ struct RemuxRPUJob {
     }
 
     private func fixRPU(_ video: Track, plan: RemuxPlan, rawRate: String?, service: RPUService,
-                        workspace: TaskWorkspace) throws -> (original: URL, fixed: RPUFixed, convertsP7: Bool, enhancementLayer: String?) {
+                        workspace: TaskWorkspace) throws -> (original: URL, fixed: RPUFixed, convertEdits: Data?, convertsP7: Bool, enhancementLayer: String?) {
         // RPU extraction currently addresses the primary video stream.
         let media = video.source == request.asset.url ? request.asset : try Inspector(tools: tools, temp: request.options.tempDirectory).inspect(video.source, runner: runner, log: log)
         guard media.tracks.video?.index == video.index else {
@@ -221,7 +221,7 @@ struct RemuxRPUJob {
                                       runner: runner, log: log)
         try workspace.requireInputs([fixed.file])
         if fixed.rpu == rpu { for file in joined where workspace.owns(file) { try workspace.removeTemporary(file) } }
-        return (rpu, fixed, convertsP7, enhancementLayer)
+        return (rpu, fixed, prepared == rpu ? fixed.convertEdits : nil, convertsP7, enhancementLayer)
     }
 
     private static func fixOptions(_ options: RemuxRPUOptions) -> RPUFixOptions {
@@ -279,6 +279,7 @@ struct RemuxRPUJob {
         let raw: URL
         let timestamps: URL
         let timeline: VideoTimeline
+        let colorFilter: String?
         let filter: String?
         let scope: String
         /// The same video already saved by Export.
@@ -304,10 +305,10 @@ struct RemuxRPUJob {
         extraction.muxOrigin = timeline.extractionOrigin
         return try SourceVideo(raw: store.path(.baseHEVC, recipe: recipe),
                                timestamps: workspace.artifact("Extracted timestamps", settings: recipe, extension: "txt"),
-                               timeline: extraction, filter: filter, scope: scope, exported: exported)
+                               timeline: extraction, colorFilter: colorFilter, filter: filter, scope: scope, exported: exported)
     }
 
-    private func prepareVideo(_ video: Track, rpu: URL, fixed: URL, plan: RemuxPlan, rawRate: String?, convertsP7: Bool, timeline: VideoTimeline,
+    private func prepareVideo(_ video: Track, rpu: URL, fixed: URL, edits: Data?, plan: RemuxPlan, rawRate: String?, convertsP7: Bool, timeline: VideoTimeline,
                               metadata: RemuxVideoMetadata?, service: RPUService, workspace: TaskWorkspace) throws
         -> PreparedVideo {
         let frameRate = rawRate ?? video.frameRate
@@ -330,6 +331,16 @@ struct RemuxRPUJob {
             : workspace.stage(stage, inputs: stageInputs, settings: scope, outputs: stageOutputs, workingFile: (.hybridHEVC, workingKey, [])) { files in
                 if try linkPreparedVideo(stage: stage, inputs: stageInputs, settings: scope, staging: files, workspace: workspace) {
                     workspace.emit(stage, .reused, localized("Reusing verified HEVC from another remux."))
+                    return
+                }
+                if let edits, rawRate == nil, request.options.sampleSeconds == nil, source.exported == nil, !workspace.owns(raw),
+                   try service.startsWithDelimiter(video, runner: runner, log: log) {
+                    let config = workspace.artifact("editor", settings: jobScope, extension: "json")
+                    try copyVideo(video, timestamps: files[1], timeline: source.timeline, converting: { args in
+                        try service.convert(ffmpeg: args + (source.colorFilter.map { ["-bsf:v", $0] } ?? []) + ["-f", "hevc", "pipe:1"], edits: edits,
+                                            output: files[0], source: video.source, discardingEL: convertsP7, config: config, runner: runner, log: log)
+                    }) { try service.summary(rpu, runner: runner, log: log).frames }
+                    _ = try muxStart(in: files[1], shiftedBy: offset)
                     return
                 }
                 let rawFile: URL
@@ -487,7 +498,7 @@ struct RemuxRPUJob {
 
     private func copyVideo(_ video: Track, base: URL? = nil, enhancement: URL? = nil, timestamps: URL, timeline: VideoTimeline,
                            rawRate: String? = nil, filter: String? = nil, extractingRPU: (service: RPUService, output: URL)? = nil,
-                           expectedFrames: () throws -> Int?) throws {
+                           converting: (([String]) throws -> Void)? = nil, expectedFrames: () throws -> Int?) throws {
         var args = ["-xerror"]
         if timeline.copyTimestamps {
             // Match video-only sample extraction, then apply the final mux origin to framecrc.
@@ -514,7 +525,9 @@ struct RemuxRPUJob {
             frames = try service.summary(rpu.url, runner: runner, log: log).frames
         }
         // Another job may have extracted the RPU meanwhile, in which case the shared command did not run.
-        if extractingRPU == nil || !FileManager.default.fileExists(atPath: timestamps.path) {
+        if let converting {
+            try converting(["-v", "error", "-nostdin", "-stats"] + args + stream)
+        } else if extractingRPU == nil || !FileManager.default.fileExists(atPath: timestamps.path) {
             try RemuxMux.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-stats"] + args), tools: tools, runner: runner, job: request.asset.url,
                              stage: "HEVC", source: video.source, log: log)
         }

@@ -132,7 +132,7 @@ struct RemuxSourceCard: View {
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.primary.opacity(source.selected ? 0.05 : 0.025), in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
-            .dropDestination(for: URL.self) { urls, _ in drop(urls) }
+            .fileDropTarget(action: drop)
     }
     private func editor(_ request: RemuxRequest) -> some View {
         VStack(alignment: .leading, spacing: 16) {

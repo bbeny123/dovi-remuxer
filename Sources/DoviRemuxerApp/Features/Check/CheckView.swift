@@ -214,7 +214,7 @@ struct CheckView: View {
                 Text(group.title).font(.headline)
                 Spacer(minLength: 8)
                 Text(notice).font(.callout).foregroundStyle(.secondary)
-            }.frame(height: 22).padding(10).background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 6))
+            }.frame(height: 22).padding(10).background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
         } else { DisclosureGroup(isExpanded: expanded) {
             if expanded.wrappedValue {
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 0) {
@@ -254,7 +254,7 @@ struct CheckView: View {
                 if group == .rpu { rpuAction(source, state: state) }
 
             }.font(.headline).frame(height: 22).padding(.trailing, -4)
-        }.padding(10).background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 6))
+        }.padding(10).background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
         }
     }
     private func sectionNotice(_ group: CheckGroup, source: URL, report: CheckReport, state: RPUAvailability?) -> String? {

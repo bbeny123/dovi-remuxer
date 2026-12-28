@@ -155,8 +155,8 @@ struct AppView: View {
         .onChange(of: info.showingFrame) { if section == .info { synchronizeAnalysis() } }
         .onChange(of: model.tools.map { ObjectIdentifier($0) }) { synchronizeSharedSources() }
         .onChange(of: model.analysis.revision) {
-            model.inheritRemuxInputs()
-            export.inherit(model)
+            model.inheritRemuxInputs(analysisIsCurrent: true)
+            export.inherit(model, analysisIsCurrent: true)
             hybrid.inherit(model)
         }
         .onChange(of: hybrid.busy) { if !hybrid.busy { synchronizeHybridSources() } }

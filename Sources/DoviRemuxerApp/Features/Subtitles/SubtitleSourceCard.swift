@@ -83,7 +83,7 @@ struct SubtitleSourceCard: View {
                     .allowsHitTesting(false)
             }
         }
-        .dropDestination(for: URL.self) { urls, _ in dropInputs?(urls, targetSlot ?? target) ?? false }
+        .fileDropTarget { dropInputs?($0, targetSlot ?? target) ?? false }
         .contentShape(Rectangle()).onTapGesture(perform: select).help(source.url.path)
     }
 

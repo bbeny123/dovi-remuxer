@@ -25,7 +25,7 @@ package struct RPUComparisonLevel: Equatable, Sendable {
     // Numeric CSV from dovi_tool. A frame can have several display targets.
     private static func key(_ row: Substring, level: Int) -> (Int, Int) {
         let target = level == 2 ? 1 : (level == 8 || level == 10 ? 2 : 0)
-        let fields = row.split(separator: ",", maxSplits: target + 1, omittingEmptySubsequences: false)
+        let fields = row.utf8.split(separator: UInt8(ascii: ","), maxSplits: target + 1, omittingEmptySubsequences: false).map(Substring.init)
         guard let first = fields.first, let frame = Int(first) else { return (-1, 0) }
         return (frame, target > 0 && fields.count > target ? Int(fields[target]) ?? 0 : 0)
     }
@@ -83,13 +83,13 @@ package struct RPUComparisonLevel: Equatable, Sendable {
     static func canonicalize(_ file: URL, level: Int, runner: ToolRunner) throws {
         guard [2, 8, 10].contains(level) else { return }
         let text = try String(contentsOf: file, encoding: .utf8)
-        var rows = text.split(separator: "\n")
+        var rows = text.utf8.split(separator: UInt8(ascii: "\n")).map(Substring.init)
         var changed = false, start = 0, nextCheck = 0
         while start < rows.count {
             if start >= nextCheck { try runner.checkCancellation(); nextCheck = start + 4096 }
-            let frame = rows[start].prefix { $0 != "," }
+            let frame = rows[start].utf8.prefix { $0 != UInt8(ascii: ",") }
             var end = start + 1
-            while end < rows.count && rows[end].prefix(while: { $0 != "," }) == frame { end += 1 }
+            while end < rows.count && rows[end].utf8.prefix(while: { $0 != UInt8(ascii: ",") }).elementsEqual(frame) { end += 1 }
             if end > start + 1 && (start + 1..<end).contains(where: {
                 key(rows[$0 - 1], level: level) > key(rows[$0], level: level)
             }) {
@@ -112,7 +112,7 @@ package struct RPUComparisonLevel: Equatable, Sendable {
         package init(_ a: String, _ b: String, level: Int) throws {
             // Optional columns in one export must not flag unchanged short records in the other.
             func lines(_ text: String) throws -> [Substring] {
-                var rows = text.split(separator: "\n")
+                var rows = text.utf8.split(separator: UInt8(ascii: "\n")).map(Substring.init)
                 if variableLevels.contains(level) {
                     for i in rows.indices {
                         if i.isMultiple(of: 4096) { try Task.checkCancellation() }

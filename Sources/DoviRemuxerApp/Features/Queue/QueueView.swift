@@ -88,12 +88,15 @@ struct QueueView: View {
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            RoundedRectangle(cornerRadius: 9)
+            RoundedRectangle(cornerRadius: 8)
                 .fill(selection == .job(job.id) ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.05))
                 .contentShape(Rectangle()).onTapGesture { toggle(job) }
                 .accessibilityHidden(true)
         }
-        .onHover { hoveredJob = $0 ? job.id : nil }
+        .onHover { inside in
+            if inside { hoveredJob = job.id }
+            else if hoveredJob == job.id { hoveredJob = nil }
+        }
     }
     /// One button-sized control: the left half moves the job up, the right half down.
     private func moveButtons(_ job: QueuedJob, first: Bool, last: Bool) -> some View {

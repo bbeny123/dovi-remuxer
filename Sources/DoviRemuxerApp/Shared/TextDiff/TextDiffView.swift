@@ -40,7 +40,7 @@ struct TextDiffView<Leading: View>: View {
     var body: some View {
         let input = TextDiffInput(texts: texts, level: level, compares: compares)
         // The previous text stays until the new one is ready.
-        let current = (prepared ?? recentDiffs.first { $0.input == input }).flatMap { $0.input.level == level && $0.input.texts.count == texts.count ? $0 : nil }
+        let current = (prepared ?? recentDiffs.first { $0.input == input }).flatMap { ($0.input.level == nil) == (level == nil) && $0.input.texts.count == texts.count ? $0 : nil }
         let showsDifferences = compares && texts.count > 1
         return VStack(spacing: 6) {
             if showsLeadingControls || showsDifferences {
@@ -91,7 +91,7 @@ struct TextDiffView<Leading: View>: View {
                 if let index = current.levelIndex {
                     LevelPages(index: index, filtered: showsDifferences && preferences.onlyDifferences,
                                columns: texts.count, wraps: preferences.wraps, appearance: appearance, navigation: $navigation)
-                        .id(preferences.onlyDifferences)
+                        .id([AnyHashable(current.id), preferences.onlyDifferences])
                 } else {
                     SelectableDiff(rows: showsDifferences && preferences.onlyDifferences ? current.differentRows : current.rows,
                                    columns: texts.count > 1 ? 2 : 1, wraps: preferences.wraps, navigation: navigation,
@@ -194,6 +194,7 @@ private struct TextDiffInput: Equatable, Sendable {
 }
 
 private struct PreparedTextDiff: Sendable {
+    let id = UUID()
     let input: TextDiffInput
     var levelIndex: RPUComparisonLevel.Index? = nil
     let rows: [TextDifference.Row]

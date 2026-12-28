@@ -76,6 +76,12 @@ import DoviRemuxerCore
         }
     }
 
+    /// Every read updates the workspaces. Checking all their files on disk each time would block the window.
+    func changed(_ source: URL, since stamp: FileStamp?) -> Bool {
+        if let read = reads[source] { return read.stamp != stamp }
+        return (try? FileStamp(source)) != stamp
+    }
+
     func cachedMetadata(_ source: URL, tools: Tools) -> Metadata? {
         guard self.tools === tools, let result = reads[source]?.result else { return nil }
         return try? result.get()
