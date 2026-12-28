@@ -33,6 +33,10 @@ enum RemuxMKVMetadata {
     static func outputDefaultDuration(_ plan: RemuxPlan, video: Track?, tools: Tools, runner: ToolRunner, log: @escaping LogSink) throws -> DefaultDuration? {
         guard plan.format == .mkv else { return nil }
         if plan.request.options.videoTimestamps != nil { return plan.request.options.replacementVideoMetadata?.mkvDefaultDuration }
+        if let video, ["ts", "m2ts"].contains(video.source.pathExtension.lowercased()) {
+            // mkvmerge would derive the rate from timestamps that may be rounded to milliseconds.
+            return try RemuxVideoMetadata.read(video, tools: tools, runner: runner, log: log)?.mkvDefaultDuration
+        }
         guard let video, video.source.pathExtension.lowercased() == "mkv", let id = video.mkvID else { return nil }
         let tracks = try videoTracks(identify(video.source, tools: tools, runner: runner, log: log))
         // A direct Matroska copy keeps an explicit value, but mkvmerge can fill in a missing one.

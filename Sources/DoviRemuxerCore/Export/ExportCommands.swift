@@ -163,6 +163,11 @@ extension ExportPlan {
             args += videoOutputArguments(output: "pipe:1", sampleSeconds: seconds, bitstreamFilter: colorFilter)
             consumer = demuxCommand(source: "-", outputs: hevc, tools: tools)
         }
+        // FFmpeg starts TS at its earliest selected stream. Read the video too, so that subtitles keep their movie time.
+        if hevc.isEmpty, rpu == nil, !inspectLayers, ["ts", "m2ts"].contains(input.pathExtension.lowercased()),
+           asset?.tracks.video != nil, tracks.contains(where: { $0.0.kind == .topsubs }) {
+            args += ["-map", "0:V:0", "-c:v", "copy"] + (seconds.map { ["-t", String($0)] } ?? []) + ["-f", "null", "-"]
+        }
         args += trackOutputArguments(tracks, outputs: outputs)
         return [ToolCommand(tools["ffmpeg"], args)] + (consumer.map { [$0] } ?? [])
     }

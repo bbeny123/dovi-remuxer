@@ -10,17 +10,21 @@ func checkSubtitleMedia(_ root: URL) throws {
     let sup = root.appendingPathComponent("source.sup"), video = root.appendingPathComponent("video.mkv")
     try pgsFixture().write(to: sup)
     try run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=5", "-t", "8", "-c:v", "libx264", video.path])
-    for (name, subtitleOffset, containerOffset, sample) in [("normal", 0, 0, false), ("subtitle-offset", 2000, 0, false), ("container-offset", 0, 10, false), ("sample", 0, 10, true)] {
-        let mux = root.appendingPathComponent(name + "-mux.mkv"), input = root.appendingPathComponent(name + ".mkv")
+    for (name, subtitleOffset, containerOffset, sample) in [("normal", 0, 0, false), ("subtitle-offset", 2000, 0, false), ("container-offset", 0, 10, false), ("sample", 0, 10, true), ("transport", 0, 0, false), ("transport-sample", 0, 0, true)] {
+        let transport = name.hasPrefix("transport")
+        let mux = root.appendingPathComponent(name + "-mux.mkv"), input = root.appendingPathComponent(name + (transport ? ".m2ts" : ".mkv"))
         try run("mkvmerge", ["--quiet", "-o", mux.path, video.path, "--language", "0:eng", "--sync", "0:\(subtitleOffset)", sup.path])
-        if containerOffset != 0 {
+        if transport {
+            try run("ffmpeg", ["-v", "error", "-i", mux.path, "-map", "0", "-c", "copy", input.path])
+        } else if containerOffset != 0 {
             try run("ffmpeg", ["-v", "error", "-i", mux.path, "-map", "0", "-c", "copy", "-output_ts_offset", String(containerOffset), input.path])
         } else { try FileManager.default.moveItem(at: mux, to: input) }
         let asset = try Inspector(tools: tools, temp: root).inspect(input, runner: runner)
         var options = ExportOptions(configuration: Configuration()); options.kinds = [.topsubs]; options.maximumY = 2000; options.topsubsOutput = .imagesAndSUP
         options.tempDirectory = root
         options.outputDirectory = root.appendingPathComponent(name + "-output")
-        options.topsubsLanguages = ExportLanguages(["eng"])
+        // FFmpeg writes no language for PGS in M2TS.
+        options.topsubsLanguages = ExportLanguages(transport ? ["und"] : ["eng"])
         if sample { options.sampleSeconds = 2 }
         let plan = try ExportPlan(input: input, asset: asset, options: options)
         let files = try plan.task(tools: tools, service: RPUService(tools: tools, temp: root)).run(runner, { _ in })

@@ -791,6 +791,42 @@ private func checkRemuxSharedRead(_ root: URL, request original: RemuxRequest, t
     }
 }
 
+private func checkReplacementDelay(_ root: URL, request original: RemuxRequest, tools: Tools, runner: ToolRunner, job: RemuxJob) throws {
+    let run = fixtureRunner(tools, runner)
+    let audio = root.appendingPathComponent("Delay audio.ac3"), delayed = root.appendingPathComponent("Replacement delay.mkv")
+    let transport = root.appendingPathComponent("Replacement delay.ts")
+    _ = try run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=d=2", "-c:a", "ac3", audio.path])
+    _ = try run("mkvmerge", ["-q", "-o", delayed.path, "--no-audio", "--no-subtitles", "--no-chapters", "--sync", "0:500", original.asset.url.path, audio.path])
+    _ = try run("ffmpeg", ["-v", "error", "-i", delayed.path, "-map", "0", "-c", "copy", transport.path])
+    func start(_ stream: String, _ file: URL) throws -> Double {
+        let data = try run("ffprobe", ["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time", "-of", "csv=p=0", file.path])
+        return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isWhitespace).compactMap { Double($0) }.min() ?? .nan
+    }
+    var request = original
+    request.options.sampleSeconds = nil; request.options.rpu.saveRPU = false
+    for source in [delayed, transport] {
+        request.asset = try Inspector(tools: tools, temp: root).inspect(source, runner: runner)
+        request.tracks = request.asset.tracks.filter { $0.kind == .audio } + original.tracks.filter { $0.kind == .video }
+        for i in request.tracks.indices { request.tracks[i].selected = true }
+        for format in [OutputFormat.mkv, .mp4] {
+            for fix in [false, true] {
+                request.options.format = format; request.options.rpu.enabled = fix
+                request.options.outputDirectory = root.appendingPathComponent("Delay \(source.pathExtension) \(format.rawValue) \(fix)")
+                let output = try job.run(request).output, delay = try start("v:0", output) - start("a:0", output)
+                try expect(abs(delay - 0.5) < 0.02, "A replacement keeps the source video delay: \(source.pathExtension) to \(format.rawValue), Fix RPU \(fix): \(delay)")
+            }
+        }
+    }
+    // The transport stream holds times rounded to milliseconds, from which mkvmerge guesses a wrong rate.
+    request.tracks = request.asset.tracks
+    for i in request.tracks.indices { request.tracks[i].selected = true }
+    request.options.format = .mkv; request.options.rpu.enabled = false
+    request.options.outputDirectory = root.appendingPathComponent("Transport rate")
+    let rate = try run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "csv=p=0", job.run(request).output.path])
+    try expect(String(decoding: rate, as: UTF8.self).hasPrefix(request.asset.tracks.video?.frameRate ?? "-"),
+               "MKV from a transport stream keeps its frame rate: \(String(decoding: rate, as: UTF8.self))")
+}
+
 private func checkRemuxReplacementFrameRate(_ root: URL, request original: RemuxRequest, rpu: URL,
                                             tools: Tools, runner: ToolRunner, service: RPUService) throws {
     let raw = root.appendingPathComponent("Replacement 30.hevc"), dv = root.appendingPathComponent("Replacement 30 DV.hevc")
@@ -833,6 +869,7 @@ private func checkRemuxReplacementFrameRate(_ root: URL, request original: Remux
             }
         }
     }
+    try checkReplacementDelay(root, request: request, tools: tools, runner: runner, job: job)
     let replaced = root.appendingPathComponent("Replacement with stale RPU.hevc")
     try FileManager.default.copyItem(at: dv, to: replaced)
     let sidecar = root.appendingPathComponent(try TemporaryStorage.originalName(replaced))

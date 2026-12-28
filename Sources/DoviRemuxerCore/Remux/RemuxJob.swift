@@ -27,6 +27,16 @@ public final class RemuxJob: Sendable {
         let leases = try sources.map { try TemporarySourceLease(input: $0, root: original.options.tempDirectory, createDirectory: $0 == original.asset.url || $0 == original.chaptersSource) }
         defer { withExtendedLifetime(leases) {} }
         var request = original
+        // Added HEVC has no timestamps. Start it where the replaced video starts. Hybrid prepares its own timing.
+        if let added = original.chosen.video, added.source.pathExtension.lowercased() == "hevc",
+           original.options.videoTimestamps == nil, original.options.replacementVideoMetadata == nil,
+           let replaced = original.asset.tracks.video, replaced.source != added.source {
+            let timeline = try VideoTimeline.read(video: replaced, remainingTracks: original.chosen, output: initialPlan.format,
+                                                  sample: original.options.sampleSeconds != nil, clipsSubtitles: initialPlan.clipsMKVSubtitles,
+                                                  tools: tools, runner: runner, log: log)
+            request.options.sourceOffsets[added.source.resolvingSymlinksInPath().path] = timeline.videoStart - timeline.muxOrigin
+            request.options.replacementSourceOffset = timeline.sourceOffset
+        }
         var rebuildsMKVVideo = initialPlan.rebuildsMKVVideo
         if let video = initialPlan.videoNeedingMKVDVRecord, !original.assets.contains(where: { $0.url == video.source }),
            let index = request.tracks.firstIndex(where: { $0.id == video.id }) {

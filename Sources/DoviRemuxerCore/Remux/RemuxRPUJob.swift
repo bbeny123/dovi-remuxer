@@ -55,9 +55,11 @@ struct RemuxRPUJob {
             child.options.format = plan.format
             var childInputs: [FileStamp] = []
             if needsInjection || plan.joinsDV7 || repairsMKVDVRecord {
-                let timeline = try VideoTimeline.read(video: video, remainingTracks: request.chosen, output: plan.format,
+                var timeline = try VideoTimeline.read(video: video, remainingTracks: request.chosen, output: plan.format,
                                                       sample: request.options.sampleSeconds != nil, clipsSubtitles: plan.clipsMKVSubtitles,
                                                       tools: tools, runner: runner, log: log)
+                // mkvmerge ignores --sync for a track with external timestamps, so the offset must be part of them.
+                timeline.muxOrigin -= request.options.sourceOffsets[video.source.resolvingSymlinksInPath().path] ?? 0
                 let metadata = try RemuxVideoMetadata.read(video, tools: tools, runner: runner, log: log)
                 let prepared: PreparedVideo
                 if let correction, needsInjection {
@@ -86,9 +88,6 @@ struct RemuxRPUJob {
                 child.options.videoTimestamps = prepared.timestamps.map { URL(fileURLWithPath: $0.path) }
                 child.options.replacementVideoOffset = prepared.offset
                 if timeline.sourceOffset != 0 { child.options.replacementSourceOffset = timeline.sourceOffset }
-                if let offset = request.options.sourceOffsets[video.source.resolvingSymlinksInPath().path] {
-                    child.options.sourceOffsets[prepared.video.path] = offset
-                }
                 child.options.replacementVideoMetadata = metadata
                 childInputs = [prepared.video] + [prepared.timestamps].compactMap { $0 }
                 var replacement = Track(source: replacementURL, index: 0, kind: .video, codec: "hevc")
