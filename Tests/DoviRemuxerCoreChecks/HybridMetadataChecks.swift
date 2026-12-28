@@ -20,13 +20,13 @@ func checkHybridMetadataBatching(_ root: URL, rpu: URL, service: RPUService, run
         var options = HybridOptions(input: base, configuration: configuration)
         options.output = .rpu; options.useDonorRPU = false; options.sync = .manual
         options.fix = fixes; options.fix.l5Mode = mode; options.fix.detectionArea = fixes.area; options.fix.l5File = variable
-        let exports = Mutex<[String]>([])
+        let exports = Recorder<String>()
         let prepared = try HybridPlan(base: base, donor: donor, options: options).prepare(service: cold, runner: runner) { event in
             if event.level == .command, event.tool == "dovi_tool", event.message.contains("export -i") {
-                exports.withLock { $0.append(event.message) }
+                exports.append(event.message)
             }
         }
-        try expect(exports.withLock { $0.count == 1 && $0[0].contains("scenes=") && $0[0].contains("level5=") == (mode != .keep) },
+        try expect(exports.values.count == 1 && exports.values[0].contains("scenes=") && exports.values[0].contains("level5=") == (mode != .keep),
                    "Hybrid \(mode.rawValue) batches cuts with L5 only when needed for selection or unchanged-output detection")
         try expect(try Data(contentsOf: prepared.fixed.rpu) == bytes,
                    "Deferring preliminary L5 preserves the prepared RPU byte for byte")
@@ -43,11 +43,11 @@ func checkHybridMetadataBatching(_ root: URL, rpu: URL, service: RPUService, run
         var options = fixes
         options.l5Mode = mode; options.l5File = variable; options.detectionArea = fixes.area
         options.firstCut = false; options.lastCut = false
-        let commands = Mutex<[LogEvent]>([])
+        let commands = Recorder<LogEvent>()
         let fixed = try cold.fixed(selectedBase, base: selectedBase, donor: donor, options: options, runner: runner) { event in
-            if event.level == .command { commands.withLock { $0.append(event) } }
+            if event.level == .command { commands.append(event) }
         }
-        let exports = commands.withLock { $0.filter { $0.tool == "dovi_tool" && $0.message.contains("export -i") } }
+        let exports = commands.values.filter { $0.tool == "dovi_tool" && $0.message.contains("export -i") }
         let expectedSources: [URL]
         switch mode {
         case .auto: expectedSources = zeroBase ? [selectedBase, donor] : [selectedBase]
@@ -58,7 +58,7 @@ func checkHybridMetadataBatching(_ root: URL, rpu: URL, service: RPUService, run
         try expect(exports.compactMap(\.source) == expectedSources,
                    "\(mode.rawValue) reads L5 only for the selected source and unchanged-output check")
         if mode == .auto, !zeroBase {
-            try expect(!commands.withLock { $0.contains { $0.source == donor } },
+            try expect(!commands.values.contains { $0.source == donor },
                        "Non-zero Base L5 avoids all Donor metadata commands")
         }
         try expect(try Data(contentsOf: fixed.rpu) == bytes,
@@ -74,13 +74,13 @@ func checkHybridMetadataBatching(_ root: URL, rpu: URL, service: RPUService, run
     var automatic = HybridOptions(input: marked, configuration: Configuration())
     automatic.output = .rpu; automatic.wholeRPU = true
     automatic.fix = fixes; automatic.fix.l5Mode = .auto; automatic.fix.lastCut = false
-    let baseExports = Mutex<[String]>([])
+    let baseExports = Recorder<String>()
     let synchronized = try HybridPlan(base: marked, donor: automaticDonor, options: automatic).prepare(service: service, runner: runner) { event in
         if event.level == .command, event.source == marked, event.tool == "dovi_tool", event.message.contains("export -i") {
-            baseExports.withLock { $0.append(event.message) }
+            baseExports.append(event.message)
         }
     }
-    try expect(baseExports.withLock { $0.count == 1 && $0[0].contains("scenes=") && $0[0].contains("level5=") },
+    try expect(baseExports.values.count == 1 && baseExports.values[0].contains("scenes=") && baseExports.values[0].contains("level5="),
                "Auto Shift and automatic Base L5 share the Base RPU export")
     try expect(synchronized.fixed.rpu == automaticDonor, "Matching Donor L5 and scene cuts reuse the synchronized RPU without editing")
     try expect(try synchronized.automaticShift == 0 && synchronized.matches == cuts.count

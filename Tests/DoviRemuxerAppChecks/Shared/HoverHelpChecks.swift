@@ -36,29 +36,14 @@ extension DoviRemuxerAppChecks {
         let existingWindows = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
         let host = NSHostingView(rootView: HoverHelpFixture(state: state))
         let window = testWindow(440, 280, content: host)
-        window.acceptsMouseMovedEvents = true
-        // Out of the user's way, but fully visible for the real pointer.
-        if let screen = NSScreen.screens.first?.visibleFrame {
-            window.setFrameOrigin(NSPoint(x: screen.maxX - window.frame.width, y: screen.minY))
-        }
-        let previousPointer = CGEvent(source: nil)?.location
-        defer {
-            window.close()
-            if let previousPointer { CGWarpMouseCursorPosition(previousPointer) }
-        }
-        // A pointer left over another button can open a second tooltip during binding-driven checks.
-        let neutralPoint = NSPoint(x: window.frame.minX + 8, y: window.frame.minY + 8)
-        CGWarpMouseCursorPosition(CGPoint(x: neutralPoint.x, y: CGDisplayBounds(CGMainDisplayID()).height - neutralPoint.y))
-        window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
-        try await waitUntil { window.isKeyWindow && NSApp.isActive }
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
         host.layoutSubtreeIfNeeded()
 
         func tooltipWindow() -> NSWindow? {
             NSApp.windows.first { $0 !== window && $0.isVisible && $0.ignoresMouseEvents && !existingWindows.contains(ObjectIdentifier($0)) }
         }
         @discardableResult func present() async throws -> CGFloat {
-            NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
-            try await waitUntil { window.isKeyWindow && NSApp.isActive }
             state.shown = true
             try await waitUntil { tooltipWindow() != nil }
             try await Task.sleep(for: .milliseconds(250))
@@ -74,12 +59,13 @@ extension DoviRemuxerAppChecks {
             let x = role == .checkBox ? frame.minX + min(frame.width, frame.height) / 2 : frame.midX
             click(window, at: window.convertPoint(fromScreen: NSPoint(x: x, y: frame.midY)), throughApplication: true)
         }
-        func movePointer(to point: NSPoint) {
-            CGWarpMouseCursorPosition(CGPoint(x: point.x, y: CGDisplayBounds(CGMainDisplayID()).height - point.y))
-            let move = NSEvent.mouseEvent(with: .mouseMoved, location: window.convertPoint(fromScreen: point), modifierFlags: [],
-                                          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                                          eventNumber: 1, clickCount: 0, pressure: 0)!
-            NSApp.postEvent(move, atStart: false)
+        /// Tells SwiftUI that the pointer entered or left a control, without moving the user's pointer.
+        func hover(_ node: NSObject, entered: Bool) {
+            let frame = controlFrame(node), area = Unmanaged.passUnretained(host.trackingAreas[0]).toOpaque()
+            let event = NSEvent.enterExitEvent(with: entered ? .mouseEntered : .mouseExited, location: window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY)),
+                                               modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                               context: nil, eventNumber: 1, trackingNumber: Int(bitPattern: area), userData: nil)!
+            if entered { host.mouseEntered(with: event) } else { host.mouseExited(with: event) }
         }
 
         let regularWidth = try await present()
@@ -121,17 +107,15 @@ extension DoviRemuxerAppChecks {
         defer { NotificationCenter.default.removeObserver(observer) }
         try press(nil, role: .popUpButton)
         try await waitUntil { state.choice == 1 }
-        guard let hover = controlElement(host, title: "Test file loader", role: .button) else { throw DoviRemuxerError("Missing automatic hover action") }
-        let frame = controlFrame(hover)
-        movePointer(to: NSPoint(x: frame.midX, y: frame.midY))
+        guard let loader = controlElement(host, title: "Test file loader", role: .button) else { throw DoviRemuxerError("Missing automatic hover action") }
+        hover(loader, entered: true)
         try await waitUntil { tooltipWindow() != nil }
         try press("Test file loader", role: .button)
         try await waitUntil { state.actions == 2 }
-        movePointer(to: neutralPoint)
+        hover(loader, entered: false)
         try await waitUntil { tooltipWindow() == nil }
         guard let info = controlElement(host, title: "Information", role: .button) else { throw DoviRemuxerError("Missing Information icon") }
-        let infoFrame = controlFrame(info)
-        movePointer(to: NSPoint(x: infoFrame.midX, y: infoFrame.midY))
+        hover(info, entered: true)
         try press("Information", role: .button)
         try await waitUntil { tooltipWindow() != nil }
         try press("Information", role: .button)

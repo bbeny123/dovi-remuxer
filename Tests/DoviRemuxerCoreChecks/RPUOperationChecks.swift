@@ -100,9 +100,9 @@ func checkRPUOperations(_ root: URL) throws {
 
 private func checkFrameCache(_ root: URL, rpu: URL, variant: URL) throws {
     let service = RPUService(tools: try Tools(configuration: Configuration()), temp: root)
-    let runner = ToolRunner(), events = Mutex<[LogEvent]>([])
-    let log: LogSink = { event in events.withLock { $0.append(event) } }
-    func commands() -> Int { events.withLock { $0.filter { $0.level == .command && $0.stage == LogStage.metadata && $0.message.contains(" info -f ") }.count } }
+    let runner = ToolRunner(), events = Recorder<LogEvent>()
+    let log: LogSink = { event in events.append(event) }
+    func commands() -> Int { events.values.filter { $0.level == .command && $0.stage == LogStage.metadata && $0.message.contains(" info -f ") }.count }
     let copy = root.appendingPathComponent("frame-cache-copy.bin")
     try Data(contentsOf: rpu).write(to: copy, options: .atomic)
     let first = try service.frame(rpu, index: 0, runner: runner, log: log)
@@ -200,11 +200,11 @@ func checkLevelComparison(service: RPUService, source: URL) throws {
                "Missing on both sides is distinct from a level present on only one side")
     let mixed = service.temp.appendingPathComponent("mixed CM4.bin")
     try (Data(contentsOf: source) + Data(contentsOf: RPUFixtures.file("cmv4_0_2_custom_displays_xml_rpu.bin"))).write(to: mixed)
-    let messages = Mutex<[String]>([])
+    let messages = Recorder<String>()
     let variable = try service.comparisonLevels(mixed, runner: runner) { event in
-        messages.withLock { $0.append(event.message) }
+        messages.append(event.message)
     }
-    try expect(!messages.withLock { $0.contains { $0.contains("CSV error: found record with") } },
+    try expect(!messages.values.contains { $0.contains("CSV error: found record with") },
                "A recovered variable-width level export does not report a CSV failure")
     for (number, width) in [(8, 23), (10, 14)] {
         let lines = try variable[number]!.text().split(separator: "\n")

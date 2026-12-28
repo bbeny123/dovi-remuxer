@@ -96,6 +96,14 @@ extension DoviRemuxerAppChecks {
             .min(by: { $0.convert(.zero, to: nil).x < $1.convert(.zero, to: nil).x }) else {
             throw DoviRemuxerError("Missing target scroll view")
         }
+        // A scroll that arrives before the last jump ends is lost.
+        var position = targetScroll.contentView.bounds.origin, steady = 0
+        try await waitUntil {
+            let current = targetScroll.contentView.bounds.origin
+            steady = current == position ? steady + 1 : 0
+            position = current
+            return steady >= 10
+        }
         // A user scroll releases SwiftUI's position; moving the clip view directly would be reverted to the last jump.
         targetScroll.scrollWheel(with: try scrollWheel(by: 2_000))
         try await waitUntil { model.visibleTargetCues.min() == 0 && model.targetScrollCue == nil }

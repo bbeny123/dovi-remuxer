@@ -5,7 +5,7 @@ import DoviRemuxerCore
 extension DoviRemuxerAppChecks {
     @MainActor static func checkHybridMetadataDrops(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default
-        for scenario in ["donor-file", "donor-folder", "base-file"] {
+        try await concurrently(["donor-file", "donor-folder", "base-file"]) { scenario in
             let directory = root.appendingPathComponent("metadata-drop-" + scenario)
             let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
             defer { gate.release(); context.analysis.cancel() }

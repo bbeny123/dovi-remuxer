@@ -12,18 +12,28 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     try checkExportRPUDiscoveryDuringPublication(root, asset: asset, rpu: referenceRPU)
     try checkMetadataPublication(root, rpu: referenceRPU, tools: tools, runner: runner)
     try checkExportCheckpointDependencies(root, rpu: referenceRPU, service: service, runner: runner)
+    try checkStreamExports(root, source: source, asset: asset, service: service, runner: runner)
+    try checkMetadataExports(root, source: source, referenceRPU: referenceRPU, service: service, runner: runner)
+    try checkSubtitleImageExports(root, service: service, runner: runner)
+    try expect(try FileStamp(source) == original, "Export never modifies the movie source")
+    print("✓ Real multi-export, shared reads, original RPU, BL/EL, MP3, L5, topsubs and independent resume passed.")
+}
+
+private func checkStreamExports(_ root: URL, source: URL, asset: MediaAsset, service: RPUService, runner: ToolRunner) throws {
+    let tools = service.tools
+    var configuration = Configuration(); configuration.tempDirectory = root.path
     var options = ExportOptions(configuration: configuration)
     options.outputDirectory = root.appendingPathComponent("exports")
     options.sampleSeconds = 0.5; options.kinds = [.hevc, .rpu, .srt, .mp3]
     options.srtLanguages.all = true; options.audioLanguages.all = true
     let plan = try ExportPlan(input: source, asset: asset, options: options)
-    let logs = Mutex<[LogEvent]>([])
-    let results = try plan.task(tools: tools, service: service).run(runner) { event in logs.withLock { $0.append(event) } }
+    let logs = Recorder<LogEvent>()
+    let results = try plan.task(tools: tools, service: service).run(runner, logs.fullLog)
     let hevc = plan.items.first { $0.kind == .hevc }!.output, rpu = plan.items.first { $0.kind == .rpu }!.output
     let reextracted = try service.extract(hevc, runner: runner)
     try expect(try FileChecksum.sha256(rpu) == FileChecksum.sha256(reextracted), "shared HEVC/RPU export preserves identical original metadata")
     try expect(try service.summary(rpu, runner: runner).frames < 20, "sample export is bounded to the requested time")
-    let commands = logs.withLock { $0.filter { $0.level == .command } }
+    let commands = logs.values.filter { $0.level == .command }
     try expect(commands.filter { $0.stage == "Stream export" }.count == 1 && plan.commands(tools: tools).count == 1, "HEVC/RPU and selected audio/subtitles share one source read in execution and preview")
     try expect(results.count == plan.items.count && results.allSatisfy { FileManager.default.fileExists(atPath: $0.path) }, "all selected exports are published")
     let unknownInput = root.appendingPathComponent("Unknown profile." + source.pathExtension)
@@ -37,16 +47,15 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     unknownOptions.kinds = [.hevc, .rpu]; unknownOptions.layers = [.combined]
     unknownOptions.outputDirectory = root.appendingPathComponent("unknown-profile-export")
     let unknownPlan = try ExportPlan(input: unknownInput, asset: unknownAsset, options: unknownOptions)
-    let unknownLogs = Mutex<[LogEvent]>([])
-    _ = try unknownPlan.task(tools: tools, service: service).run(runner) { event in unknownLogs.withLock { $0.append(event) } }
+    let unknownLogs = Recorder<LogEvent>()
+    _ = try unknownPlan.task(tools: tools, service: service).run(runner, unknownLogs.fullLog)
     for item in unknownPlan.items {
         let expected = item.kind == .hevc ? hevc : rpu
         try expect(try FileChecksum.sha256(item.output) == FileChecksum.sha256(expected), "unknown DV profile preserves Full HEVC and RPU bytes")
     }
-    try expect(unknownLogs.withLock { events in
-        let commands = events.filter { $0.level == .command && $0.message.contains(tools["ffmpeg"].path) }
-        return commands.count == 2 && commands[0].message.contains("filter_units=pass_types=62") && commands[1].stage == "Stream export"
-    } && unknownPlan.commands(tools: tools).count == 1, "An unsignalled source shares the export pass after the bounded RPU probe")
+    let unknownReads = unknownLogs.values.filter { $0.level == .command && $0.message.contains(tools["ffmpeg"].path) }
+    try expect(unknownReads.count == 2 && unknownReads[0].message.contains("filter_units=pass_types=62") && unknownReads[1].stage == "Stream export"
+               && unknownPlan.commands(tools: tools).count == 1, "An unsignalled source shares the export pass after the bounded RPU probe")
     let reference = root.appendingPathComponent("export-reference")
     try FileManager.default.createDirectory(at: reference, withIntermediateDirectories: true)
     for item in plan.items where item.kind == .hevc || item.track != nil {
@@ -58,40 +67,45 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
             args += ["-map_metadata", "-1", "-map_chapters", "-1"]
             args += item.kind == .mp3 ? ["-c:a", "libmp3lame", "-q:a", "2"] : ["-c:s", "copy"]
         }
-        _ = try runner.run(ToolCommand(tools["ffmpeg"], args + [output.path]), job: "Export checks", stage: "reference")
+        try runner.media(tools["ffmpeg"], args + [output.path])
         try expect(try FileChecksum.sha256(item.output) == FileChecksum.sha256(output), "grouping preserves the bytes of each independently exported HEVC/audio/subtitle, including full SRT beside sampled video")
     }
     let stamps = try results.map(FileStamp.init)
-    _ = try plan.task(tools: tools, service: service).run(runner) { event in
-        if event.level == .command { logs.withLock { $0.append(event) } }
-    }
-    try expect(try results.map(FileStamp.init) == stamps && logs.withLock { $0.filter { $0.level == .command }.count } == commands.count, "completed multi-export resumes without rewriting or rerunning tools")
+    _ = try plan.task(tools: tools, service: service).run(runner, logs.log)
+    try expect(try results.map(FileStamp.init) == stamps && logs.values.filter { $0.level == .command }.count == commands.count, "completed multi-export resumes without rewriting or rerunning tools")
     var expanded = options
     expanded.outputDirectory = root.appendingPathComponent("expanded-exports"); expanded.kinds = [.hevc]
     let first = try ExportPlan(input: source, asset: asset, options: expanded).task(tools: tools, service: service).run(runner, { _ in })[0]
     let firstStamp = try FileStamp(first)
     expanded.kinds = options.kinds
     let expandedPlan = try ExportPlan(input: source, asset: asset, options: expanded)
-    let additions = Mutex<[LogEvent]>([])
-    let expandedFiles = try expandedPlan.task(tools: tools, service: service).run(runner) { event in additions.withLock { $0.append(event) } }
+    let additions = Recorder<LogEvent>()
+    let expandedFiles = try expandedPlan.task(tools: tools, service: service).run(runner, additions.fullLog)
     try expect(try FileStamp(first) == firstStamp && expandedFiles.count == expandedPlan.items.count
-               && additions.withLock { $0.filter { $0.level == .command && $0.stage == "Stream export" }.count } == 1,
+               && additions.values.filter { $0.level == .command && $0.stage == "Stream export" }.count == 1,
                "adding RPU/audio/subtitles reuses completed HEVC and produces missing exports in one source read")
     expanded.kinds = [.rpu, .mp3, .srt]; expanded.outputDirectory = root.appendingPathComponent("rpu-track-exports")
-    additions.withLock { $0.removeAll() }
+    additions.removeAll()
     let withoutVideo = try ExportPlan(input: source, asset: asset, options: expanded)
-    let withoutVideoFiles = try withoutVideo.task(tools: tools, service: service).run(runner) { event in additions.withLock { $0.append(event) } }
+    let withoutVideoFiles = try withoutVideo.task(tools: tools, service: service).run(runner, additions.fullLog)
     for item in withoutVideo.items {
         let original = plan.items.first { $0.kind == item.kind && $0.track?.index == item.track?.index }!
         try expect(try FileChecksum.sha256(item.output) == FileChecksum.sha256(original.output), "RPU and tracks without HEVC preserve independent export bytes")
     }
     try expect(withoutVideoFiles.count == withoutVideo.items.count
-               && additions.withLock { $0.filter { $0.level == .command && $0.stage == "Stream export" }.count } == 1,
+               && additions.values.filter { $0.level == .command && $0.stage == "Stream export" }.count == 1,
                "RPU plus audio/subtitles also share one read without writing an intermediate HEVC")
     options.kinds = [.rpu]
     _ = try ExportPlan(input: source, asset: asset, options: options).task(tools: tools, service: service).run(runner, { _ in })
     try expect(try FileStamp(rpu) == stamps[results.firstIndex(of: rpu)!], "RPU-only selection reuses a previous joint export")
-    options.kinds = [.l5, .cuts, .edl]; options.sampleSeconds = nil
+}
+
+/// L5, Cuts and EDL from an RPU, a movie and each other.
+private func checkMetadataExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUService, runner: ToolRunner) throws {
+    let tools = service.tools
+    var configuration = Configuration(); configuration.tempDirectory = root.path
+    var options = ExportOptions(configuration: configuration)
+    options.outputDirectory = root.appendingPathComponent("metadata-exports"); options.kinds = [.l5, .cuts, .edl]
     let metadata = try ExportPlan(input: referenceRPU, asset: nil, options: options)
     let files = try metadata.task(tools: tools, service: service).run(runner, { _ in })
     let exportedL5 = try L5Configuration(data: Data(contentsOf: files.first { $0.lastPathComponent.hasSuffix("L5.json") }!))
@@ -110,8 +124,8 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
                "A single RPU scene exports as one EDL range covering the whole source")
     let rateMovie = root.appendingPathComponent("source-25fps.mkv")
     let rateHEVC = root.appendingPathComponent("source-25fps.hevc")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-map", "0:v:0", "-t", "2", "-c:v", "copy", "-f", "hevc", rateHEVC.path]), job: "Export checks", stage: "25 FPS fixture")
-    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", rateMovie.path, "--default-duration", "0:25fps", rateHEVC.path]), job: "Export checks", stage: "25 FPS fixture")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-map", "0:v:0", "-t", "2", "-c:v", "copy", "-f", "hevc", rateHEVC.path])
+    try runner.media(tools["mkvmerge"], ["-o", rateMovie.path, "--default-duration", "0:25fps", rateHEVC.path])
     let rateAsset = try Inspector(tools: tools, temp: root).inspect(rateMovie, runner: runner)
     var rateOptions = options
     rateOptions.kinds = [.edl]; rateOptions.fps = "invalid"; rateOptions.outputDirectory = root.appendingPathComponent("export-25fps")
@@ -132,6 +146,15 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     try expect(try Data(contentsOf: backToTXT) == Data(contentsOf: txt), "EDL to TXT reverses the conversion at the same FPS")
     rateOptions.fps = "invalid"
     try expect(try ExportPlan(input: txt, asset: nil, options: rateOptions).items.count == 1, "Plain Cuts TXT does not require FPS")
+    options.kinds = [.l5]; options.sampleSeconds = .nan; options.maximumY = -1; options.fps = "invalid"
+    try expect(try ExportPlan(input: referenceRPU, asset: nil, options: options).items.count == 1, "unselected export options do not block a full L5 export")
+}
+
+/// Topsubs, a picture and text subtitles from small generated files.
+private func checkSubtitleImageExports(_ root: URL, service: RPUService, runner: ToolRunner) throws {
+    let tools = service.tools
+    var configuration = Configuration(); configuration.tempDirectory = root.path
+    var options = ExportOptions(configuration: configuration)
     options.kinds = [.topsubs]; options.topsubsOutput = .imagesAndSUP; options.outputDirectory = root.appendingPathComponent("export-pgs")
     let sup = root.appendingPathComponent("positioned.sup")
     try pgsFixture().write(to: sup)
@@ -145,10 +168,10 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     try expect(changedPGS.reusableOutputs(in: Set(changedPGS.outputs.filter { FileManager.default.fileExists(atPath: $0.path) })) == [pgs.items[0].output],
                "Topsubs preflight reuses the verified SUP for a new threshold")
     let task = try pgs.task(tools: tools, service: service)
-    let replay = Mutex<[LogEvent]>([])
-    let restored = try task.run(runner) { event in replay.withLock { $0.append(event) } }
+    let replay = Recorder<LogEvent>()
+    let restored = try task.run(runner, replay.fullLog)
     try expect(restored == pgsFiles, "a completed Topsubs export returns its original outputs")
-    let events = replay.withLock { $0 }
+    let events = replay.values
     try expect(events.contains { $0.stage == "Topsubs" && $0.level == .reused }
                && !events.contains { $0.stage == "Topsubs PNG" }, "completed Topsubs skips individual PNG stages")
     let png = pgsFiles[1], pixels = try Data(contentsOf: png)
@@ -171,8 +194,8 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     _ = try PGS.images(supSample[0], maximumY: 2000) { sampleImages.append($0) }
     try expect(sampleImages.count == 1 && sampleImages[0].seconds == 1, "SUP sample preserves the original one-second timestamp and excludes later objects")
     let video = root.appendingPathComponent("pgs-video.mkv"), movie = root.appendingPathComponent("PGS.2024.mkv")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=5", "-t", "5", "-c:v", "libx264", video.path]), job: "PGS fixture", stage: "video")
-    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", movie.path, video.path, "--language", "0:pol", "--forced-display-flag", "0:1", "--hearing-impaired-flag", "0:1", sup.path]), job: "PGS fixture", stage: "mux")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=5", "-t", "5", "-c:v", "libx264", video.path])
+    try runner.media(tools["mkvmerge"], ["-o", movie.path, video.path, "--language", "0:pol", "--forced-display-flag", "0:1", "--hearing-impaired-flag", "0:1", sup.path])
     let pgsAsset = try Inspector(tools: tools, temp: root).inspect(movie, runner: runner)
     try checkTopsubsPublication(root, source: movie, asset: pgsAsset, tools: tools, runner: runner)
     options.topsubsLanguages = ExportLanguages(["pl"])
@@ -183,20 +206,16 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
     options.kinds = [.png]; options.sampleSeconds = nil; options.pictureTimes = [.seconds(1)]
     let pictures = try ExportPlan(input: movie, asset: pgsAsset, options: options).task(tools: tools, service: service).run(runner, { _ in })
     let expectedPNG = root.appendingPathComponent("sdr-reference.png")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-ss", "1", "-i", movie.path, "-map", "0:v:0",
-        "-map_metadata", "-1", "-map_chapters", "-1", "-frames:v", "1", "-compression_level", "3", "-update", "1", expectedPNG.path]),
-        job: "PNG reference", stage: "fixture")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-ss", "1", "-i", movie.path, "-map", "0:v:0",
+        "-map_metadata", "-1", "-map_chapters", "-1", "-frames:v", "1", "-compression_level", "3", "-update", "1", expectedPNG.path])
     try expect(pictures.count == 1 && (try Data(contentsOf: pictures[0]) == Data(contentsOf: expectedPNG)),
                "SDR PNG at the selected time matches independent FFmpeg")
     options.kinds = [.rpu, .hevc, .srt]
     let missing = try ExportPlan(input: sup, asset: nil, options: options)
     try expect(missing.items.isEmpty && missing.skipped.count == 3, "missing export types have individual reasons")
-    options.kinds = [.l5]; options.sampleSeconds = .nan; options.maximumY = -1; options.fps = "invalid"
-    try expect(try ExportPlan(input: referenceRPU, asset: nil, options: options).items.count == 1, "unselected export options do not block a full L5 export")
     try expect(ExportPlan.autoPictureTimes(duration: 2403.9) == [.seconds(600), .seconds(1201), .seconds(1802)]
                && ExportPlan.autoPictureTimes(duration: 0.3) == [.seconds(0), .seconds(0), .seconds(0)],
                "PNG Auto captures 25%, 50% and 75% of the video in whole seconds")
-    try expect(try FileStamp(source) == original, "Export never modifies the movie source")
     let replaced = try Data(contentsOf: movie); try replaced.write(to: movie, options: .atomic)
     options.kinds = [.png]; options.sampleSeconds = nil; options.fps = ""; options.pictureTimes = [.seconds(1)]
     do {
@@ -204,7 +223,6 @@ func checkExports(_ root: URL, source: URL, referenceRPU: URL, service: RPUServi
         throw DoviRemuxerError("Stale metadata accepted")
     } catch let error as DoviRemuxerError { try expect(error.message.contains("Reload the file"), "replacement before submission cannot export tracks using stale metadata") }
     try checkMP4Subtitles(root, video: video, tools: tools, service: service, runner: runner)
-    print("✓ Real multi-export, shared reads, original RPU, BL/EL, MP3, L5, topsubs and independent resume passed.")
 }
 
 func checkMP4Subtitles(_ root: URL, video: URL, tools: Tools, service: RPUService, runner: ToolRunner) throws {
@@ -212,9 +230,9 @@ func checkMP4Subtitles(_ root: URL, video: URL, tools: Tools, service: RPUServic
     try "1\n00:00:00,000 --> 00:00:01,000\n<i>Zażółć gęślą jaźń</i>\n\n".write(to: polish, atomically: true, encoding: .utf8)
     try "1\n00:00:00,000 --> 00:00:01,000\nHello world\n\n".write(to: english, atomically: true, encoding: .utf8)
     let movie = root.appendingPathComponent("Captions.2024.mp4")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", video.path, "-i", polish.path, "-i", english.path,
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-i", video.path, "-i", polish.path, "-i", english.path,
         "-map", "0:v:0", "-map", "1:s:0", "-map", "2:s:0", "-c:v", "copy", "-c:s", "mov_text",
-        "-metadata:s:s:0", "language=pol", "-metadata:s:s:1", "language=eng", movie.path]), job: "MP4 subtitles", stage: "fixture")
+        "-metadata:s:s:0", "language=pol", "-metadata:s:s:1", "language=eng", movie.path])
     let asset = try Inspector(tools: tools, temp: root).inspect(movie, runner: runner)
     let tracks = asset.tracks.filter { $0.kind == .subtitles }
     try expect(tracks.count == 2 && tracks.allSatisfy { $0.codec == "mov_text" }, "MP4 contains actual timed-text tracks")

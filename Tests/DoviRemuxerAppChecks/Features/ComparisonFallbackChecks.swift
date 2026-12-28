@@ -39,7 +39,7 @@ extension DoviRemuxerAppChecks {
         try expect(info.error == nil && info.comparisonItem(b)?.shiftFallback == false && FileStamp(info.comparisonItem(b)!.normalized) == manual,
                    "An explicit shift keeps its current processed artifact when fallback is disabled")
 
-        for (queued, storageChange) in [(false, false), (true, false), (true, true)] {
+        try await concurrently([(false, false), (true, false), (true, true)]) { (queued, storageChange) in
             let directory = root.appendingPathComponent("comparison-policy-\(queued)-\(storageChange)")
             let (gated, gate) = try gatedModel(configured, tool: "dovi_tool", root: directory)
             defer { gate.release() }

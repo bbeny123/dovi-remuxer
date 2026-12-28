@@ -20,11 +20,11 @@ func checkL6SourcePrefetch(_ root: URL, base: URL, donor: URL, baseL6: L6Metadat
     var options = RPUFixOptions()
     options.l5Mode = .keep; options.l6Mode = .constant; options.l6 = baseL6
     options.firstCut = false; options.edgeCuts = false; options.lastCut = false
-    let events = Mutex<[LogEvent]>([])
+    let events = Recorder<LogEvent>()
     let fixed = try service.fixed(unchanged, base: unchanged, donor: nil, options: options, runner: runner,
-        log: { event in events.withLock { $0.append(event) } })
+        log: events.fullLog)
     try expect(try FileStamp(fixed.rpu) == original, "Matching Constant L6 preserves the original RPU without editing")
-    try expect(!events.withLock { $0.contains { $0.level == .command && $0.tool == "dovi_tool" && $0.message.contains("export") } },
+    try expect(!events.values.contains { $0.level == .command && $0.tool == "dovi_tool" && $0.message.contains("export") },
                "Unchanged Constant L6 with Keep L5 uses only the summary, without exporting metadata")
 }
 

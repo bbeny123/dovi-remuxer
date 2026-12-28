@@ -19,6 +19,13 @@ final class PublishedFileReplacement: Sendable {
         do { let file = try file(); try Data(contentsOf: file).write(to: file, options: .atomic) }
         catch { state.withLock { $0.error = error.localizedDescription } }
     }
+    /// Runs a job whose file is replaced with an identical copy. The job must stop without writing `output`.
+    func expectRejection(output: URL? = nil, _ message: String, _ job: (@escaping LogSink) throws -> Void) throws {
+        var failure: Error?
+        do { try job(observe) } catch { failure = error }
+        try expect(succeeded, "The file is replaced during \(stage): \(failure?.localizedDescription ?? "no error")")
+        try expect(failure != nil && output.map { !FileManager.default.fileExists(atPath: $0.path) } != false, message)
+    }
 }
 
 func checkPublishedHybridIdentity(_ root: URL, source: URL, rpu: URL, tools: Tools, runner: ToolRunner) throws {
@@ -30,7 +37,7 @@ func checkPublishedHybridIdentity(_ root: URL, source: URL, rpu: URL, tools: Too
         let service = RPUService(tools: tools, temp: configuration.tempURL)
         let raw = folder.appendingPathComponent("DV.hevc"), base = folder.appendingPathComponent("Base.mkv")
         try service.inject(rpu, into: source, output: raw, source: source, runner: runner)
-        _ = try runner.run(ToolCommand(tools["mkvmerge"], ["--quiet", "-o", base.path, "--default-duration", "0:24fps", "=" + raw.path], allowedExitCodes: [0, 1]), job: "Fixture", stage: "Fixture")
+        try runner.media(tools["mkvmerge"], ["--quiet", "-o", base.path, "--default-duration", "0:24fps", "=" + raw.path])
         let asset = try Inspector(tools: tools, temp: configuration.tempURL).inspect(base, runner: runner)
         var options = HybridOptions(input: base, configuration: configuration)
         options.output = .mkv; options.fix.l5Mode = .manual; options.fix.area = ActiveArea(top: 2, bottom: 2, left: 0, right: 0)
@@ -40,16 +47,12 @@ func checkPublishedHybridIdentity(_ root: URL, source: URL, rpu: URL, tools: Too
         let recipe = kind == .baseHEVC ? try plan.baseHEVCRecipe(planRecipe, losesEL: false) : planRecipe
         let file = try store.path(kind, recipe: recipe)
         let replacement = PublishedFileReplacement(file, stage: stage)
-        var rejected = false, failure: String?
-        do {
+        try replacement.expectRejection(output: plan.outputFiles()[0], "A replacement \(kind.title) cannot become the final movie") { observe in
             _ = try HybridJob(plan: plan, tools: tools, service: service, runner: runner) { event in
                 // The shared extraction can publish timestamps before the Base HEVC.
-                if kind != .baseHEVC || FileManager.default.fileExists(atPath: file.path) { replacement.observe(event) }
+                if kind != .baseHEVC || FileManager.default.fileExists(atPath: file.path) { observe(event) }
             }.run()
         }
-        catch { rejected = true; failure = error.localizedDescription }
-        try expect(replacement.succeeded, "Fresh \(kind.title) reaches publication: \(failure ?? "no error")")
-        try expect(rejected && !manager.fileExists(atPath: try plan.outputFiles()[0].path), "A replacement \(kind.title) cannot become the final movie")
         try expect(try store.candidates(kind, recipe: recipe).allSatisfy { !$0.verified }, "Publication cannot bless a replacement with the produced artifact's metadata")
     }
 }
@@ -69,35 +72,18 @@ func checkPublishedGenerateIdentity(_ root: URL, source: URL, tools: Tools, runn
         options.remux.outputDirectory = folder.appendingPathComponent("output"); options.remux.createSubfolder = false
         let plan = try GeneratePlan(source: base, options: options)
         let store = try WorkingFileStore(source: base, output: options.remux.outputDirectory, temp: configuration.tempURL, options: options.remux.workingFiles)
-        // ProRes names include provenance; find the published MOV in this fixture’s namespace.
-        let temp = configuration.tempURL
-        let replaced = Mutex(false), mutationError = Mutex<String?>(nil)
-        let log: LogSink = { event in
-            guard event.level == .success, event.stage == stage,
-                  replaced.withLock({ value in if value { return false }; value = true; return true }) else { return }
-            do {
-                let file: URL
-                if stage == "Generated RPU" { file = try store.path(.generatedRPU, recipe: plan.workingRecipe()) }
-                else {
-                    let files = FileManager.default.enumerator(at: TemporaryStorage.namespace(temp), includingPropertiesForKeys: nil)!
-                    guard let movie = files.compactMap({ $0 as? URL }).first(where: { $0.pathExtension == "mov" }) else { throw DoviRemuxerError("No published MOV") }
-                    file = movie
-                }
-                try Data(contentsOf: file).write(to: file, options: .atomic)
-            } catch { mutationError.withLock { $0 = error.localizedDescription } }
-        }
+        // ProRes names include provenance; find the published MOV in this fixture's namespace.
+        let replacement = try stage == "ProRes" ? PublishedFileReplacement(stage: stage) { try publishedArtifact(in: folder, containing: ".mov") }
+            : PublishedFileReplacement(store.path(.generatedRPU, recipe: plan.workingRecipe()), stage: stage)
         let service = RPUService(tools: tools, temp: configuration.tempURL)
-        var rejected = false, failure: String?
-        do { _ = try GenerateJob(plan: plan, tools: tools, service: service, configuration: configuration, runner: runner, log: log).run() }
-        catch { rejected = true; failure = error.localizedDescription }
-        try expect(replaced.withLock { $0 } && mutationError.withLock { $0 == nil }, "Fresh \(stage) reaches publication: \(failure ?? "no error")")
-        try expect(rejected && !manager.fileExists(atPath: try plan.outputURL().path), "A replacement \(stage) cannot publish the generated result")
+        try replacement.expectRejection(output: plan.outputURL(), "A replacement \(stage) cannot publish the generated result") {
+            _ = try GenerateJob(plan: plan, tools: tools, service: service, configuration: configuration, runner: runner, log: $0).run()
+        }
         try expect(try store.candidates(.generatedRPU, recipe: plan.workingRecipe()).allSatisfy { !$0.verified }, "A replacement cannot acquire the generated recipe")
     }
 }
 
 func checkPublishedExportIdentity(_ root: URL, source: URL, asset: MediaAsset, tools: Tools, runner: ToolRunner) throws {
-    let manager = FileManager.default
     var configuration = Configuration(); configuration.tempDirectory = root.appendingPathComponent("published-export-temp").path
     let service = RPUService(tools: tools, temp: configuration.tempURL)
     var options = ExportOptions(configuration: configuration)
@@ -106,19 +92,15 @@ func checkPublishedExportIdentity(_ root: URL, source: URL, asset: MediaAsset, t
     let plan = try ExportPlan(input: source, asset: asset, options: options)
     let full = plan.items.first { $0.kind == .hevc }!.output, rpu = plan.items.first { $0.kind == .rpu }!.output
     let replacement = PublishedFileReplacement(full, stage: "Streams")
-    var rejected = false, failure: String?
-    do { _ = try plan.task(tools: tools, service: service).run(runner, replacement.observe) }
-    catch { rejected = true; failure = error.localizedDescription }
-    try expect(replacement.succeeded, "Full HEVC reaches the dependent RPU export: \(failure ?? "no error")")
-    try expect(rejected && !manager.fileExists(atPath: rpu.path), "Export cannot derive source RPU from a replaced Full HEVC")
+    try replacement.expectRejection(output: rpu, "Export cannot derive source RPU from a replaced Full HEVC") {
+        _ = try plan.task(tools: tools, service: service).run(runner, $0)
+    }
     options.kinds = [.rpu]
     let fallback = try ExportPlan(input: source, asset: asset, options: options)
-    let commands = Mutex<[String]>([])
-    let files = try fallback.task(tools: tools, service: service).run(runner) { event in
-        if event.level == .command { commands.withLock { $0.append(event.message) } }
-    }
-    try expect(files == [rpu] && commands.withLock { $0.contains { $0.contains(source.path) && $0.contains("extract-rpu") }
-                                                   && !$0.contains { $0.contains(full.path) } },
+    let commands = Recorder<String>()
+    let files = try fallback.task(tools: tools, service: service).run(runner, commands.log)
+    try expect(files == [rpu] && commands.values.contains { $0.contains(source.path) && $0.contains("extract-rpu") }
+                                                   && !commands.values.contains { $0.contains(full.path) },
                "An unselected, replaced Full HEVC is ignored and RPU comes from the source")
 }
 
@@ -140,15 +122,14 @@ func checkPublishedFELIdentity(_ root: URL, source: URL, tools: Tools, configura
         let layer = try store.path(.felLayers, recipe: plan.felLayerRecipe(), component: component)
         let replacement = PublishedFileReplacement(layer, stage: "ProRes")
         let service = RPUService(tools: tools, temp: configuration.tempURL)
-        var rejected = false, failure: String?
-        do { _ = try plan.task(tools: tools, service: service, configuration: configuration).run(runner, replacement.observe) }
-        catch { rejected = true; failure = error.localizedDescription }
-        try expect(replacement.succeeded, "FEL \(component) reaches replacement: \(failure ?? "no error")")
+        let output = try plan.outputURL()
+        func generate(_ log: @escaping LogSink) throws { _ = try plan.task(tools: tools, service: service, configuration: configuration).run(runner, log) }
         if component == "BL" {
-            try expect(rejected && !manager.fileExists(atPath: try plan.outputURL().path), "Generate cannot inject analysis from the old render into a replacement BL")
+            try replacement.expectRejection(output: output, "Generate cannot inject analysis from the old render into a replacement BL", generate)
             try expect(try store.candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(losesEL: true)).allSatisfy { !$0.verified }, "A BL changed after rendering cannot be registered under the old recipe")
         } else {
-            try expect(!rejected && manager.fileExists(atPath: try plan.outputURL().path), "A completed FEL render does not need its discarded EL for later injection: \(failure ?? "no error")")
+            try generate(replacement.observe)
+            try expect(replacement.succeeded && manager.fileExists(atPath: output.path), "A completed FEL render does not need its discarded EL for later injection")
             try expect(manager.fileExists(atPath: layer.path), "Cleanup preserves a replaced EL it no longer owns")
             let indexes = manager.enumerator(at: folder, includingPropertiesForKeys: nil)!.compactMap { $0 as? URL }.filter { $0.pathExtension == "ffindex" }
             try expect(indexes.isEmpty, "Successful rendering removes the original private EL index after EL replacement")

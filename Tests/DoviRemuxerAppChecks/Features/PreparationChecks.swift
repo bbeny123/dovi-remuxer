@@ -97,7 +97,7 @@ extension DoviRemuxerAppChecks {
         print("PASS: Quick/Full shift, full-RPU preference, sample separation and explicit manual replacement")
     }
     @MainActor static func checkReplacementCancellation(context: RemuxModel, root: URL, rpu: URL) async throws {
-        let local = RemuxModel(), queue = JobQueue()
+        let local = RemuxModel()
         var configuration = context.configuration
         configuration.tempDirectory = root.appendingPathComponent("replacement-cancellation").path
         configuration.tools["ffprobe"] = root.appendingPathComponent("gate-ffprobe.py").path

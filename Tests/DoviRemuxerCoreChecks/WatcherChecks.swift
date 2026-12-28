@@ -1,6 +1,5 @@
 import Foundation
 import DoviRemuxerCore
-import Synchronization
 
 /// dovi_tool stops reading early here, which breaks FFmpeg's pipe. That still means there is no RPU.
 func checkHDR10Sample(_ root: URL) throws {
@@ -78,17 +77,17 @@ func checkWatcher(_ root: URL, source: URL, rpu: URL, service: RPUService, runne
                && CMStatistics(summary: service.summary(tail, runner: runner)) == mixedCM,
                "Real mixed RPU classification depends on CM counts rather than the position of the CM4 frames")
     var options = WatcherOptions(); options.sample = 0.2
-    let commands = Mutex<[LogEvent]>([])
+    let commands = Recorder<LogEvent>()
     let value = try Watcher.probe(source, options: options, tools: service.tools, runner: ToolRunner(timeout: 5)) { event in
-        if event.level == .command { commands.withLock { $0.append(event) } }
+        if event.level == .command { commands.append(event) }
     }
     try expect(value.complete && value.summary?.profile == summary.profile && value.cm?.label(threshold: options.cm40Threshold) == "CM 4.0", "bounded pipe reads a complete real DV sample with the original profile")
-    try expect(commands.withLock { events in
-        events.filter { $0.stage == "Watcher DV" && $0.message.contains(" info -s ") }.count == 1
-            && !events.contains { $0.message.contains(" export ") || $0.message.contains(" info -f ") }
-    }, "Watcher uses one summary without dumping or inspecting individual RPU frames")
+    let probes = commands.values
+    try expect(probes.count { $0.stage == "Watcher DV" && $0.message.contains(" info -s ") } == 1
+               && !probes.contains { $0.message.contains(" export ") || $0.message.contains(" info -f ") },
+               "Watcher uses one summary without dumping or inspecting individual RPU frames")
     let plain = root.appendingPathComponent("watcher-no-dv.hevc")
-    _ = try runner.run(ToolCommand(service.tools["ffmpeg"], ["-v", "error", "-i", source.path, "-map", "0:v:0", "-t", "0.4", "-c:v", "copy", "-bsf:v", "filter_units=remove_types=62|63", plain.path]), job: "fixture", stage: "fixture")
+    try runner.media(service.tools["ffmpeg"], ["-v", "error", "-i", source.path, "-map", "0:v:0", "-t", "0.4", "-c:v", "copy", "-bsf:v", "filter_units=remove_types=62|63", plain.path])
     let negative = try Watcher.probe(plain, options: options, tools: service.tools, runner: ToolRunner(timeout: 5))
     try expect(negative.complete && negative.summary == nil && negative.cm == nil && negative.videoFrames > 0,
                "a complete non-DV HEVC prefix is a valid sample-scoped negative result")
@@ -100,15 +99,15 @@ func checkWatcher(_ root: URL, source: URL, rpu: URL, service: RPUService, runne
     try expect(try FileManager.default.contentsOfDirectory(atPath: TemporaryStorage.namespace(root).path).sorted() == working,
                "A failed sample leaves nothing in the working directory")
     let variableRate = root.appendingPathComponent("watcher-vfr.mkv")
-    _ = try runner.run(ToolCommand(service.tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=30:duration=8",
+    try runner.media(service.tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=30:duration=8",
         "-vf", "select='gte(t,2)+not(mod(n,3))'", "-fps_mode", "vfr", "-c:v", "libx265",
-        "-x265-params", "pools=1:frame-threads=1:log-level=error", variableRate.path]), job: "fixture", stage: "fixture")
+        "-x265-params", "pools=1:frame-threads=1:log-level=error", variableRate.path])
     options.sample = 2
     let variableSample = try Watcher.probe(variableRate, options: options, tools: service.tools, runner: ToolRunner(timeout: 5))
     try expect(variableSample.complete && variableSample.cm == nil, "a low frame rate at the start of a VFR video still covers the full two-second sample")
     let rawFilmRate = root.appendingPathComponent("watcher-film-rate.hevc")
-    _ = try runner.run(ToolCommand(service.tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=24000/1001:duration=3",
-        "-c:v", "libx265", "-x265-params", "pools=1:frame-threads=1:log-level=error", rawFilmRate.path]), job: "fixture", stage: "fixture")
+    try runner.media(service.tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=24000/1001:duration=3",
+        "-c:v", "libx265", "-x265-params", "pools=1:frame-threads=1:log-level=error", rawFilmRate.path])
     let filmRateSample = try Watcher.probe(rawFilmRate, options: options, tools: service.tools, runner: ToolRunner(timeout: 5))
     try expect(filmRateSample.complete && filmRateSample.cm == nil && filmRateSample.videoFrames >= 48,
                "a complete raw HEVC sample uses the film rate and reports no RPU instead of an incomplete sample")

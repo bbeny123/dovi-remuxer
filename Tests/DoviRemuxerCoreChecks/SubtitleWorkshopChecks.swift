@@ -130,5 +130,5 @@ func checkSubtitleWorkshop() throws {
     try expect(restored.subtitleNormalization == configuration.subtitleNormalization, "Global subtitle normalization preferences survive restart")
     try expect(restored.subtitleComparison == configuration.subtitleComparison, "Global Ignore defaults survive restart")
     try expect(!restored.subtitleOffsetsFollowShift, "A disabled subtitle offset preference survives restart")
-    print("Subtitle workshop core checks passed")
+    print("✓ Subtitle workshop rules passed.")
 }

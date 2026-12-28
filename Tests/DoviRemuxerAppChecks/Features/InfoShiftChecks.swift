@@ -104,7 +104,7 @@ extension DoviRemuxerAppChecks {
         let base = root.appendingPathComponent("Partial shift Base.bin"), donor = root.appendingPathComponent("Partial shift Donor.bin")
         try FileManager.default.copyItem(at: cuts, to: base)
         try FileManager.default.copyItem(at: partial, to: donor)
-        let hybrid = HybridModel(configuration: context.configuration), queue = JobQueue()
+        let hybrid = HybridModel(configuration: context.configuration)
         hybrid.load(base: base, donor: donor, context: context)
         try await waitUntil { !hybrid.busy }
         hybrid.setOperation(.transfer); hybrid.options.output = .rpu

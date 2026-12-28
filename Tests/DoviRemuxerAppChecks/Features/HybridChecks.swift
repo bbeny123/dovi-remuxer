@@ -9,7 +9,6 @@ extension DoviRemuxerAppChecks {
         guard let tools = context.tools else { throw DoviRemuxerError("Hybrid media checks require tools") }
         let service = context.rpuServiceFor(tools, temp: context.configuration.tempURL)
         let rpu = try await Task.detached { try service.extract(source, sampleSeconds: 2, runner: ToolRunner()) }.value
-        try await checkSharedShifts(context: context, root: root, rpu: rpu)
         context.session.clear(types: InfoModel.types)
         context.session.add([source])
         context.session.setDonor(rpu)
@@ -101,7 +100,7 @@ extension DoviRemuxerAppChecks {
                    "A sample uses a full RPU file without extracting its prefix")
         print("PASS: per-source RPU extraction, matching sample badges and no duplicate queue work")
     }
-    @MainActor private static func checkSharedShifts(context: RemuxModel, root: URL, rpu: URL) async throws {
+    @MainActor static func checkSharedShifts(context: RemuxModel, root: URL, rpu: URL) async throws {
         let info = InfoModel(), hybrid = HybridModel(configuration: context.configuration)
         let donor = root.appendingPathComponent("shared-shift-donor.bin"), other = root.appendingPathComponent("shared-shift-other.bin")
         try FileManager.default.copyItem(at: rpu, to: donor); try FileManager.default.copyItem(at: rpu, to: other)

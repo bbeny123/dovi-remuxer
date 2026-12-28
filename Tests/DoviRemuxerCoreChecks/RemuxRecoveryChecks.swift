@@ -8,17 +8,15 @@ func checkDeletedRemuxOutput(_ root: URL, asset: MediaAsset, tools: Tools, runne
     request.options.outputDirectory = root.appendingPathComponent("deleted-remux-output"); request.options.format = .mkv
     request = try request.identifyForMKV(tools: tools, runner: runner)
     let plan = try request.plan()
-    let version = try runner.run(ToolCommand(tools["mkvmerge"], ["--version"]), job: "Remux recovery", stage: "Fixture", capture: true)
+    let version = try runner.media(tools["mkvmerge"], ["--version"])
     let muxer = String(decoding: version, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     let expected = ApplicationIdentity.writingApplication + " + " + muxer
     func writer() throws -> String {
-        let data = try runner.run(ToolCommand(tools["mediainfo"], ["--Inform=General;%Encoded_Application%", plan.output.path]),
-                                  job: "Remux recovery", stage: "Metadata", capture: true)
+        let data = try runner.media(tools["mediainfo"], ["--Inform=General;%Encoded_Application%", plan.output.path])
         return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
     func videoHash() throws -> Data {
-        try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", plan.output.path, "-map", "0:v:0", "-c:v", "copy", "-f", "hash", "-hash", "sha256", "-"]),
-                       job: "Remux recovery", stage: "Video hash", capture: true)
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-i", plan.output.path, "-map", "0:v:0", "-c:v", "copy", "-f", "hash", "-hash", "sha256", "-"])
     }
     let job = RemuxJob(tools: tools, runner: runner)
     _ = try job.run(request)
@@ -28,6 +26,15 @@ func checkDeletedRemuxOutput(_ root: URL, asset: MediaAsset, tools: Tools, runne
     _ = try job.run(request)
     try expect(try writer() == expected && videoHash() == hash,
                "Recreating a deleted completed MKV reapplies writing metadata without changing video packets")
+    // The user can edit a finished movie, for example its tags.
+    let file = try FileHandle(forWritingTo: plan.output)
+    try file.seekToEnd(); try file.write(contentsOf: Data([0])); try file.close()
+    let edited = try FileStamp(plan.output)
+    do { try plan.checkExistingOutput(); throw NSError(domain: "Edited movie accepted as the job's output", code: 1) }
+    catch is RemuxConflict { }
+    do { _ = try job.run(request); throw NSError(domain: "Edited movie reused or replaced", code: 1) }
+    catch is DoviRemuxerError { }
+    try expect(try FileStamp(plan.output) == edited, "A repeated remux leaves a movie edited by the user untouched")
 }
 
 func checkPreparedRemuxRecovery(_ root: URL, asset: MediaAsset, tools: Tools, runner: ToolRunner) throws {

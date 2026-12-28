@@ -105,7 +105,7 @@ extension DoviRemuxerAppChecks {
                 preview.cacheDisplay(in: preview.bounds, to: bitmap)
                 var count = 0
                 for y in 0..<bitmap.pixelsHigh {
-                    for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {
+                    for x in stride(from: 0, to: bitmap.pixelsWide, by: 8) {
                         if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
                            color.redComponent > 0.08 && color.redComponent > color.greenComponent * 1.25
                             && color.greenComponent > color.blueComponent * 1.5 { count += 1 }

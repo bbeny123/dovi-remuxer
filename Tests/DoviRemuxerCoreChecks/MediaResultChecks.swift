@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import DoviRemuxerCore
 
 /// Open-GOP 23.976 fps video larger than a pipe buffer, with and without Dolby Vision.
@@ -26,15 +25,14 @@ private struct ResultFixture {
     }
 
     @discardableResult func run(_ tool: String, _ arguments: [String]) throws -> Data {
-        try runner.run(ToolCommand(tools[tool], arguments, allowedExitCodes: tool == "mkvmerge" ? [0, 1] : [0]), job: "Media results", stage: "Fixture", capture: true)
+        try runner.media(tools[tool], arguments)
     }
     func mkvmerge(_ output: URL, _ video: URL, _ others: URL...) throws {
         try run("mkvmerge", ["-o", output.path, "--default-duration", "0:24000/1001fps", "=" + video.path] + others.map(\.path))
     }
     func inspect(_ file: URL) throws -> MediaAsset { try Inspector(tools: tools, temp: config.tempURL).inspect(file, runner: runner) }
     func times(_ file: URL, _ stream: String) throws -> [Double] {
-        let data = try run("ffprobe", ["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time", "-of", "csv=p=0", file.path])
-        return String(decoding: data, as: UTF8.self).split { $0 == "\n" || $0 == "," }.compactMap { Double($0) }.sorted()
+        try presentationTimes(file, stream: stream, tools, runner)
     }
     func start(_ file: URL, _ stream: String) throws -> Double { try times(file, stream).first ?? .nan }
     func hybrid(_ base: URL, donor: URL, output: HybridOutput, tracks: [Track] = [], log: @escaping LogSink = { _ in }) throws -> URL {
@@ -53,13 +51,13 @@ func checkHybridResults(_ root: URL) throws {
     let copy = root.appendingPathComponent("HDR10 for RPU.mkv")
     try FileManager.default.copyItem(at: fixture.base, to: copy)
     for (base, output) in [(fixture.base, HybridOutput.mkv), (copy, .rpu), (fixture.raw, .hevc)] {
-        let reads = Mutex<[String]>([])
+        let reads = Recorder<String>()
         let result = try fixture.hybrid(base, donor: fixture.dv, output: output) { event in
-            if event.level == .command, event.source == base, event.message.contains("-map 0:V:0"), !event.message.contains("extract-rpu"), !event.message.contains("-frames:v 1 ") { reads.withLock { $0.append(event.message) } }
+            if event.level == .command, event.source == base, event.message.contains("-map 0:V:0"), !event.message.contains("extract-rpu"), !event.message.contains("-frames:v 1 ") { reads.append(event.message) }
         }
         let rpu = try service.extract(result, runner: runner)
         try expect(try service.summary(rpu, runner: runner).frames == ResultFixture.frames, "An HDR10 \(base.pathExtension) Base takes the whole Donor RPU as \(output)")
-        try expect(reads.withLock { $0.count } == 1, "Checking an HDR10 Base for RPU leaves one full read: \(reads.withLock { $0 })")
+        try expect(reads.values.count == 1, "Checking an HDR10 Base for RPU leaves one full read: \(reads.values)")
     }
 
     let hlg = root.appendingPathComponent("hlg.hevc"), dv84 = root.appendingPathComponent("dv84.hevc"), donor84 = root.appendingPathComponent("P8.4.mkv")

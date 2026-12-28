@@ -15,40 +15,40 @@ def run(command, timeout=120, **kwargs):
 
 # Longest first, so that they do not extend the end of a full run.
 SUITES = {
+    "models": "models without native controls: working files, deferred reads, subtitle previews",
     "subtitles": "subtitle workshop",
-    "models": "models without native controls: submission, shared sources, working files",
-    "model-sessions": "models when tools, sources or settings change during a read",
-    "hybrid-l5": "L5 inspection in Hybrid and Remux",
-    "info": "Info workspace with real reports, cuts and plots",
-    "settings": "saved defaults, Settings layout, cleanup and working directories",
     "remux": "Remux workspace from drops to real output, command previews",
+    "hybrid-l5": "L5 inspection in Hybrid and Remux",
+    "model-sources": "sources shared, replaced or changed between workspaces",
+    "model-sessions": "models when tools, sources or settings change during a read",
+    "sources": "source expansion, shared analysis and folder discovery",
+    "settings": "saved defaults, Settings layout, cleanup and working directories",
     "check": "Check workspace, automatic checks and freshness",
     "hybrid": "Hybrid and Generate journeys with real output",
-    "l5": "L5 detection, samples and preview",
-    "sources": "source expansion, shared analysis and folder discovery",
-    "info-layout": "Info placeholders, plots menu and RPU Compare",
     "queue": "queue, cancellation and quitting",
+    "info": "Info workspace with real reports, cuts and plots",
+    "l5": "L5 detection, samples and preview",
+    "export": "Export workspace and review",
+    "info-layout": "Info placeholders, plots menu and RPU Compare",
+    "hybrid-tracks": "Hybrid tracks, chapters and replacement cancellation",
     "remux-rpu": "Remux RPU rules on a generated DV8 movie",
     "watcher": "Watcher",
-    "hybrid-tracks": "Hybrid tracks, chapters and replacement cancellation",
-    "export": "Export workspace and review",
     "log": "log size, scrolling and Follow",
+    "hover-help": "hover help",
     "background": "background work on real Dolby Vision media",
 }
-# The only suite that needs the real pointer and focus, so it runs alone at the end.
-POINTER_SUITE = "hover-help"
 NO_FIXTURES = {"log", "hover-help", "remux-rpu"}
 
 repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(
     description="Check the real SwiftUI app with isolated media fixtures (debug build, unlocked macOS desktop).",
     formatter_class=argparse.RawDescriptionHelpFormatter,
-    epilog="Suites:\n" + "\n".join(f"  {name:15} {text}" for name, text in {**SUITES, POINTER_SUITE: "hover help; moves the real pointer and takes focus"}.items()))
-parser.add_argument("suites", nargs="*", metavar="SUITE", choices=[*SUITES, POINTER_SUITE, []], help="Suites to run; all of them by default.")
+    epilog="Suites:\n" + "\n".join(f"  {name:15} {text}" for name, text in SUITES.items()))
+parser.add_argument("suites", nargs="*", metavar="SUITE", choices=[*SUITES, []], help="Suites to run; all of them by default.")
 parser.add_argument("--temp-root", type=Path, required=True)
 parser.add_argument("--sample", type=Path, help="Real DV movie (read only). Without it, checks of real Dolby Vision media are skipped and listed.")
 parser.add_argument("--build-root", type=Path, default=Path(os.environ.get("DOVI_REMUXER_BUILD_ROOT") or repo / ".build"))
-parser.add_argument("--jobs", type=int, default=5, help="Suites to run at a time.")
+parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count()), help="Suites to run at a time.")
 parser.add_argument("--snapshots", action="store_true", help="Save window images beside the test binary.")
 args = parser.parse_args()
 build_root = args.build_root.resolve()
@@ -75,7 +75,7 @@ if not binary.exists() or not stamp.exists() or stamp.read_text() != fingerprint
     output_map.write_text(json.dumps(outputs | {"": {"swift-dependencies": str(intermediates / "module.swiftdeps")}}))
     run(["swiftc", "-j", str(os.cpu_count()), "-incremental", "-enable-batch-mode", "-output-file-map", output_map,
          "-target", "arm64-apple-macos15.0", "-parse-as-library", "-module-name", "DoviRemuxerAppChecks",
-         "-module-cache-path", build_root / "modules", "-I", build / "Modules", *sources, *objects, "-o", binary])
+         "-module-cache-path", build_root / "modules", "-I", build / "Modules", *sources, *objects, "-o", binary], timeout=600)
     stamp.write_text(fingerprint)
 
 def prepare_media_fixtures(root):
@@ -185,12 +185,9 @@ def attempt(suite):
         return False
 
 
-suites = args.suites or [*SUITES, POINTER_SUITE]
-parallel = [suite for suite in SUITES if suite in suites]
+suites = [suite for suite in SUITES if suite in args.suites] or list(SUITES)
 with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-    results = dict(zip(parallel, pool.map(attempt, parallel)))
-if POINTER_SUITE in suites:
-    results[POINTER_SUITE] = attempt(POINTER_SUITE)
+    results = dict(zip(suites, pool.map(attempt, suites)))
 if skipped:
     print("Skipped:\n" + "\n".join("  " + reason for reason in dict.fromkeys(skipped)), flush=True)
 if failures := [suite for suite, passed in results.items() if not passed]:

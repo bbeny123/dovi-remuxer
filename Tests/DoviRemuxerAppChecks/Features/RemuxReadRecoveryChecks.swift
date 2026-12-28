@@ -168,7 +168,7 @@ extension DoviRemuxerAppChecks {
         let retry = Task { try await context.readRemuxMetadata(tools: retryTools, runner: runner) }
         try await waitUntil { FileManager.default.fileExists(atPath: gate.entered.path) }
         context.analysis.cancel(); runner.cancel(); gate.release()
-        do { try await retry.value; throw DoviRemuxerError("Cancelled metadata retry completed") }
+        do { _ = try await retry.value; throw DoviRemuxerError("Cancelled metadata retry completed") }
         catch is CancellationError { }
         try expect(context.remux.items[0].status == .failed && context.remux.items[0].error != nil
                    && context.remux.items[0].tracks == tracks && !context.canRun,

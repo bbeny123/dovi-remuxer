@@ -1,6 +1,5 @@
 import Foundation
 import DoviRemuxerCore
-import Synchronization
 
 func checkGeneratedVariableTiming(_ root: URL, source: URL, cuts: URL, tools: Tools) throws {
     let runner = ToolRunner(timeout: 45)
@@ -9,8 +8,8 @@ func checkGeneratedVariableTiming(_ root: URL, source: URL, cuts: URL, tools: To
     let times = [0, 42, 87, 124, 167, 224, 250, 292, 334, 372, 420, 459]
     try ("# timestamp format v2\n" + times.map(String.init).joined(separator: "\n") + "\n")
         .write(to: timestamps, atomically: true, encoding: .utf8)
-    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", base.path, "--default-duration", "0:24fps", "--timestamps",
-        "0:" + timestamps.path, "=" + source.path], allowedExitCodes: [0, 1]), job: "Generate timing", stage: "Fixture")
+    try runner.media(tools["mkvmerge"], ["-o", base.path, "--default-duration", "0:24fps", "--timestamps",
+        "0:" + timestamps.path, "=" + source.path])
     var configuration = Configuration()
     configuration.tempDirectory = root.appendingPathComponent("Generate VFR work").path
     let service = RPUService(tools: tools, temp: configuration.tempURL, configuration: configuration)
@@ -21,11 +20,7 @@ func checkGeneratedVariableTiming(_ root: URL, source: URL, cuts: URL, tools: To
     options.fix.l5Mode = .manual; options.fix.fixL6 = false
     options.remux.outputDirectory = root.appendingPathComponent("Generate timeline output")
     func packetTimes(_ url: URL) throws -> [Int] {
-        let data = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-select_streams", "v:0", "-show_entries",
-            "packet=pts_time", "-of", "csv=p=0", url.path]), job: "Generate timing", stage: "Verify", capture: true)
-        return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).compactMap {
-            Double($0).map { Int(($0 * 1000).rounded()) }
-        }.sorted()
+        try presentationTimes(url, tools, runner).map { Int(($0 * 1000).rounded()) }
     }
     let original = try packetTimes(base)
     try expect(original == times, "Generate fixture contains the intended variable frame intervals")
@@ -33,10 +28,10 @@ func checkGeneratedVariableTiming(_ root: URL, source: URL, cuts: URL, tools: To
         options.output = format; options.fps = fps
         options.remux.filename = format.rawValue + (fps.isEmpty ? "-auto" : "-explicit")
         let plan = try GeneratePlan(source: base, asset: asset, tracks: asset.tracks, options: options)
-        let commands = Mutex<[String]>([])
+        let commands = Recorder<String>()
         let record: LogSink = { event in
             if event.level == .command, event.source == base, event.tool?.hasPrefix("ffmpeg") == true {
-                commands.withLock { $0.append(event.message) }
+                commands.append(event.message)
             }
         }
         var savedBase: URL?
@@ -55,12 +50,12 @@ func checkGeneratedVariableTiming(_ root: URL, source: URL, cuts: URL, tools: To
             try expect(checkpoint?.verified == true && checkpoint?.owned == true,
                        "The Base HEVC captured with ProRes is ready to resume")
             savedBase = checkpoint?.url
-            let passes = commands.withLock { $0.filter { $0.contains("-c:v prores_ks") } }
+            let passes = commands.values.filter { $0.contains("-c:v prores_ks") }
             try expect(passes.count == 1 && passes[0].contains("-f hevc") && passes[0].contains("-f framecrc"),
                        "One FFmpeg input provides ProRes, Base HEVC and PTS")
             if let savedBase {
-                let expected = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", base.path, "-map", "0:V:0",
-                    "-c:v", "copy", "-f", "hevc", "-"]), job: "Generate timing", stage: "Verify", capture: true)
+                let expected = try runner.media(tools["ffmpeg"], ["-v", "error", "-i", base.path, "-map", "0:V:0",
+                    "-c:v", "copy", "-f", "hevc", "-"])
                 try expect(try Data(contentsOf: savedBase) == expected, "The combined pass preserves the Base HEVC bytes")
             }
         }
@@ -74,7 +69,7 @@ func checkGeneratedVariableTiming(_ root: URL, source: URL, cuts: URL, tools: To
             } catch is CancellationError {}
             try expect(try plan.resumeArtifacts().first?.kind == .muxMKV, "Generate saves a reusable MP4 mux input before cancellation")
         }
-        let beforeResume = commands.withLock { $0.count }
+        let beforeResume = commands.values.count
         var resumed = plan
         if savedBase != nil {
             var changed = options; changed.tuning = options.tuning == 0 ? 1 : 0
@@ -82,10 +77,10 @@ func checkGeneratedVariableTiming(_ root: URL, source: URL, cuts: URL, tools: To
         }
         let output = try GenerateJob(plan: resumed, tools: tools, service: service, configuration: configuration, runner: runner, log: record).run()[0]
         if format == .mkv, fps.isEmpty {
-            let extractions = commands.withLock { $0.filter { $0.contains("extract-rpu") } }
+            let extractions = commands.values.filter { $0.contains("extract-rpu") }
             try expect(extractions.count == 1 && extractions[0].contains("-t 2"),
                        "Generate finishes muxing HDR10 with only a short Base RPU probe")
-            try expect(commands.withLock { $0.dropFirst(beforeResume).allSatisfy { !$0.contains("-map 0:V:0") } },
+            try expect(commands.values.dropFirst(beforeResume).allSatisfy { !$0.contains("-map 0:V:0") },
                        "Resuming with another tuning uses the saved ProRes, copied Base and timestamps")
             try expect(savedBase.map { !FileManager.default.fileExists(atPath: $0.path) } == true,
                        "Successfully publishing Generate removes its temporary Base HEVC")
@@ -106,11 +101,11 @@ func checkGeneratedVariableTiming(_ root: URL, source: URL, cuts: URL, tools: To
     options.remux.filename = "Generate with Export"
     options.newProResID = UUID(); options.fps = ""
     let withExportPlan = try GeneratePlan(source: base, asset: asset, options: options)
-    let events = Mutex<[LogEvent]>([])
+    let events = Recorder<LogEvent>()
     let output = try withExportPlan.task(tools: tools, service: withExport, configuration: configuration).run(runner) { event in
-        events.withLock { $0.append(event) }
+        events.append(event)
     }[0]
-    let captured = events.withLock { $0 }
+    let captured = events.values
     let timing = captured.filter { $0.level == .command && $0.source == base && $0.message.contains("-f framecrc") }
     try expect(timing.count == 1 && timing[0].stage == "ProRes" && !timing[0].message.contains("-f hevc")
                && captured.contains { $0.level == .reused && $0.message.contains(exported.path) },
@@ -124,20 +119,16 @@ func checkGeneratedVariableTiming(_ root: URL, source: URL, cuts: URL, tools: To
 func checkGeneratedTransportTiming(_ root: URL, video: URL, cuts: GenerateCutsSource, reconstructFEL: Bool,
                                    tools: Tools, runner: ToolRunner, configuration defaults: Configuration = .init()) throws {
     func packetTimes(_ url: URL, stream: String) throws -> [Double] {
-        let data = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-select_streams", stream,
-            "-show_entries", "packet=pts_time", "-of", "json", url.path]), job: "Generate transport", stage: "Verify", capture: true)
-        let report = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        let packets = report?["packets"] as? [[String: Any]] ?? []
-        return packets.compactMap { ($0["pts_time"] as? String).flatMap(Double.init) }.sorted()
+        try presentationTimes(url, stream: stream, tools, runner)
     }
 
     // Both suffixes share one code path, so the slow FEL render checks one of them.
     for (suffix, format) in reconstructFEL ? [("m2ts", HybridOutput.mp4)] : [("ts", .mkv), ("m2ts", .mp4)] {
         let input = root.appendingPathComponent(video.deletingPathExtension().lastPathComponent + "." + suffix)
         let transport = suffix == "m2ts" ? ["-mpegts_m2ts_mode", "1"] : []
-        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-itsoffset", "0.125", "-i", video.path,
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-itsoffset", "0.125", "-i", video.path,
             "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=0.75", "-map", "0:V:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "ac3"]
-            + transport + [input.path]), job: "Generate transport", stage: "Fixture")
+            + transport + [input.path])
         var configuration = defaults
         configuration.tempDirectory = root.appendingPathComponent("Generate " + suffix + " work").path
         let service = RPUService(tools: tools, temp: configuration.tempURL, configuration: configuration)
@@ -153,13 +144,13 @@ func checkGeneratedTransportTiming(_ root: URL, video: URL, cuts: GenerateCutsSo
         options.fix.l5Mode = .manual; options.fix.fixL6 = false
         options.remux.outputDirectory = root.appendingPathComponent("Generate transport output")
         let plan = try GeneratePlan(source: input, asset: asset, tracks: tracks, options: options)
-        let timingCommands = Mutex<[String]>([])
+        let timingCommands = Recorder<String>()
         let output = try plan.task(tools: tools, service: service, configuration: configuration).run(runner) { event in
             if event.level == .command, event.source == input, event.message.contains("-f framecrc") {
-                timingCommands.withLock { $0.append(event.message) }
+                timingCommands.append(event.message)
             }
         }[0]
-        let commands = timingCommands.withLock { $0 }
+        let commands = timingCommands.values
         let sharedOutput = reconstructFEL ? "-f hevc pipe:1" : "-c:v prores_ks"
         try expect(commands.count == 1 && commands[0].contains(sharedOutput) && commands[0].contains("-f hevc"),
                    "Generate \(suffix) captures PTS in the same FFmpeg read as \(reconstructFEL ? "the FEL split" : "the ProRes and Base outputs")")

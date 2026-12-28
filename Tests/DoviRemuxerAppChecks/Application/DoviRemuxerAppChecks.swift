@@ -13,11 +13,10 @@ import DoviRemuxerCore
         let suite = CommandLine.arguments[2]
         // SwiftUI exposes controls to accessibility only in an app that started as a regular one.
         NSApplication.shared.setActivationPolicy(.regular)
-        // Hover help follows the real pointer, so only that suite takes focus. The others also leave the Dock at once.
-        let inBackground = suite != "hover-help"
-        if inBackground { SimulatedFocus.install() }
+        SimulatedFocus.install()
         Task { @MainActor in
-            if inBackground { NSApplication.shared.setActivationPolicy(.accessory) }
+            // Leave the Dock at once.
+            NSApplication.shared.setActivationPolicy(.accessory)
             do { try await run(suite: suite); exit(0) }
             catch { FileHandle.standardError.write(Data("FAIL: \(error)\n".utf8)); exit(1) }
         }
@@ -127,6 +126,7 @@ import DoviRemuxerCore
             try checkHybridDiskDraft(configuration: model.configuration, root: root)
             try await checkHybridReadRecovery(context: model, root: root)
             try await checkHDR10Replacement(context: model, root: root)
+            try await checkSharedShifts(context: modelCopy(model), root: root, rpu: RPUFixtures.file("profile8.bin"))
             try await checkHybridChangedTracks(context: model, root: root)
             try checkBlankOutputDirectories(context: model, root: root)
             try await checkHybridAttachmentRefresh(context: model, root: root)
@@ -173,6 +173,8 @@ import DoviRemuxerCore
             try await checkInfoFolders(root: root, a: a, b: b)
         case "models":
             try await checkModels(context: model, root: root)
+        case "model-sources":
+            try await checkModelSources(context: model, root: root)
         case "model-sessions":
             try await checkModelSessions(context: model, root: root)
         case "background":

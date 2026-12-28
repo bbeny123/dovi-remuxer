@@ -68,6 +68,12 @@ extension DoviRemuxerAppChecks {
         try await checkClippedSubtitleAnchors(context: context, root: root)
         try await checkCheckAvailabilityScope(context: context, root: root)
         try checkComparisonShiftRestoration(root: root)
+        print("PASS: working paths, deferred extraction, Donor detection and subtitle previews")
+    }
+
+    /// Sources shared, replaced or changed between workspaces.
+    @MainActor static func checkModelSources(context configured: RemuxModel, root: URL) async throws {
+        let context = modelCopy(configured)
         try await checkMetadataBatchDeadlines(context: context, root: root)
         try await checkDeferredInheritedSources(context: context, root: root)
         try await checkReplacedBatchSources(context: context, root: root)
@@ -77,7 +83,6 @@ extension DoviRemuxerAppChecks {
         try await checkRemuxL5SessionChanges(context: context, root: root)
         try await checkHybridSources(context: context, root: root)
         try await checkAutomaticCheckLifecycle(context: context, root: root)
-        print("PASS: working paths, deferred extraction, Donor detection, shared sources and subtitle previews")
     }
 
     /// Changes of tools, sources and settings while reads are running.

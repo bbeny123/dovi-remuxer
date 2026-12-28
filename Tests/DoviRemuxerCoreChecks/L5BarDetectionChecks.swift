@@ -15,13 +15,14 @@ func checkL5BarDetection() throws {
             return offset < profile.count ? profile[offset] : 100
         }
     }
+    let edges = [\ActiveArea.top, \.bottom, \.left, \.right]
     let unchanged = ActiveArea(top: 2, bottom: 2, left: 2, right: 2)
     try expect(try detect([5, 100, 100], stable: false, subBlack: false) == unchanged
                && detect([0.2, 6, 9.5, 8.9], sparseFirst: true, stable: false).top == 3,
                "Both removal heuristics have independent switches")
-    for edge in 0..<4 {
+    for edge in edges.indices {
         var expected = unchanged
-        switch edge { case 0: expected.top = 4; case 1: expected.bottom = 4; case 2: expected.left = 4; default: expected.right = 4 }
+        expected[keyPath: edges[edge]] = 4
         try expect(try detect([5, 8, 100, 105], edge: edge) == expected,
                    "Two weak lines before stable image content are refined at every edge")
         try expect(try detect([5, 8, 100, 105], edge: edge, limit: 0) == unchanged
@@ -34,7 +35,7 @@ func checkL5BarDetection() throws {
                    && detect([0.2, 0.3, 6, 9], edge: edge, percent: 1, sparseFirst: true) == unchanged
                    && detect([0.2, 1.2, 30, 45], edge: edge, sparseFirst: true) == unchanged,
                    "The two-line exception respects its toggle, pixel limit, ratio and black threshold for both removed lines")
-        switch edge { case 0: expected.top = 3; case 1: expected.bottom = 3; case 2: expected.left = 3; default: expected.right = 3 }
+        expected[keyPath: edges[edge]] = 3
         try expect(try detect([0.2, 6, 9.5, 8.9], edge: edge, sparseFirst: true) == expected,
                    "A sub-black-average encoding fringe can lose one pixel before a changing real image, never two")
         try expect(try detect([1.2, 20, 30, 29], edge: edge, sparseFirst: true) == unchanged
@@ -70,9 +71,9 @@ func checkL5BarDetection() throws {
             return (line == 1 ? (subBlack ? 6 : 80) : line == 2 ? (subBlack ? 9.5 : 82) : 100) * scale
         }
     }
-    for edge in 0..<4 {
+    for edge in edges.indices {
         var refined = unchanged
-        switch edge { case 0: refined.top = 3; case 1: refined.bottom = 3; case 2: refined.left = 3; default: refined.right = 3 }
+        refined[keyPath: edges[edge]] = 3
         try expect(try detail(edge: edge) == refined && detail(edge: edge, protected: false) == refined,
                    "Stable-image refinement has priority over the bright-detail veto")
         try expect(try detail(edge: edge, subBlack: true, threshold: 1) == unchanged
@@ -82,10 +83,10 @@ func checkL5BarDetection() throws {
                    && detail(edge: edge, subBlack: true, threshold: 2) == refined
                    && detail(edge: edge, subBlack: true, threshold: 1, scale: 257) == unchanged,
                    "Contiguous bright details veto sub-black refinement on every edge; isolated pixels do not; length, brightness and normalized HDR range are respected")
-        switch edge { case 0: refined.top = 4; case 1: refined.bottom = 4; case 2: refined.left = 4; default: refined.right = 4 }
+        refined[keyPath: edges[edge]] = 4
         try expect(try detail(edge: edge, subBlack: true, threshold: 1, twoLines: true) == unchanged
                    && detail(edge: edge, subBlack: true, protected: false, threshold: 1, twoLines: true) == refined,
                    "A bright detail in the second candidate line vetoes the entire two-pixel exception")
     }
-    print("PASS: bounded L5 edge refinement, all four edges, relative thresholds and stable retained content")
+    print("✓ L5 edge refinement, all four edges, relative thresholds and stable retained content")
 }

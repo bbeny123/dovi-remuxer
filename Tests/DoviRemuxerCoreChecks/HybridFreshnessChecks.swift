@@ -4,7 +4,7 @@ import Synchronization
 
 func checkHybridDonorFreshness(_ root: URL, base: URL, service: RPUService, runner: ToolRunner) throws {
     let tools = service.tools, donor = root.appendingPathComponent("Video-only Donor.mkv")
-    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["--quiet", "--default-duration", "0:24fps", "-o", donor.path, base.path]), job: "Donor freshness", stage: "Fixture")
+    try runner.media(tools["mkvmerge"], ["--quiet", "--default-duration", "0:24fps", "-o", donor.path, base.path])
     let inspector = Inspector(tools: tools, temp: root)
     let baseAsset = try inspector.inspect(base, runner: runner), donorAsset = try inspector.inspect(donor, runner: runner)
     try expect(donorAsset.tracks.count == 1 && donorAsset.tracks[0].kind == .video, "video-only Donor fixture")

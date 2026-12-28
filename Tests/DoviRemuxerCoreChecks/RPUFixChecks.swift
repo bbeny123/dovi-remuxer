@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import DoviRemuxerCore
 
 func checkRPUFixBatching(_ root: URL, rpu: URL, service: RPUService, runner: ToolRunner) throws {
@@ -32,27 +31,27 @@ func checkRPUFixBatching(_ root: URL, rpu: URL, service: RPUService, runner: Too
         options.l6Mode = .constant; options.l6 = L6Metadata(minimum: 50, maximum: 4000, cll: 2500, fall: 600)
         options.clearCuts = "0-2,1-3,0-2"; options.addCuts = "5,\(count - 2),5"
         options.editorFile = ownJSON ? editor : nil
-        let commands = Mutex<[String]>([])
+        let commands = Recorder<String>()
         let log: LogSink = { event in
-            if event.level == .command, event.tool == "dovi_tool" { commands.withLock { $0.append(event.message) } }
+            if event.level == .command, event.tool == "dovi_tool" { commands.append(event.message) }
         }
         let fixed = try cold.fixed(input, base: input, donor: nil, options: options,
                                    runner: runner, log: log)
-        try expect(commands.withLock { $0.filter { $0.contains("editor -i") }.count } == (ownJSON ? 2 : 1),
+        try expect(commands.values.filter { $0.contains("editor -i") }.count == (ownJSON ? 2 : 1),
                    "All GUI fixes take one editor pass, after the optional custom JSON pass")
         try expect(try cold.summary(fixed.rpu, runner: runner).frames == count
                    && cold.cuts(fixed.rpu, runner: runner).frames == expectedCuts
                    && Data(contentsOf: fixed.rpu) == expectedBytes,
                    "Batching preserves RPU bytes, edited frame count, L5/L6 and scene-cut priorities")
-        try expect(commands.withLock { $0.filter { $0.contains("export -i") }.count } == 1,
+        try expect(commands.values.filter { $0.contains("export -i") }.count == 1,
                    "Fixes export source metadata once, without exporting an intermediate edited RPU")
         options.editorFile = nil
-        commands.withLock { $0.removeAll() }
+        commands.removeAll()
         let stamp = try FileStamp(fixed.rpu)
         let unchanged = try cold.fixed(fixed.rpu, base: fixed.rpu, donor: nil, options: options,
                                        runner: runner, log: log)
         try expect(try FileStamp(unchanged.rpu) == stamp
-                   && !commands.withLock { $0.contains { $0.contains("editor -i") } },
+                   && !commands.values.contains { $0.contains("editor -i") },
                    "Matching fixes preserve the original file, including First cut overridden by Clear ranges")
     }
     let direct = root.appendingPathComponent("direct-cut-fixes.bin")

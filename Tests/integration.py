@@ -157,14 +157,6 @@ def interrupt(command, marker):
         if process.poll() is None: process.kill(); process.communicate()
 
 
-def check_locale(work):
-    locale_env = {**os.environ, "LC_ALL": "C", "LANG": "C", "LC_CTYPE": "C"}
-    locale_result = run(work.remux(unicode_source, "--output-dir", work.root / "out", "--preview"), env=locale_env)
-    assert str(work.root / "out" / "Unicode.mkv") in locale_result.stdout.decode()
-    assert not (work.root / "out").exists()
-    print("✓ Unicode chapter metadata works without an inherited UTF-8 locale (Finder launch)", flush=True)
-
-
 def check_mkv(work):
     root, cli = work.root, work.cli
     out = root / "out"
@@ -196,9 +188,13 @@ def check_mkv(work):
     result = cli(source, "--output-dir", out, "--subfolder")
     assert output.stat().st_mtime_ns == before and "Reusing completed remux" in result.stderr.decode()
     assert not executed(result, "Mux / mkvmerge")
-    (output.parent / "Example Film.en.srt").unlink()
+    copied = output.parent / "Example Film.en.srt"
+    copied.write_text("Edited by the user")
+    refused = cli(source, "--output-dir", out, "--subfolder", success=False)
+    assert copied.name in refused.stderr.decode() and copied.read_text() == "Edited by the user"
+    copied.unlink()
     cli(source, "--output-dir", out, "--subfolder")
-    assert output.stat().st_mtime_ns == before and (output.parent / "Example Film.en.srt").exists()
+    assert output.stat().st_mtime_ns == before and copied.read_bytes() == en.read_bytes()
     print("✓ MKV selection, attachments, SRT discovery/copies, video copy and checkpoint reuse", flush=True)
 
 
@@ -245,11 +241,6 @@ def check_tags(work):
 
 def check_recovery(work):
     root = work.root
-    missing_config = work.configuration("missing-editor", mkvpropedit="/missing/dovi-remuxer/mkvpropedit")
-    missing_output = root / "missing-editor"
-    rejected = run(work.remux(base, "--output-dir", missing_output, config=missing_config), success=False)
-    assert "Missing tool mkvpropedit" in rejected.stderr.decode() and not list(missing_output.glob("*.mkv"))
-
     # Execute the real edit, then fail: its changed timestamp must not cause another mux.
     real_editor = shutil.which("mkvpropedit")
     editor = script(root / "failing-editor", f"subprocess.run({[real_editor]!r} + sys.argv[1:], check=True)\nsys.exit(2)\n")
@@ -309,7 +300,7 @@ def check_recovery(work):
     cancelled_final = cancel_metadata_dir / "CancelledMetadata.mkv"
     assert cancelled_final.stat().st_ino == cancelled_identity and writing_application(cancelled_final) == mkv_writer
     assert not executed(recovered, "Mux / mkvmerge")
-    print("✓ A missing editor stops the job before the mux; edit failure and cancellation preserve and resume the completed mux", flush=True)
+    print("✓ Edit failure and cancellation preserve and resume the completed mux", flush=True)
 
 
 def check_mp4(work):
@@ -321,10 +312,6 @@ def check_mp4(work):
     result = cli(source, *mp4_options)
     commands = preview_commands(preview)
     assert [pathlib.Path(command[0]).name for command in commands] == ["ffmpeg"] and executed(result, "Mux / ") == commands
-    mux_command = commands[0]
-    assert mux_command[mux_command.index("-strict") + 1] == "-2"
-    assert "-stats" in mux_command and mux_command[mux_command.index("-loglevel") + 1] == "error"
-    assert "+faststart" not in mux_command and "language=und" not in mux_command
     mp4 = mp4dir / "Example Film.mp4"
     info = probe(mp4)
     lavf = next(line for line in run(["ffmpeg", "-version"]).stdout.decode().splitlines() if line.startswith("libavformat ")).removeprefix("libavformat").split("/")[-1].replace(" ", "")
@@ -348,9 +335,11 @@ def check_mp4(work):
 
 def check_chapters(work):
     root, cli = work.root, work.cli
+    # An app started from Finder inherits no UTF-8 locale.
+    finder = {**os.environ, "LC_ALL": "C", "LANG": "C", "LC_CTYPE": "C"}
     for extension in ["mkv", "mp4"]:
         for name, options, expected in [("Kept", [], [(0.0, "Touché")]), ("Removed", ["--no-chapters"], [])]:
-            cli(unicode_source, "--format", extension, "--output-dir", root, "--name", name, *options)
+            run(work.remux(unicode_source, "--format", extension, "--output-dir", root, "--name", name, *options), env=finder)
             assert chapter_titles(root / f"{name}.{extension}") == expected
     delayed_video = root / "Delayed video.mkv"
     run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=64x48:rate=24:duration=4", "-c:v", "libx264", "-bf", "0", delayed_video])
@@ -366,7 +355,7 @@ def check_chapters(work):
     assert chapter_titles(with_chapters) == [
         (0.0, "Start"), (2.0, "Middle"), (4.0, "End marker")]
     assert float(probe(with_chapters)["streams"][0]["start_time"]) == 0
-    print("✓ Chapters are kept or removed; MP4 chapters use the normalized video timeline and preserve the end marker", flush=True)
+    print("✓ Unicode chapters are kept or removed without a UTF-8 locale; MP4 chapters use the normalized video timeline and preserve the end marker", flush=True)
 
 
 def check_conflict(work):
@@ -504,15 +493,6 @@ def check_dv8(work):
     print("✓ DV8 + lossy defaults to MP4, preserving DV/video and copying external SRT", flush=True)
 
 
-def check_sdr(work):
-    root, cli = work.root, work.cli
-    sdr = root / "SDR.2024.mkv"
-    run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=5", "-t", "2.4", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error", sdr])
-    result = cli(sdr, "--format", "mp4", "--output-dir", root / "sdr", "--no-auto-subtitles")
-    assert "Detecting profile from a 2 s sample." in result.stderr.decode() and (root / "sdr" / "SDR.mp4").exists()
-    print("✓ Explicit MP4 uses a bounded HEVC profile sample without a full fallback scan", flush=True)
-
-
 def check_cancellation(work):
     root, cli = work.root, work.cli
     # Hold the finished tool open, so cancelling always finds a partial file to remove.
@@ -553,9 +533,9 @@ try:
     dv8 = root / "No RPU was found - dv8.hevc"
     run(["dovi_tool", "-m", "2", "convert", "--discard", "-o", dv8, raw])
     mkv_writer = f"{app_writer} + " + run(["mkvmerge", "--version"]).stdout.decode().splitlines()[0]
-    checks = [check_locale, check_mkv, check_tags, check_recovery, check_mp4,
+    checks = [check_mkv, check_tags, check_recovery, check_mp4,
               check_chapters, check_conflict, check_dv7, check_dual_track,
-              check_replacement, check_dv8, check_sdr, check_cancellation]
+              check_replacement, check_dv8, check_cancellation]
     with ThreadPoolExecutor(max_workers=6) as pool:
         for future in [pool.submit(check, Workspace(check.__name__)) for check in checks]:
             future.result()

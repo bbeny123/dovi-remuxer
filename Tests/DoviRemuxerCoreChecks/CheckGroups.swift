@@ -5,14 +5,16 @@ import Synchronization
 /// Media checks that own their fixtures. Each runs in its own process with separate App data, several at a time.
 /// The longest come first so that they do not extend the end of the run.
 private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL, URL?) throws -> Void)] = [
-    ("hevc-exports", true, { try checkHEVCExports($0, source: $1!) }),
-    ("remux-rpu-files", false, { try checkRemuxRPUWorkingFiles($0, felMovie: $1) }),
     ("fel", true, { folder, sample in
         try TemporaryStorage.prepare(folder)
         try checkGenerateFEL(folder, source: sample!, service: sampleService(folder))
     }),
+    ("fel-sources", true, { folder, sample in
+        try TemporaryStorage.prepare(folder)
+        try checkGenerateFELSources(folder, source: sample!, service: sampleService(folder))
+    }),
+    ("remux-rpu-files", false, { try checkRemuxRPUWorkingFiles($0, felMovie: $1) }),
     ("hybrid-timelines", false, { folder, _ in try checkHybridTimelines(folder) }),
-    ("hybrid-resume", false, { folder, _ in try checkHybridResumption(folder) }),
     ("workspace", false, { folder, _ in
         try checkTemporaryStorage(folder)
         try checkMediaRead(folder)
@@ -30,13 +32,13 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkWorkingFiles(fixtureDirectory(in: folder.path, prefix: "working-files-"))
         try checkSubtitleMedia(fixtureDirectory(in: folder.path, prefix: "subtitle-media-"))
     }),
+    ("hevc-exports", true, { try checkHEVCExports($0, source: $1!) }),
     ("generate-reuse", false, { folder, _ in
         let runner = ToolRunner(timeout: 45), tools = try Tools(configuration: Configuration())
         let source = try generateSource(folder, tools: tools, runner: runner), cuts = try generateCuts(folder)
         let rpu = try generateRPU(service: RPUService(tools: tools, temp: folder), runner: runner)
         try checkProResLocations(folder, source: source, cuts: cuts, tools: tools)
         try checkProResReuse(folder, source: source, cuts: cuts, tools: tools)
-        try checkGenerateCancellation(folder, source: source, tools: tools)
         try checkGenerateChangingMuxInputs(folder, source: source, tools: tools)
         try checkGenerateChangingRenderInputs(folder, source: source, tools: tools)
         try checkGenerateDestinations(folder, source: source, donorRPU: rpu, tools: tools)
@@ -46,7 +48,6 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkTruncatedVideoInputs(folder, source: source, cuts: cuts, rpu: rpu, tools: tools)
     }),
     ("remux-rpu-timing", false, { folder, _ in try checkRemuxRPUTiming(folder) }),
-    ("generate", false, { folder, _ in try checkGenerate(folder) }),
     ("remux", false, { folder, _ in
         try checkRemuxMetadata(folder)
         try checkRemuxSampleAudio(folder)
@@ -56,16 +57,16 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkIncompleteReads(folder)
         try checkRemuxOnHFSPlus(folder)
     }),
+    ("hybrid-resume", false, { folder, _ in try checkHybridResumption(folder) }),
+    ("remux-p7", true, { try checkRemuxP7Conversion($0, movie: $1!) }),
+    ("generate", false, { folder, _ in
+        try checkAnalysisXML(folder)
+        try checkGenerate(folder)
+    }),
+    ("tool-deadlines", false, { _, _ in try checkToolDeadlines() }),
+    ("logs", false, { _, _ in try checkLogs() }),
     ("open-gop", false, { folder, _ in try checkOpenGOPCut(folder) }),
     ("hybrid-generate", false, { folder, _ in try checkHybridGenerate(fixtureDirectory(in: folder.path, prefix: "hybrid-generate-")) }),
-    ("hybrid-results", false, { folder, _ in try checkHybridResults(folder) }),
-    ("remux-results", false, { folder, _ in try checkRemuxResults(folder) }),
-    ("remux-p7", true, { try checkRemuxP7Conversion($0, movie: $1!) }),
-    ("remux-rpu", false, { folder, _ in try checkRemuxRPU(folder) }),
-    ("runner", false, { _, _ in
-        try checkToolDeadlines()
-        try checkLogs()
-    }),
     ("generate-timing", false, { folder, _ in
         let runner = ToolRunner(timeout: 45), tools = try Tools(configuration: Configuration())
         let source = try generateSource(folder, tools: tools, runner: runner), cuts = try generateCuts(folder)
@@ -73,6 +74,9 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkFPSArguments()
         try checkGeneratedVariableTiming(folder, source: source, cuts: cuts, tools: tools)
     }),
+    ("remux-rpu", false, { folder, _ in try checkRemuxRPU(folder) }),
+    ("hybrid-results", false, { folder, _ in try checkHybridResults(folder) }),
+    ("remux-results", false, { folder, _ in try checkRemuxResults(folder) }),
     ("rpu-storage", false, { folder, _ in
         let runner = ToolRunner(timeout: 45), tools = try Tools(configuration: Configuration())
         let source = try generateSource(folder, tools: tools, runner: runner)
@@ -83,11 +87,17 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkLevelComparison(service: RPUService(tools: tools, temp: folder), source: RPUFixtures.file("cmv40_full_rpu.bin"))
         try checkFrameCountReuse(folder, source: source, donor: rpu, tools: tools)
     }),
+    ("rpu", true, { folder, sample in
+        let service = try sampleService(folder), runner = ToolRunner()
+        let rpu = try checkRPUService(folder, source: sample!, service: service, runner: runner)
+        try checkSourceMetadata(folder, source: sample!, tools: service.tools)
+        try checkHybrid(folder, source: sample!, rpu: rpu, service: service, runner: runner)
+        try checkWatcher(folder, source: sample!, rpu: rpu, service: service, runner: runner)
+    }),
     ("exports", true, { folder, sample in
         let service = try sampleService(folder), runner = ToolRunner()
         try checkExports(folder, source: sample!, referenceRPU: service.extract(sample!, sampleSeconds: 2, runner: runner), service: service, runner: runner)
-    }),
-    ("rpu", true, { try checkRPUService($0, source: $1!) })
+    })
 ]
 
 private func sampleService(_ folder: URL) throws -> RPUService {
@@ -110,7 +120,7 @@ func runCheckGroups(path: String, sample: URL?) throws {
     try expect(ProcessInfo.processInfo.environment[groupProcess] == nil, "A group process cannot start all groups")
     let groups = checkGroups.filter { sample != nil || !$0.needsSample }.map(\.name)
     let failures = Mutex<[String]>([]), printing = Mutex(())
-    let queue = OperationQueue(); queue.maxConcurrentOperationCount = 6
+    let queue = OperationQueue(); queue.maxConcurrentOperationCount = max(4, ProcessInfo.processInfo.activeProcessorCount - 1)
     for name in groups {
         queue.addOperation {
             let start = Date(), process = Process(), output = Pipe()

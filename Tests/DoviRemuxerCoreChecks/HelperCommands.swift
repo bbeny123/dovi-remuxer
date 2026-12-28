@@ -1,5 +1,6 @@
 import Foundation
 import DoviRemuxerCore
+import Synchronization
 
 /// Commands that the checks start in a separate process to interrupt it or to test a restart.
 func runHelperCommand(_ arguments: [String]) throws -> Bool {
@@ -29,14 +30,31 @@ func runHelperCommand(_ arguments: [String]) throws -> Bool {
     return true
 }
 
-/// Runs a tool to build or read test media. Some mkvmerge warnings are expected.
-func fixtureRunner(_ tools: Tools, _ runner: ToolRunner, allowsWarnings: Bool = false) -> (String, [String]) throws -> Data {
-    { tool, arguments in
-        try runner.run(ToolCommand(tools[tool], arguments, allowedExitCodes: allowsWarnings && tool == "mkvmerge" ? [0, 1] : [0]),
-                       job: "Test media", stage: "Fixture", capture: true)
+/// Collects what a job reports, from any thread.
+final class Recorder<Value: Sendable>: Sendable {
+    private let recorded = Mutex<[Value]>([])
+    var values: [Value] { recorded.withLock { $0 } }
+    func append(_ value: Value) { recorded.withLock { $0.append(value) } }
+    func removeAll() { recorded.withLock { $0.removeAll() } }
+}
+extension Recorder<LogEvent> {
+    var fullLog: LogSink { { self.append($0) } }
+    /// Only commands.
+    var log: LogSink { { if $0.level == .command { self.append($0) } } }
+}
+extension Recorder<String> {
+    /// Only the text of commands.
+    var log: LogSink { { if $0.level == .command { self.append($0.message) } } }
+}
+
+extension ToolRunner {
+    /// Builds or reads test media. mkvmerge and mkvpropedit return 1 for warnings.
+    @discardableResult func media(_ tool: URL, _ arguments: [String]) throws -> Data {
+        try run(ToolCommand(tool, arguments, allowedExitCodes: tool.lastPathComponent.hasPrefix("mkv") ? [0, 1] : [0]),
+                job: "Test media", stage: "Fixture", capture: true)
     }
 }
-func presentationTimes(_ file: URL, _ tools: Tools, _ runner: ToolRunner) throws -> [Substring] {
-    let data = try fixtureRunner(tools, runner)("ffprobe", ["-v", "error", "-select_streams", "V:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", file.path])
-    return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).sorted()
+func presentationTimes(_ file: URL, stream: String = "V:0", _ tools: Tools, _ runner: ToolRunner) throws -> [Double] {
+    let data = try runner.media(tools["ffprobe"], ["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time", "-of", "csv=p=0", file.path])
+    return String(decoding: data, as: UTF8.self).split { $0.isNewline || $0 == "," }.compactMap { Double($0) }.sorted()
 }

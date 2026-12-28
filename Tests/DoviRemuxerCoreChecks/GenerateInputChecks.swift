@@ -5,9 +5,8 @@ import Synchronization
 func checkGenerateHLGProRes(_ root: URL, source: URL, movie: URL, cuts: URL, configuration: Configuration,
                             service: RPUService, runner: ToolRunner) throws {
     let hlg = root.appendingPathComponent("Unsupported HLG.mov"), tools = service.tools
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", movie.path, "-map", "0:V:0", "-c:v", "copy",
-        "-bsf:v", "prores_metadata=color_trc=arib-std-b67", "-color_trc", "arib-std-b67", "-movflags", "write_colr", hlg.path]),
-        job: "HLG ProRes fixture", stage: "fixture")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-i", movie.path, "-map", "0:V:0", "-c:v", "copy",
+        "-bsf:v", "prores_metadata=color_trc=arib-std-b67", "-color_trc", "arib-std-b67", "-movflags", "write_colr", hlg.path])
     let stamp = try FileStamp(hlg)
     try expect(try service.videoDetails(hlg, runner: runner).transfer == "arib-std-b67"
         && !MOVMasteringMinimum.zeroOffsets(hlg).isEmpty,
@@ -55,18 +54,18 @@ func checkGenerateCutSources(_ root: URL, source: URL, rpu: URL, tools: Tools) t
         options.mastering = .p3_1000; options.fix.l5Mode = l5; options.fix.fixL6 = false
         options.separateAnalysisL5 = l5 != .manual; options.analysisL5.l5Mode = .manual
         options.cuts = selection; options.donorShift = autoShift ? nil : 0
-        let events = Mutex<[LogEvent]>([]), cold = RPUService(tools: tools, temp: configuration.tempURL)
-        let prepared = try GeneratePlan(source: input, options: options, donor: donor).prepare(service: cold, runner: runner) { event in events.withLock { $0.append(event) } }
+        let events = Recorder<LogEvent>(), cold = RPUService(tools: tools, temp: configuration.tempURL)
+        let prepared = try GeneratePlan(source: input, options: options, donor: donor).prepare(service: cold, runner: runner) { event in events.append(event) }
         let expected = selection == .donor ? donorCuts : selection == .base ? baseCuts : fileCuts
         try expect(prepared.cuts.frames == expected + [12] && (selection != .donor || prepared.donorShift == 0),
                    "Generate prepares the selected cuts and retains automatic Donor alignment")
-        let baseExports = events.withLock { $0.filter { $0.level == .command && $0.source == prepared.rpu && $0.message.contains("scenes=") } }
+        let baseExports = events.values.filter { $0.level == .command && $0.source == prepared.rpu && $0.message.contains("scenes=") }
         try expect(baseExports.isEmpty == (selection != .base && !autoShift),
                    "Cold Generate exports Base cuts only when selected or needed for automatic shift")
         if l5 != .manual {
             let selectedRPU = l5 == .base ? prepared.rpu : prepared.donorRPU
-            let exports = events.withLock { $0.filter { $0.level == .command && $0.source == selectedRPU &&
-                ($0.message.contains("level5=") || $0.message.contains("scenes=")) } }
+            let exports = events.values.filter { $0.level == .command && $0.source == selectedRPU &&
+                ($0.message.contains("level5=") || $0.message.contains("scenes=")) }
             try expect(exports.count == 1 && exports[0].message.contains("level5=") && exports[0].message.contains("scenes="),
                        "Generate exports cuts and L5 in one dovi_tool pass for \(l5.rawValue)")
             let expectedL5 = try service.activeArea(l5 == .base ? rpu : donor, runner: runner)
@@ -79,8 +78,8 @@ func checkGenerateCutSources(_ root: URL, source: URL, rpu: URL, tools: Tools) t
     let longerBase = try service.edit(cleared, json: Data(#"{"scene_cuts":{"0-3":true,"10-11":true}}"#.utf8), runner: runner)
     let shifted = try service.edit(cleared, json: Data(#"{"scene_cuts":{"1-2":true,"4-4":true,"9-10":true}}"#.utf8), runner: runner)
     try service.inject(longerBase, into: source, output: shortened, source: source, runner: runner)
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-frames:v", "10",
-        "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", movie.path]), job: "Generate", stage: "Fixture")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-frames:v", "10",
+        "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", movie.path])
     var options = GenerateOptions(input: shortened, configuration: Configuration())
     options.remux.tempDirectory = directory; options.encoder = .software; options.profile = 3
     options.mastering = .p3_1000; options.fix.l5Mode = .manual; options.cuts = .donor
@@ -106,10 +105,10 @@ func checkTruncatedVideoInputs(_ root: URL, source: URL, cuts: URL, rpu: URL, to
         let directory = root.appendingPathComponent("truncated-inputs-" + suffix), runner = ToolRunner(timeout: 30)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let complete = directory.appendingPathComponent("Complete.mkv"), truncated = directory.appendingPathComponent("Truncated." + suffix)
-        _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", complete.path, "--default-duration", "0:24fps", source.path]), job: "Truncated input", stage: "Fixture")
+        try runner.media(tools["mkvmerge"], ["-o", complete.path, "--default-duration", "0:24fps", source.path])
         let movie = directory.appendingPathComponent("Complete." + suffix)
         if suffix == "mp4" {
-            _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", complete.path, "-c", "copy", "-movflags", "+faststart", movie.path]), job: "Truncated", stage: "Fixture")
+            try runner.media(tools["ffmpeg"], ["-v", "error", "-i", complete.path, "-c", "copy", "-movflags", "+faststart", movie.path])
         }
         let bytes = try Data(contentsOf: movie)
         try bytes.prefix(bytes.count * 2 / 3).write(to: truncated)
@@ -128,10 +127,10 @@ func checkTruncatedVideoInputs(_ root: URL, source: URL, cuts: URL, rpu: URL, to
             HybridPlan(base: truncated, donor: rpu, options: hybrid).task(tools: tools, service: service)
         ]
         for task in tasks {
-            let commands = Mutex(0)
-            let result = Result { try task.run(runner) { event in if event.level == .command { commands.withLock { $0 += 1 } } } }
+            let commands = Recorder<String>()
+            let result = Result { try task.run(runner, commands.log) }
             guard case .failure(let error) = result else { throw DoviRemuxerError("\(task.kind) accepted a truncated movie") }
-            try expect(error.localizedDescription.contains("before its declared") && commands.withLock { $0 } == 0,
+            try expect(error.localizedDescription.contains("before its declared") && commands.values.isEmpty,
                        "\(task.kind) rejects a truncated \(suffix) before any work: \(error.localizedDescription)")
         }
         // This MP4 is too short for a sample to end before the cut.
@@ -176,13 +175,13 @@ func checkGenerateL5Sources(_ root: URL, source: URL, rpu: URL, tools: Tools) th
         options.fix.l5Mode = mode; options.fix.area = manual; options.fix.l5File = json
         options.fix.detectionArea = detected; options.fix.fixL6 = false
         options.separateAnalysisL5 = mode == .manual; options.analysisL5.area = analysis
-        let events = Mutex<[LogEvent]>([]), cold = RPUService(tools: tools, temp: configuration.tempURL)
-        let prepared = try GeneratePlan(source: input, options: options, donor: donor).prepare(service: cold, runner: runner) { event in events.withLock { $0.append(event) } }
+        let events = Recorder<LogEvent>(), cold = RPUService(tools: tools, temp: configuration.tempURL)
+        let prepared = try GeneratePlan(source: input, options: options, donor: donor).prepare(service: cold, runner: runner) { event in events.append(event) }
         try expect(try prepared.outputL5.segments(frames: 12).map(\.area) == expected
                    && prepared.analysisL5.segments(frames: 12).map(\.area) == (mode == .manual ? [analysis] : expected)
                    && FileStamp(input) == stamp,
                    "Generate resolves selected output/analysis L5 and preserves its video for \(mode.rawValue)")
-        let baseExports = events.withLock { $0.filter { $0.level == .command && $0.source == prepared.rpu && $0.message.contains("level5=") } }
+        let baseExports = events.values.filter { $0.level == .command && $0.source == prepared.rpu && $0.message.contains("level5=") }
         try expect(baseExports.isEmpty == ![L5Mode.base, .auto].contains(mode),
                    "Cold Generate reads Base L5 only for Base/Auto, preserving zero-Base Auto fallback to Donor")
     }
@@ -245,6 +244,14 @@ func checkGenerateDestinations(_ root: URL, source: URL, donorRPU: URL, tools: T
     let runner = ToolRunner(timeout: 45), service = RPUService(tools: tools, temp: configuration.tempURL)
     let cuts = directory.appendingPathComponent("cuts.txt")
     try "0\n2\n4\n6\n8\n10\n12\n".write(to: cuts, atomically: true, encoding: .utf8)
+    let film = directory.appendingPathComponent("Movie.mkv")
+    var overwriting = GenerateOptions(input: film, configuration: configuration)
+    overwriting.output = .mkv; overwriting.remux.filename = "Movie"
+    overwriting.remux.createSubfolder = false; overwriting.remux.outputDirectory = directory
+    do {
+        _ = try GeneratePlan(source: film, asset: MediaAsset(url: film, tracks: []), options: overwriting).outputURL()
+        throw NSError(domain: "Generate can overwrite its source", code: 1)
+    } catch let error as DoviRemuxerError { try expect(error.message.contains("overwrite the source"), "Generate never writes over its source: \(error.message)") }
     for kind in [HybridOutput.rpu, .hevc] {
         let input = directory.appendingPathComponent("Movie-\(kind.rawValue).hevc")
         try fm.copyItem(at: source, to: input)
@@ -275,14 +282,12 @@ func checkGenerateDestinations(_ root: URL, source: URL, donorRPU: URL, tools: T
         let movies = try plan.availableProRes(service: service, runner: runner)
         try expect(movies.count == 1, "Automatic ProRes discovery reuses the source-title subfolder")
         try fm.removeItem(at: output)
-        let commands = Mutex<[String]>([])
-        let retry = try plan.task(tools: tools, service: service, configuration: configuration).run(runner) { event in
-            if event.level == .command { commands.withLock { $0.append(event.message) } }
-        }[0]
+        let commands = Recorder<String>()
+        let retry = try plan.task(tools: tools, service: service, configuration: configuration).run(runner, commands.log)[0]
         try expect(try FileChecksum.sha256(retry) == checksum && FileStamp(donor) == donorStamp
                    && FileStamp(movies[0].url) == movies[0].stamp,
                    "Generate recovery preserves the exact output bytes, Donor and ProRes")
-        try expect(!commands.withLock { $0.contains { $0.contains("cm_analyze") || $0.contains("prores_ks") } },
+        try expect(!commands.values.contains { $0.contains("cm_analyze") || $0.contains("prores_ks") },
                    "Generate recovery uses its downstream checkpoint without rendering or analysis")
     }
     print("✓ Generate actual destinations, blank-title subfolders and byte-identical checkpoint recovery passed.")

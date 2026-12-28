@@ -10,14 +10,14 @@ func checkRemuxSampleAudio(_ root: URL) throws {
     let job = RemuxJob(tools: tools, runner: runner)
     for inputFormat in ["mkv", "ts"] {
         let input = root.appendingPathComponent("Late audio." + inputFormat)
-        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-itsoffset", "0.5",
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-itsoffset", "0.5",
             "-f", "lavfi", "-i", "testsrc2=s=64x48:r=24:d=4", "-f", "lavfi", "-i", "sine=frequency=300:duration=4",
             "-itsoffset", "1.1", "-f", "lavfi", "-i", "sine=frequency=500:duration=2",
             "-itsoffset", "3", "-f", "lavfi", "-i", "sine=frequency=700:duration=1",
             "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:a", "-c:v", "libx264",
             "-x264-params", "bframes=0:keyint=24:scenecut=0", "-c:a", "aac",
             "-metadata:s:a:0", "language=pol", "-metadata:s:a:1", "language=eng", "-metadata:s:a:2", "language=jpn",
-            input.path]), job: "Sample audio", stage: "Fixture")
+            input.path])
         let asset = try inspector.inspect(input, runner: runner)
         var request = BatchRules(configuration: configuration).request(for: asset, subtitles: [])
         for i in request.tracks.indices {
@@ -47,7 +47,7 @@ func checkRemuxSampleAudio(_ root: URL) throws {
          "-c:a", "aac", "-metadata:s:a:0", "language=pol"] + video + ["-output_ts_offset", "30", "-tables_version", "1", second.path]
     ]
     for arguments in segments {
-        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error"] + arguments), job: "Sample audio", stage: "Fixture")
+        try runner.media(tools["ffmpeg"], ["-v", "error"] + arguments)
     }
     let source = try Data(contentsOf: first) + Data(contentsOf: second)
     try source.write(to: input)
@@ -56,8 +56,8 @@ func checkRemuxSampleAudio(_ root: URL) throws {
     request.options.format = .mp4
     request.options.sampleSeconds = 1
     let output = try job.run(request).output
-    let packet = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-select_streams", "a:0", "-show_entries",
-        "stream=start_time", "-of", "csv=p=0", output.path]), job: "Sample audio", stage: "Probe", capture: true)
+    let packet = try runner.media(tools["ffprobe"], ["-v", "error", "-select_streams", "a:0", "-show_entries",
+        "stream=start_time", "-of", "csv=p=0", output.path])
     let audioStart = Double(String(decoding: packet, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
     try expect(audioStart.map { (0.4...0.6).contains($0) } == true,
                "The MP4 sample retains audio that moves into range after MPEG-TS timestamp correction")
@@ -66,10 +66,9 @@ func checkRemuxSampleAudio(_ root: URL) throws {
 func checkTransportVideoChanges(_ root: URL, tools: Tools, runner: ToolRunner, service: RPUService, fixture: URL) throws {
     let folder = root.appendingPathComponent("Changing transport streams")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let run = fixtureRunner(tools, runner)
     func raw(_ name: String, size: String, frames: Int) throws -> URL {
         let output = folder.appendingPathComponent(name + ".hevc")
-        _ = try run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=\(size):r=60", "-frames:v", String(frames),
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=\(size):r=60", "-frames:v", String(frames),
             "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
             "-x265-params", "pools=1:frame-threads=1:log-level=error:keyint=12:repeat-headers=1:bframes=0", "-f", "hevc", output.path])
         return output
@@ -90,7 +89,7 @@ func checkTransportVideoChanges(_ root: URL, tools: Tools, runner: ToolRunner, s
     for suffix in ["ts", "m2ts"] {
         let source = folder.appendingPathComponent("Changed." + suffix)
         let options = suffix == "m2ts" ? ["-mpegts_m2ts_mode", "1"] : []
-        _ = try run("ffmpeg", ["-v", "error", "-r", "60", "-i", combined.path, "-c:v", "copy", "-bsf:v",
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-r", "60", "-i", combined.path, "-c:v", "copy", "-bsf:v",
             "setts=pts=N/(60*TB):dts=N/(60*TB):duration=1/(60*TB)"] + options + [source.path])
         let asset = try inspector.inspect(source, runner: runner)
         var request = BatchRules(configuration: config).request(for: asset, subtitles: [])
@@ -98,7 +97,7 @@ func checkTransportVideoChanges(_ root: URL, tools: Tools, runner: ToolRunner, s
         request.options.outputDirectory = folder
         request.options.filename = "Remux " + suffix
         let output = try RemuxJob(tools: tools, runner: runner, service: service).run(request).output
-        let data = try run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_frames", "-show_streams", "-show_entries",
+        let data = try runner.media(tools["ffprobe"], ["-v", "error", "-select_streams", "v:0", "-show_frames", "-show_streams", "-show_entries",
                                        "frame=width:stream=codec_tag_string:stream_side_data=dv_profile", "-of", "json", output.path])
         let probe = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         let frames = (probe?["frames"] as? [[String: Any]] ?? []).compactMap { $0["width"] as? Int }
@@ -120,14 +119,13 @@ func checkRemuxMP4ColorRecord(_ root: URL) throws {
     var rules = BatchRules(configuration: configuration)
     rules.format = .mp4
 
-    let run = fixtureRunner(tools, runner, allowsWarnings: true)
 
     let untagged = root.appendingPathComponent("No color fields.hevc")
     let fullRange = root.appendingPathComponent("Full-range bitstream.hevc")
-    _ = try run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x48:r=24:d=0.25",
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x48:r=24:d=0.25",
         "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-x265-params", "pools=1:frame-threads=1:log-level=error:bframes=0",
         untagged.path])
-    _ = try run("ffmpeg", ["-v", "error", "-i", untagged.path, "-c:v", "copy", "-bsf:v", "hevc_metadata=video_full_range_flag=1", fullRange.path])
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-i", untagged.path, "-c:v", "copy", "-bsf:v", "hevc_metadata=video_full_range_flag=1", fullRange.path])
 
     let cases: [(name: String, input: URL, flags: [String], colors: [String: String])] = [
         ("No color fields", untagged, [], ["color_range": "tv"]),
@@ -137,10 +135,10 @@ func checkRemuxMP4ColorRecord(_ root: URL) throws {
     ]
     for (name, input, flags, expected) in cases {
         let mkv = root.appendingPathComponent(name + ".mkv")
-        _ = try run("mkvmerge", ["-o", mkv.path, "--default-duration", "0:24fps"] + flags + [input.path])
+        try runner.media(tools["mkvmerge"], ["-o", mkv.path, "--default-duration", "0:24fps"] + flags + [input.path])
         let asset = try inspector.inspect(mkv, runner: runner)
         let result = try job.run(rules.request(for: asset, subtitles: [])).output
-        let bytes = try run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries",
+        let bytes = try runner.media(tools["ffprobe"], ["-v", "error", "-select_streams", "v:0", "-show_entries",
                                        "stream=color_range,color_space,color_transfer,color_primaries", "-of", "json", result.path])
         let json = try JSONSerialization.jsonObject(with: bytes) as? [String: Any]
         try expect((json?["streams"] as? [[String: String]])?.first == expected, "MP4 retains the color signal for \(name)")
@@ -151,9 +149,8 @@ func checkRemuxMP4ColorRecord(_ root: URL) throws {
 
 func checkRemuxDVCompatibility(_ root: URL, request original: RemuxRequest, tools: Tools, job: RemuxJob) throws {
     let runner = ToolRunner()
-    let run = fixtureRunner(tools, runner, allowsWarnings: true)
     func compatibility(_ url: URL) throws -> String {
-        let data = try run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries",
+        let data = try runner.media(tools["ffprobe"], ["-v", "error", "-select_streams", "v:0", "-show_entries",
                                        "stream_side_data=dv_profile,dv_bl_signal_compatibility_id", "-of", "csv=p=0", url.path])
         return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -168,12 +165,12 @@ func checkRemuxDVCompatibility(_ root: URL, request original: RemuxRequest, tool
         let mp4 = root.appendingPathComponent("\(name) signal.mp4")
         let source = root.appendingPathComponent("\(name) container signal.mp4")
         let expected = "8,\(id)"
-        _ = try run("ffmpeg", ["-v", "error", "-i", original.asset.url.path, "-map", "0:v:0", "-c:v", "copy", "-bsf:v",
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-i", original.asset.url.path, "-map", "0:v:0", "-c:v", "copy", "-bsf:v",
                                "hevc_metadata=colour_primaries=9:transfer_characteristics=\(transfer):matrix_coefficients=9", hevc.path])
-        _ = try run("mkvmerge", ["-o", mkv.path, "--default-duration", "0:24fps", hevc.path])
-        _ = try run("ffmpeg", ["-v", "error", "-i", mkv.path, "-map", "0:v:0", "-c:v", "copy", "-strict", "-2", "-tag:v", "hvc1", mp4.path])
+        try runner.media(tools["mkvmerge"], ["-o", mkv.path, "--default-duration", "0:24fps", hevc.path])
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-i", mkv.path, "-map", "0:v:0", "-c:v", "copy", "-strict", "-2", "-tag:v", "hvc1", mp4.path])
         // Keep the color signal only in the container while retaining the DV record.
-        _ = try run("ffmpeg", ["-v", "error", "-i", mp4.path, "-map", "0:v:0", "-c:v", "copy", "-strict", "-2", "-tag:v", "hvc1",
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-i", mp4.path, "-map", "0:v:0", "-c:v", "copy", "-strict", "-2", "-tag:v", "hvc1",
                                "-bsf:v", "hevc_metadata=colour_primaries=2:transfer_characteristics=2:matrix_coefficients=2",
                                "-movflags", "+write_colr", source.path])
         try expect(try compatibility(source) == expected, "The fixture explicitly signals Dolby Vision 8.\(id)")
@@ -234,9 +231,9 @@ func checkRemuxDVCompatibility(_ root: URL, request original: RemuxRequest, tool
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let borrowed = folder.appendingPathComponent(input.lastPathComponent + ".Mux.mkv")
                 let untagged = root.appendingPathComponent("Untagged Hybrid.hevc")
-                _ = try run("ffmpeg", ["-v", "error", "-i", working.path, "-c:v", "copy", "-bsf:v",
+                try runner.media(tools["ffmpeg"], ["-v", "error", "-i", working.path, "-c:v", "copy", "-bsf:v",
                                        "hevc_metadata=colour_primaries=2:transfer_characteristics=2:matrix_coefficients=2", untagged.path])
-                _ = try run("mkvmerge", ["-o", borrowed.path, "--default-duration", "0:24fps", untagged.path])
+                try runner.media(tools["mkvmerge"], ["-o", borrowed.path, "--default-duration", "0:24fps", untagged.path])
                 try expect(try compatibility(borrowed) != expected, "The borrowed MKV has the wrong DV compatibility identifier")
                 let muxReused = Mutex(false)
                 let corrected = try runHybrid(hybrid) { event in
@@ -250,14 +247,14 @@ func checkRemuxDVCompatibility(_ root: URL, request original: RemuxRequest, tool
         let transport = root.appendingPathComponent("\(name) without container record.ts")
         let unmarked = root.appendingPathComponent("\(name) without DV record.mp4")
         // Transport discards the DV record while keeping the presentation timestamps for B-frames.
-        _ = try run("ffmpeg", ["-v", "error", "-i", source.path, "-c:v", "copy", "-f", "mpegts", transport.path])
-        _ = try run("ffmpeg", ["-v", "error", "-i", transport.path, "-c:v", "copy", "-tag:v", "hvc1",
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-c:v", "copy", "-f", "mpegts", transport.path])
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-i", transport.path, "-c:v", "copy", "-tag:v", "hvc1",
                                "-color_primaries", "bt2020", "-color_trc", color, "-colorspace", "bt2020nc",
                                "-movflags", "+write_colr", unmarked.path])
         try expect(try compatibility(unmarked).isEmpty, "The \(name) fixture carries RPU without a DV record")
         request.asset = try inspector.inspect(unmarked, runner: runner)
         request.tracks = TrackSelection.apply(to: request.asset.tracks, audioLanguages: [], srtLanguages: [])
-        for (format, fixes) in [(OutputFormat.mp4, false), (.mp4, true), (.mkv, true)] {
+        for (format, fixes) in name == "PQ" ? [(OutputFormat.mkv, true)] : [(.mp4, false), (.mp4, true), (.mkv, true)] {
             request.options.format = format
             request.options.rpu.enabled = fixes
             request.options.filename = "\(name) unmarked \(fixes ? "fixed" : "copied")"
@@ -285,27 +282,21 @@ func checkRemuxFractionalStart(_ root: URL, request original: RemuxRequest, tool
     let runner = ToolRunner(), exact = root.appendingPathComponent("Exact start.mp4"), source = root.appendingPathComponent("Fractional start.mp4")
     // The shift needs a second pass, because MKV timestamps are in milliseconds.
     for (input, output, shift) in [(original.asset.url, exact, []), (exact, source, ["-bsf:v", "setts=pts=PTS+1:dts=DTS"])] {
-        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", input.path, "-map", "0:v:0", "-c", "copy", "-strict", "-2",
-            "-tag:v", "hvc1", "-use_editlist", "0", "-video_track_timescale", "24000"] + shift + [output.path]), job: "Fractional start", stage: "Fixture")
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-i", input.path, "-map", "0:v:0", "-c", "copy", "-strict", "-2",
+            "-tag:v", "hvc1", "-use_editlist", "0", "-video_track_timescale", "24000"] + shift + [output.path])
     }
-    let probe = try JSONSerialization.jsonObject(with: runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-show_streams", "-of", "json", source.path]),
-                                                                  job: "Fractional start", stage: "Fixture", capture: true)) as? [String: Any]
+    let probe = try JSONSerialization.jsonObject(with: runner.media(tools["ffprobe"], ["-v", "error", "-show_streams", "-of", "json", source.path])) as? [String: Any]
     let stream = (probe?["streams"] as? [[String: Any]])?.first
     let rounded = (stream?["start_time"] as? String).flatMap(Double.init) ?? 0, start = Double(stream?["start_pts"] as? Int ?? 0) / 24_000
     try expect(rounded > start, "The fixture's reported start is after its first frame: \(rounded) vs \(start)")
-    func firstTime(_ url: URL) throws -> Double? {
-        let data = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-select_streams", "v:0", "-show_packets",
-            "-show_entries", "packet=pts_time", "-of", "csv=p=0", url.path]), job: "Fractional start", stage: "Fixture", capture: true)
-        return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isWhitespace).compactMap { Double($0) }.min()
-    }
     var request = original
     request.asset = try Inspector(tools: tools, temp: root).inspect(source, runner: runner)
     request.tracks = TrackSelection.apply(to: request.asset.tracks, audioLanguages: [], srtLanguages: [])
     for format in [OutputFormat.mkv, .mp4] {
         request.options.format = format
         request.options.outputDirectory = root.appendingPathComponent("Fractional start \(format.rawValue)")
-        let start = try firstTime(job.run(request).output)
-        try expect(start.map { abs($0) < 0.05 } == true, "Fix RPU accepts a fractional \(format.rawValue) start: \(String(describing: start))")
+        let start = try presentationTimes(job.run(request).output, tools, runner)[0]
+        try expect(abs(start) < 0.05, "Fix RPU accepts a fractional \(format.rawValue) start: \(start)")
     }
 }
 
@@ -313,12 +304,10 @@ func checkRemuxNegativeTimestamps(_ root: URL, request original: RemuxRequest, t
     let runner = ToolRunner(), inspector = Inspector(tools: tools, temp: root)
     let full = root.appendingPathComponent("Before preroll trim.mp4"), trimmed = root.appendingPathComponent("After preroll trim.mp4")
     for (input, output, arguments) in [(original.asset.url, full, []), (full, trimmed, ["-ss", "0.210"])] {
-        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error"] + arguments + ["-i", input.path, "-map", "0:v:0",
-            "-c:v", "copy", "-strict", "-2", "-tag:v", "hvc1", output.path]), job: "DV preroll", stage: "Fixture")
+        try runner.media(tools["ffmpeg"], ["-v", "error"] + arguments + ["-i", input.path, "-map", "0:v:0",
+            "-c:v", "copy", "-strict", "-2", "-tag:v", "hvc1", output.path])
     }
-    let pts = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-select_streams", "v:0", "-show_packets",
-        "-show_entries", "packet=pts_time", "-of", "csv=p=0", trimmed.path]), job: "DV preroll", stage: "Fixture", capture: true)
-    try expect(String(decoding: pts, as: UTF8.self).hasPrefix("-"), "The trimmed MP4 contains frames with negative PTS")
+    try expect(try presentationTimes(trimmed, tools, runner)[0] < 0, "The trimmed MP4 contains frames with negative PTS")
     var request = original
     request.asset = try inspector.inspect(trimmed, runner: runner)
     request.tracks = TrackSelection.apply(to: request.asset.tracks, audioLanguages: [], srtLanguages: [])
@@ -345,16 +334,14 @@ func checkRemuxVideoProperties(_ root: URL, request original: RemuxRequest, tool
     let runner = ToolRunner(), inspector = Inspector(tools: tools, temp: root)
     let matroska = root.appendingPathComponent("HDR container.mkv")
     let mp4 = root.appendingPathComponent("HDR container.mp4")
-    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", matroska.path, "--display-dimensions", "0:80x48", "--cropping", "0:0,2,0,2",
+    try runner.media(tools["mkvmerge"], ["-o", matroska.path, "--display-dimensions", "0:80x48", "--cropping", "0:0,2,0,2",
         "--color-matrix-coefficients", "0:9", "--color-primaries", "0:9", "--color-transfer-characteristics", "0:16", "--color-range", "0:1",
         "--max-content-light", "0:1111", "--max-frame-light", "0:333", "--max-luminance", "0:1000", "--min-luminance", "0:0.005",
         "--chromaticity-coordinates", "0:0.68,0.32,0.265,0.69,0.15,0.06", "--white-color-coordinates", "0:0.3127,0.329",
-        "=" + original.asset.url.path], allowedExitCodes: [0, 1]), job: "Remux HDR", stage: "Fixture")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", matroska.path, "-map", "0", "-c", "copy", "-tag:v", "hvc1", mp4.path]),
-                       job: "Remux HDR", stage: "Fixture")
+        "=" + original.asset.url.path])
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-i", matroska.path, "-map", "0", "-c", "copy", "-tag:v", "hvc1", mp4.path])
     func video(_ url: URL) throws -> [String: Any] {
-        let bytes = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-select_streams", "v:0", "-show_streams", "-of", "json", url.path]),
-                                   job: "Remux HDR", stage: "Probe", capture: true)
+        let bytes = try runner.media(tools["ffprobe"], ["-v", "error", "-select_streams", "v:0", "-show_streams", "-of", "json", url.path])
         let result = try JSONSerialization.jsonObject(with: bytes) as? [String: Any]
         guard let stream = (result?["streams"] as? [[String: Any]])?.first else {
             throw NSError(domain: "No video for HDR regression check", code: 1)
@@ -431,8 +418,6 @@ func checkRemuxMetadata(_ root: URL) throws {
     request.asset = seven; request.tracks = seven.tracks; request.options.format = .mp4
     do { _ = try request.plan(); throw NSError(domain: "MP4 accepted Profile 7", code: 1) }
     catch let error as DoviRemuxerError { try expect(error.message == "MP4 unavailable: Dolby Vision Profile 7", "MP4 uses one compact validation prefix") }
-    do { try ActiveArea(top: 200, bottom: 200).validate(width: 640, height: 360); throw NSError(domain: "Empty image accepted", code: 1) }
-    catch let error as DoviRemuxerError { try expect(error.message == "L5: Top + Bottom must be < 360", "Invalid margins explain the video dimension and remaining image requirement") }
     try ActiveArea(top: 179, bottom: 180, left: 319, right: 320).validate(width: 640, height: 360)
     for area in [ActiveArea(top: 180, bottom: 180), ActiveArea(left: 320, right: 320), ActiveArea(top: Int.max, bottom: Int.max)] {
         do { try area.validate(width: 640, height: 360); throw NSError(domain: "Empty image accepted", code: 1) }

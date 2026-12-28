@@ -44,6 +44,11 @@ extension DoviRemuxerAppChecks {
             try queue.enqueue([(original.request.asset.url, .success(original))], tools: tools, temp: configuration.tempURL, service: service)
             throw DoviRemuxerError("Duplicate destination must be rejected")
         } catch { try expect(queue.jobs.count == count, "Collision rejection is atomic") }
+        // A waiting job could otherwise read a movie replaced by an earlier one.
+        let other = root.appendingPathComponent("B.2023.mp4")
+        let overwriting = try JobTask(kind: "Export", input: other, sources: [other], outputs: [a], temp: root) { _, _ in [] }
+        do { try queue.enqueue([overwriting], tools: tools); throw NSError(domain: "A job may overwrite a queued job's source", code: 1) }
+        catch let error as DoviRemuxerError { try expect(error.message.contains(a.path) && queue.jobs.count == count, "An output cannot replace a pending job's source") }
         switchSection(.settings)
         try await Task.sleep(for: .milliseconds(50))
         switchSection(.export)
@@ -133,6 +138,16 @@ extension DoviRemuxerAppChecks {
         queue.removeCompleted()
         try expect(!unfinished.isEmpty && queue.jobs.map(\.id) == unfinished && fm.fileExists(atPath: after.value!.output.path),
                    "Clearing completed jobs keeps stopped and failed ones and every output")
+        switchSection(.remux)
+        try await checkGenericTasks(model, queue: queue, root: root, source: a, tools: tools)
+        try await checkResumeWithUnavailableTemp(root: root, source: a, tools: tools)
+        try await checkFailedLogWrite(root: root, source: a, tools: tools)
+        try await checkQuitConfirmation(root: root, source: a, tools: tools)
+        try await checkSharedDestinationRemoval(root: root, configuration: configuration)
+    }
+
+    @MainActor private static func checkGenericTasks(_ model: RemuxModel, queue: JobQueue, root: URL, source a: URL, tools: Tools) async throws {
+        let fm = FileManager.default
         let copy = root.appendingPathComponent("generic-job-copy.mkv")
         let task = try JobTask(kind: "Export", input: a, sources: [a], outputs: [copy], temp: root) { runner, sink in
             _ = try runner.run(ToolCommand(URL(fileURLWithPath: "/bin/cp"), [a.path, copy.path]), job: a.lastPathComponent, stage: "copy", log: sink)
@@ -152,12 +167,8 @@ extension DoviRemuxerAppChecks {
         } catch let error as DoviRemuxerError {
             try expect(error.message.contains("changed"), "Queued snapshots reject replaced inputs even with unchanged bytes and timestamp")
         }
-        switchSection(.remux)
-        try await checkResumeWithUnavailableTemp(root: root, source: a, tools: tools)
-        try await checkFailedLogWrite(root: root, source: a, tools: tools)
-        try await checkQuitConfirmation(root: root, source: a, tools: tools)
-        try await checkSharedDestinationRemoval(root: root, configuration: configuration)
     }
+
     @MainActor private static func checkQuitConfirmation(root: URL, source: URL, tools: Tools) async throws {
         let queue = JobQueue(), delegate = AppDelegate()
         delegate.queue = queue

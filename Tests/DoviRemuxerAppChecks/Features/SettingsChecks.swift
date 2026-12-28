@@ -63,6 +63,11 @@ extension DoviRemuxerAppChecks {
         context.configuration.rememberOutputDirectory.toggle()
         try expect(context.settingsError == reloadError && context.hasUnsavedSettings,
                    "Dismissing a Remux error and editing the draft leave the Settings recovery message visible")
+        let unreadable = try Data(contentsOf: file), backup = file.appendingPathExtension("bak")
+        await context.saveSettings()
+        try expect(try Data(contentsOf: backup) == unreadable && Configuration.load() == context.configuration && context.settingsNotice?.contains("config.json.bak") == true,
+                   "Saving over unreadable settings keeps the user's file as a backup")
+        try FileManager.default.removeItem(at: backup)
         try saved.write(to: file)
         await context.reloadSettings()
         try expect(context.settingsError == nil && !context.hasUnsavedSettings && context.tools?.paths == paths,
@@ -143,13 +148,19 @@ extension DoviRemuxerAppChecks {
         let oldData = AppDataStorage.root
         defer { _ = try? AppDataStorage.configure([oldData.path]) }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("remuxer-settings-check-" + UUID().uuidString)
-        let file = root.appendingPathComponent("config.json")
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        try #"{"remux":{"srt_languages":["pol"]}}"#.write(to: file, atomically: true, encoding: .utf8)
-        var defaults = try Configuration.load(from: file)
-        var expected = Configuration(); expected.remux.srtLanguages = defaults.remux.srtLanguages
-        try expect(defaults == expected && defaults.remux.srtLanguages == ["pol"], "A partial configuration changes only its own fields")
+        let file = root.appendingPathComponent("config.json"), defaults = customDefaults(root)
+        try checkSettingsFile(file, defaults: defaults)
+        try checkComparisonDefaults(defaults, root: root)
+        try checkRememberedOutputs(defaults, root: root)
+        try await checkStartupDefaults(file, defaults: defaults, root: root)
+        print("PASS: startup defaults persist in JSON, support partial configuration, validate input and stay separate from session edits")
+    }
+
+    /// Every setting that a workspace reads at startup, away from its built-in value.
+    @MainActor private static func customDefaults(_ root: URL) -> Configuration {
+        var defaults = Configuration()
         defaults.sampleLength = 18.5
         defaults.hybrid.proresEncoder = .software
         defaults.hybrid.proresProfile = 0
@@ -183,27 +194,16 @@ extension DoviRemuxerAppChecks {
         defaults.export.maximumY = 240; defaults.export.automaticPictures = false; defaults.export.pictureTimes = "1, 00:00:02.5"
         defaults.export.toneMap = .clip; defaults.export.fps = "25"
         defaults.storage.export.outputDirectory = root.appendingPathComponent("export-default-output").path
+        return defaults
+    }
+
+    @MainActor private static func checkSettingsFile(_ file: URL, defaults: Configuration) throws {
+        try #"{"remux":{"srt_languages":["pol"]}}"#.write(to: file, atomically: true, encoding: .utf8)
+        let partial = try Configuration.load(from: file)
+        var expected = Configuration(); expected.remux.srtLanguages = partial.remux.srtLanguages
+        try expect(partial == expected && partial.remux.srtLanguages == ["pol"], "A partial configuration changes only its own fields")
         try defaults.save(to: file)
-        let loaded = try Configuration.load(from: file)
-        try expect(loaded == defaults, "Every setting survives JSON save/load")
-        let info = InfoModel(configuration: loaded, comparison: true), session = SourceSession()
-        let a = root.appendingPathComponent("A.mkv"), b = root.appendingPathComponent("B.mkv"), c = root.appendingPathComponent("C.mkv")
-        info.setInputs([a, b], session: session)
-        try expect(try info.comparisonTrim == 20 && info.injectPreset == .cm29
-                   && info.plotTrim == 40
-                   && info.injectL4 && info.comparisonLevels() == [1, 2, 4] && info.comparisonInject == [b],
-                   "Saved comparison defaults initialize the next session and enable only donor injection")
-        info.comparisonInject.remove(b); info.setInputs([a, b], session: session)
-        info.setInputs([c], session: session)
-        try expect(info.comparisonInject == [c], "New donors inherit Inject without resetting manual choices on existing donors")
-        info.setComparisonBase(c)
-        try expect(info.comparisonInject == [a], "Changing the base excludes it and applies the default only to the new donor")
-        var custom = loaded; custom.comparisonInjectPreset = .custom; custom.logCollapsed = false
-        try custom.save(to: file)
-        let loadedCustom = try Configuration.load(from: file), customInfo = InfoModel(configuration: loadedCustom)
-        try expect(!loadedCustom.logCollapsed, "An expanded log persists as the startup default")
-        try expect(try customInfo.comparisonLevels() == [9, 11, 254], "Custom levels persist and replace the preset's separate L4 toggle")
-        try defaults.save(to: file)
+        try expect(try Configuration.load(from: file) == defaults, "Every setting survives JSON save/load")
         let saved = try Data(contentsOf: file)
         for invalid in [#"{"comparison_trim":-1}"#, #"{"plot_trim":-1}"#, #"{"comparison_inject_preset":"invalid"}"#,
                         #"{"comparison_inject_preset":"Custom","comparison_custom_inject_levels":"1,999"}"#,
@@ -223,8 +223,53 @@ extension DoviRemuxerAppChecks {
         do { try invalid.save(to: file); throw DoviRemuxerError("Invalid font size was saved") }
         catch { try expect(error.localizedDescription != "Invalid font size was saved", "Invalid font sizes are rejected when saving") }
         try expect(try Data(contentsOf: file) == saved, "An invalid font size cannot replace the saved config")
+    }
 
-        let generate = HybridModel(configuration: loaded)
+    @MainActor private static func checkComparisonDefaults(_ defaults: Configuration, root: URL) throws {
+        let info = InfoModel(configuration: defaults, comparison: true), session = SourceSession()
+        let a = root.appendingPathComponent("A.mkv"), b = root.appendingPathComponent("B.mkv"), c = root.appendingPathComponent("C.mkv")
+        info.setInputs([a, b], session: session)
+        try expect(try info.comparisonTrim == 20 && info.injectPreset == .cm29
+                   && info.plotTrim == 40
+                   && info.injectL4 && info.comparisonLevels() == [1, 2, 4] && info.comparisonInject == [b],
+                   "Saved comparison defaults initialize the next session and enable only donor injection")
+        info.comparisonInject.remove(b); info.setInputs([a, b], session: session)
+        info.setInputs([c], session: session)
+        try expect(info.comparisonInject == [c], "New donors inherit Inject without resetting manual choices on existing donors")
+        info.setComparisonBase(c)
+        try expect(info.comparisonInject == [a], "Changing the base excludes it and applies the default only to the new donor")
+        var custom = defaults; custom.comparisonInjectPreset = .custom
+        try expect(try InfoModel(configuration: custom).comparisonLevels() == [9, 11, 254], "Custom levels replace the preset's separate L4 toggle")
+    }
+
+    @MainActor private static func checkRememberedOutputs(_ defaults: Configuration, root: URL) throws {
+        let keys = ["lastOutputBase", "lastOutputBase.remux", "lastOutputBase.export"]
+        let previous = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer { for (key, value) in zip(keys, previous) { UserDefaults.standard.set(value, forKey: key) } }
+        for key in keys { UserDefaults.standard.removeObject(forKey: key) }
+        var remembered = defaults; remembered.rememberOutputDirectory = true
+        try expect(RemuxWorkspace(configuration: remembered).outputPath == defaults.storage.remux.outputDirectory,
+                   "No remembered directory retains the configured startup directory")
+        try expect(ExportModel(configuration: remembered).outputPath == defaults.storage.export.outputDirectory,
+                   "No remembered directory retains the configured Export directory")
+        let directory = root.appendingPathComponent("remembered-output").path
+        UserDefaults.standard.set(directory, forKey: "lastOutputBase")
+        try expect(RemuxWorkspace(configuration: remembered).outputPath == defaults.storage.remux.outputDirectory,
+                   "Shared history does not replace an independent Remux directory")
+        try expect(ExportModel(configuration: remembered).outputPath == defaults.storage.export.outputDirectory,
+                   "Shared history does not replace an independent Export directory")
+        let privateDirectory = root.appendingPathComponent("private-remembered-output").path
+        let privateWorkspace = RemuxWorkspace(configuration: remembered)
+        privateWorkspace.outputPath = privateDirectory; privateWorkspace.directories.rememberOutput()
+        try expect(RemuxWorkspace(configuration: remembered).outputPath == privateDirectory
+                   && ExportModel(configuration: remembered).outputPath == defaults.storage.export.outputDirectory,
+                   "Independent output history is restored only in its owning workspace")
+    }
+
+    @MainActor private static func checkStartupDefaults(_ file: URL, defaults: Configuration, root: URL) async throws {
+        let info = InfoModel(configuration: defaults, comparison: true), session = SourceSession()
+        let a = root.appendingPathComponent("A.mkv"), b = root.appendingPathComponent("B.mkv")
+        let generate = HybridModel(configuration: defaults)
         try expect(generate.generationOptions.remux.workingFiles.prores.location == .output
                    && generate.generationOptions.encoder == .software && generate.generationOptions.profile == 0,
                    "Generate initializes the saved ProRes directory, encoder and profile")
@@ -234,12 +279,12 @@ extension DoviRemuxerAppChecks {
         defer { restoreConfiguration() }
         let model = RemuxModel()
         let export = ExportModel(configuration: model.configuration)
-        let comparison = InfoModel(configuration: loaded, comparison: true)
+        let comparison = InfoModel(configuration: defaults, comparison: true)
         try expect([model.remux.sampleLength, export.sampleLength, generate.sampleLength, info.sampleLength, comparison.sampleLength]
                     .allSatisfy { $0 == 18.5 }
                    && generate.options.remux.sampleSeconds == nil && info.sampleSeconds == nil && comparison.sampleSeconds == nil,
                    "All sample controls start with the saved duration and remain off")
-        let subtitles = SubtitleModel(configuration: loaded)
+        let subtitles = SubtitleModel(configuration: defaults)
         let inputs = ["Input.srt", "Input.txt"].map { root.appendingPathComponent($0) }
         for input in inputs {
             try "1\n00:00:10,000 --> 00:00:12,000\nTest\n".write(to: input, atomically: true, encoding: .utf8)
@@ -257,7 +302,7 @@ extension DoviRemuxerAppChecks {
         model.l5Preview.setMode(.topLeft, source: a)
         try expect(model.l5Preview.mode(a) == .topLeft && model.l5Preview.mode(b) == .full,
                    "Changing L5 mode for one source does not affect a new source")
-        let watcher = WatcherModel(configuration: loaded)
+        let watcher = WatcherModel(configuration: defaults)
         try expect(watcher.folderPath == root.path && !watcher.running && watcher.files.isEmpty,
                    "Watcher prefills the saved folder and waits for Start")
         try expect(export.options.kinds == [.hevc, .png, .srt] && export.options.layers == [.combined, .base]
@@ -275,29 +320,6 @@ extension DoviRemuxerAppChecks {
                    && model.remux.rpu == defaults.remux.rpu && model.remux.useDetectedL5 && model.remux.sampleSeconds == nil,
                    "App startup loads all scan and Shared rules defaults without starting Detection or Sample")
         try expect(model.configuration.diff == defaults.diff, "App startup loads the saved diff appearance")
-        do {
-            let keys = ["lastOutputBase", "lastOutputBase.remux", "lastOutputBase.export"]
-            let previous = keys.map { UserDefaults.standard.object(forKey: $0) }
-            defer { for (key, value) in zip(keys, previous) { UserDefaults.standard.set(value, forKey: key) } }
-            for key in keys { UserDefaults.standard.removeObject(forKey: key) }
-            var remembered = defaults; remembered.rememberOutputDirectory = true
-            try expect(RemuxWorkspace(configuration: remembered).outputPath == defaults.storage.remux.outputDirectory,
-                       "No remembered directory retains the configured startup directory")
-            try expect(ExportModel(configuration: remembered).outputPath == defaults.storage.export.outputDirectory,
-                       "No remembered directory retains the configured Export directory")
-            let directory = root.appendingPathComponent("remembered-output").path
-            UserDefaults.standard.set(directory, forKey: "lastOutputBase")
-            try expect(RemuxWorkspace(configuration: remembered).outputPath == defaults.storage.remux.outputDirectory,
-                       "Shared history does not replace an independent Remux directory")
-            try expect(ExportModel(configuration: remembered).outputPath == defaults.storage.export.outputDirectory,
-                       "Shared history does not replace an independent Export directory")
-            let privateDirectory = root.appendingPathComponent("private-remembered-output").path
-            let privateWorkspace = RemuxWorkspace(configuration: remembered)
-            privateWorkspace.outputPath = privateDirectory; privateWorkspace.directories.rememberOutput()
-            try expect(RemuxWorkspace(configuration: remembered).outputPath == privateDirectory
-                       && ExportModel(configuration: remembered).outputPath == defaults.storage.export.outputDirectory,
-                       "Independent output history is restored only in its owning workspace")
-        }
         try expect(!model.textDisplay.wraps && model.textDisplay.onlyDifferences && model.configuration.logCollapsed,
                    "App startup loads saved text and log defaults")
         model.textDisplay.wraps = true; model.textDisplay.onlyDifferences = false
@@ -313,7 +335,6 @@ extension DoviRemuxerAppChecks {
         let afterSession = try Configuration.load(from: file)
         try expect(afterSession == defaults, "Saving settings keeps session changes out of the saved defaults")
         try await checkInitialLog(model)
-        print("PASS: startup defaults persist in JSON, support partial configuration, validate input and stay separate from session edits")
     }
 
     @MainActor static func checkTemporaryCleanup(context: RemuxModel, queue: JobQueue, root: URL, window: NSWindow, navigation: CheckNavigation) async throws {

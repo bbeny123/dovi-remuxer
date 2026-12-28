@@ -31,7 +31,7 @@ extension DoviRemuxerAppChecks {
             info.refresh(context: context, queue: queue); try await waitUntil { !info.busy }
             info.refresh(context: context, queue: queue); try await waitUntil { !info.busy }
         }
-        for originals in [false, true] {
+        try await concurrently([false, true]) { originals in
             let context = modelCopy(configured), queue = JobQueue()
             let (info, sources, output) = try setup(context, root.appendingPathComponent("comparison-selection-\(originals)"), original: originals)
             try await refresh(info, context, queue)
@@ -82,7 +82,7 @@ extension DoviRemuxerAppChecks {
             try expect(info.comparisonItem(sources[0])?.original.path == movedSelection.path && info.frameReports.count == 2,
                        "Changing the output directory selects its RPU without deleting the old files")
         }
-        for scenario in ["selection", "tools"] {
+        try await concurrently(["selection", "tools"]) { scenario in
             let directory = root.appendingPathComponent("comparison-queued-\(scenario)")
             let (context, gate) = try gatedModel(configured, tool: "dovi_tool", root: directory)
             defer { gate.release() }

@@ -78,7 +78,7 @@ extension DoviRemuxerAppChecks {
     }
     @MainActor private static func checkAnalysisDrop(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default
-        for empty in [false, true] {
+        try await concurrently([false, true]) { empty in
             let directory = root.appendingPathComponent("analysis-drop-\(empty)")
             let (context, gate) = try gatedModel(configured, tool: "ffmpeg", root: directory)
             defer { gate.release() }
@@ -102,7 +102,7 @@ extension DoviRemuxerAppChecks {
     }
     @MainActor private static func checkDeferredExtraction(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default
-        for changingDonor in [false, true] {
+        try await concurrently([false, true]) { changingDonor in
             let directory = root.appendingPathComponent("deferred-extract-\(changingDonor)")
             let (context, gate) = try gatedModel(configured, tool: "ffprobe", root: directory)
             defer { gate.release() }

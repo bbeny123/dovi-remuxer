@@ -64,6 +64,14 @@ func checkPGS(_ root: URL) throws {
     let broken = root.appendingPathComponent("broken.sup"); try pgsFixture().dropLast().write(to: broken)
     do { _ = try PGS.images(broken) { _ in }; throw DoviRemuxerError("Truncated SUP accepted") }
     catch let error as DoviRemuxerError { try expect(error.message != "Truncated SUP accepted", "PGS rejects truncated input rather than reporting no hits") }
+    // A damaged bitmap inside intact segments must not draw outside its object.
+    let runs = Data([0, 12, 0, 0, 0, 2, 0]), damaged: [[UInt8]] = [[0, 13, 0, 0, 0, 2, 0], [0, 11, 0, 0, 0, 2, 0], [0, 12, 0, 0, 0, 0, 0]]
+    for rows in damaged {
+        var data = pgsFixture(); data.replaceSubrange(data.range(of: runs)!, with: rows)
+        try data.write(to: broken)
+        do { _ = try PGS.images(broken) { _ in }; throw NSError(domain: "Damaged PGS bitmap accepted", code: 1) }
+        catch let error as DoviRemuxerError { try expect(error.message.contains("RLE"), "PGS names the damaged bitmap: \(error.message)") }
+    }
     do { _ = try PGS.images(sup, checkCancellation: { throw CancellationError() }) { _ in }; throw DoviRemuxerError("PGS cancellation ignored") }
     catch is CancellationError { }
     var red = pgsFixture()

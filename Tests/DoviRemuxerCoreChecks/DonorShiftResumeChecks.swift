@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import DoviRemuxerCore
 
 func checkDonorShiftResumption(_ directory: URL, raw: URL, tools: Tools, runner: ToolRunner) throws {
@@ -14,8 +13,8 @@ func checkDonorShiftResumption(_ directory: URL, raw: URL, tools: Tools, runner:
     let rpu = try service.edit(cleared, json: Data(#"{"scene_cuts":{"0-0":true,"2-2":true,"4-4":true},"level6":{"min_display_mastering_luminance":1,"max_display_mastering_luminance":1000,"max_content_light_level":1000,"max_frame_average_light_level":400}}"#.utf8), runner: runner)
     try service.inject(rpu, into: raw, output: source, source: raw, runner: runner)
     try "1\n00:00:00,125 --> 00:00:00,200\nDonor text\n".write(to: subtitles, atomically: true, encoding: .utf8)
-    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", donor.path, "--default-duration", "0:24fps", "=" + source.path,
-        subtitles.path], allowedExitCodes: [0, 1]), job: "Donor timing", stage: "Fixture")
+    try runner.media(tools["mkvmerge"], ["-o", donor.path, "--default-duration", "0:24fps", "=" + source.path,
+        subtitles.path])
     let inspector = Inspector(tools: tools, temp: config.tempURL)
     let asset = try inspector.inspect(source, runner: runner), donorAsset = try inspector.inspect(donor, runner: runner)
     let tracks = (asset.tracks + donorAsset.tracks.filter { $0.kind == .subtitles }).map { track in
@@ -60,7 +59,7 @@ func checkDonorShiftResumption(_ directory: URL, raw: URL, tools: Tools, runner:
         @discardableResult
         func start(_ request: (JobTask, String), expected: Int64, log: @escaping LogSink = { _ in }) throws -> URL {
             let result = try request.0.run(runner, log)[0]
-            let data = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", result.path, "-map", "0:s:0", "-f", "srt", "-"]), job: "Donor timing", stage: "Verify", capture: true)
+            let data = try runner.media(tools["ffmpeg"], ["-v", "error", "-i", result.path, "-map", "0:s:0", "-f", "srt", "-"])
             let document = try SRTDocument(String(decoding: data, as: UTF8.self))
             try expect(document.cues.first.map { abs($0.start - expected) <= 1 } == true,
                        "\(generated ? "Generate" : "Hybrid") \(request.0.outputs[0].lastPathComponent): expected \(expected) ms, got \(String(describing: document.cues.first?.start))")
@@ -76,7 +75,7 @@ func checkDonorShiftResumption(_ directory: URL, raw: URL, tools: Tools, runner:
         guard let final = try store.candidates(.finalRPU, recipe: first.1).first else { throw DoviRemuxerError("Timing fixture has no Final RPU metadata") }
         let retained = try store.path(.hybridHEVC, recipe: first.1)
         // Keep a borrowed video with the metadata produced by the real manual run.
-        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", firstOutput.path, "-map", "0:v:0", "-c:v", "copy", "-f", "hevc", retained.path]), job: "Donor timing", stage: "Fixture")
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-i", firstOutput.path, "-map", "0:v:0", "-c:v", "copy", "-f", "hevc", retained.path])
         try store.remember(.hybridHEVC, recipe: first.1, files: [retained], owned: false, metadata: final.metadata)
         guard let video = try store.candidates(.hybridHEVC, recipe: first.1).first else { throw DoviRemuxerError("Timing fixture has no retained Hybrid HEVC") }
         let stamp = try FileStamp(video.url)
@@ -86,12 +85,12 @@ func checkDonorShiftResumption(_ directory: URL, raw: URL, tools: Tools, runner:
                 .map { ($0, $0.appendingPathExtension("hidden")) }
             for (file, hidden) in originals { try FileManager.default.moveItem(at: file, to: hidden) }
             let fresh = RPUService(tools: tools, temp: config.tempURL, configuration: config)
-            let missing = try job(nil, "Missing Auto", service: fresh), events = Mutex<[LogEvent]>([])
+            let missing = try job(nil, "Missing Auto", service: fresh), events = Recorder<LogEvent>()
             do {
-                _ = try missing.0.run(runner) { event in events.withLock { $0.append(event) } }
+                _ = try missing.0.run(runner, events.fullLog)
                 throw DoviRemuxerError("Generate reused a manual shift as Auto without full RPU")
             } catch is DonorShiftRequired { }
-            try expect(!events.withLock { $0.contains { $0.level == .command && $0.tool == "ffmpeg" } },
+            try expect(!events.values.contains { $0.level == .command && $0.tool == "ffmpeg" },
                        "Generate resume does not extract a full Donor merely to resolve track timing")
             for (file, hidden) in originals { try FileManager.default.moveItem(at: hidden, to: file) }
         }

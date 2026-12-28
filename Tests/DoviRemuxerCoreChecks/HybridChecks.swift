@@ -52,8 +52,8 @@ func checkHybrid(_ root: URL, source: URL, rpu: URL, service: RPUService, runner
     let result = try Inspector(tools: tools, temp: root).inspect(movie, runner: runner, log: log)
     try expect(result.tracks.first?.dvProfile == 7 && result.tracks.contains(where: { $0.kind == .audio }), "one Hybrid job injects and muxes P7 with selected base audio")
     let movieRPU = try service.extract(movie, runner: runner, log: log)
-    let packets = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-count_packets", "-select_streams", "V:0",
-        "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", movie.path]), job: "Hybrid reference", stage: "Sample", capture: true)
+    let packets = try runner.media(tools["ffprobe"], ["-v", "error", "-count_packets", "-select_streams", "V:0",
+        "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", movie.path])
     let movieFrames = Int(String(decoding: packets, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
     let rpuFrames = try service.summary(movieRPU, runner: runner, log: log).frames
     let sampleFPS = try MediaTime.fps(asset.tracks.first(where: { $0.kind == .video })?.frameRate ?? "")
@@ -63,9 +63,9 @@ func checkHybrid(_ root: URL, source: URL, rpu: URL, service: RPUService, runner
     guard let video = savedVideo.withLock({ $0 }) else { throw DoviRemuxerError("Missing Hybrid intermediate") }
     try expect(!FileManager.default.fileExists(atPath: video.path), "completed Hybrid removes the muxed HEVC")
     try FileManager.default.linkItem(at: saved, to: video)
-    let resumed = Mutex<[LogEvent]>([])
-    _ = try film.task(tools: tools, service: service).run(runner) { event in if event.level == .command { resumed.withLock { $0.append(event) } } }
-    try expect(try FileStamp(movie) == movieStamp && !FileManager.default.fileExists(atPath: video.path) && resumed.withLock { $0.isEmpty },
+    let resumed = Recorder<LogEvent>()
+    _ = try film.task(tools: tools, service: service).run(runner, resumed.log)
+    try expect(try FileStamp(movie) == movieStamp && !FileManager.default.fileExists(atPath: video.path) && resumed.values.isEmpty,
                "finished Hybrid resumes interrupted cleanup without rebuilding HEVC or touching the final movie")
     try FileManager.default.removeItem(at: saved)
     options.remux.filename = "Existing subtitle"
@@ -101,5 +101,5 @@ func checkHybrid(_ root: URL, source: URL, rpu: URL, service: RPUService, runner
     options.wholeRPU = false; options.remux.filename = "CM4 transfer"
     let cm4 = try HybridPlan(base: cm29, donor: rpu, options: options).task(tools: tools, service: service).run(runner, log)[0]
     try expect(try service.summary(cm4, runner: runner).text.contains("CM v4.0") && service.summary(cm4, runner: runner).profile == 7, "CM4 transfer into CM2.9 keeps original profile")
-    print("✓ Hybrid level transfer, L5 fallback/variable/missing, independent L6 maxima, sync, sample injection/mux and resume passed.")
+    print("✓ Hybrid level transfer, L5 fallback/variable/missing, sync, sample injection/mux and resume passed.")
 }

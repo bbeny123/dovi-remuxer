@@ -70,9 +70,9 @@ func checkTransportAudioRemux(_ root: URL) throws {
     ]
     for fixture in fixtures {
         let source = root.appendingPathComponent(fixture.name)
-        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=24:duration=1",
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=24:duration=1",
             "-f", "lavfi", "-i", "sine=duration=1:sample_rate=48000", "-map", "0", "-c:v", "libx265", "-x265-params", "pools=1:log-level=error"]
-            + fixture.args + [source.path]), job: "fixture", stage: "fixture")
+            + fixture.args + [source.path])
         var config = Configuration(); config.tempDirectory = root.appendingPathComponent("transport-work").path
         try FileManager.default.createDirectory(at: config.tempURL, withIntermediateDirectories: true)
         var request = BatchRules(configuration: config).request(for: try Inspector(tools: tools, temp: config.tempURL).inspect(source, runner: runner), subtitles: [])
@@ -98,10 +98,10 @@ func checkTransportAudioRemux(_ root: URL) throws {
 func checkTrackDescriptions(_ root: URL) throws {
     let tools = try Tools(configuration: Configuration()), runner = ToolRunner(timeout: 60)
     let source = root.appendingPathComponent("Commentary.mkv")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=24:duration=1",
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=24:duration=1",
         "-f", "lavfi", "-i", "sine=duration=1", "-map", "0", "-map", "1", "-map", "1", "-map", "1", "-c:v", "libx265", "-x265-params", "pools=1:log-level=error", "-c:a", "ac3",
         "-metadata:s:a:0", "title=Release name", "-metadata:s:a:1", "title=Commentary by Director", "-metadata:s:a:2", "title=Cast and crew",
-        "-disposition:a:2", "comment", source.path]), job: "fixture", stage: "fixture")
+        "-disposition:a:2", "comment", source.path])
     let names = ["pt-BR", "zh-Hant", "en.sdh", "pt-XX"]
     for name in names {
         try "1\n00:00:00,100 --> 00:00:00,900\nText\n".write(to: root.appendingPathComponent("Commentary." + name + ".srt"), atomically: true, encoding: .utf8)
@@ -128,7 +128,7 @@ func checkTrackDescriptions(_ root: URL) throws {
         let external = request.tracks.indices.filter { request.tracks[$0].isExternal }
         request.tracks[external[0]].forced = true; request.tracks[external[1]].isDefault = true
         let output = try RemuxJob(tools: tools, runner: runner).run(request).output
-        let json = try JSONSerialization.jsonObject(with: runner.run(ToolCommand(tools["mkvmerge"], ["-J", output.path]), job: "fixture", stage: "fixture", capture: true)) as? [String: Any]
+        let json = try JSONSerialization.jsonObject(with: runner.media(tools["mkvmerge"], ["-J", output.path])) as? [String: Any]
         let subtitles = (json?["tracks"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "subtitles" }.compactMap { $0["properties"] as? [String: Any] }
         let tags = subtitles.map { $0["language_ietf"] as? String ?? "" }, sdh = subtitles.map { $0["flag_hearing_impaired"] as? Bool ?? false }
         try expect(Array(tags.prefix(3)) == ["pt-BR", "zh-Hant", "en"] && !tags[3].contains("XX"), "MKV keeps known subtitle regions and scripts: \(tags)")
@@ -146,8 +146,7 @@ func checkTrackDescriptions(_ root: URL) throws {
         request.options.format = expected
         let output = try RemuxJob(tools: tools, runner: runner).run(request).output
         let result = try Inspector(tools: tools, temp: config.tempURL).inspect(output, runner: runner)
-        let probe = try JSONSerialization.jsonObject(with: runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-show_streams", "-of", "json", output.path]),
-                                                                      job: "fixture", stage: "fixture", capture: true)) as? [String: Any]
+        let probe = try JSONSerialization.jsonObject(with: runner.media(tools["ffprobe"], ["-v", "error", "-show_streams", "-of", "json", output.path])) as? [String: Any]
         let flags = (probe?["streams"] as? [[String: Any]] ?? []).map { $0["disposition"] as? [String: Int] ?? [:] }
         try expect(flags.last?["hearing_impaired"] == 1 && flags.filter { $0["comment"] == 1 }.count == 1,
                    "\(expected.rawValue) keeps SDH and commentary flags: \(flags)")
@@ -164,7 +163,7 @@ func checkTransportTrackNames(_ root: URL) throws {
     for (file, options, expected) in [("Order.ts", ["-streamid", "0:256", "-streamid", "1:300", "-streamid", "2:290"], ["AC-3 5.1", "AC-3 2.0"]),
                                       ("TrueHD.m2ts", ["-c:a:0", "truehd", "-strict", "-2", "-mpegts_m2ts_mode", "1"], ["TrueHD 5.1", "AC-3 2.0"])] {
         let source = root.appendingPathComponent(file)
-        _ = try runner.run(ToolCommand(tools["ffmpeg"], input + options + [source.path]), job: "fixture", stage: "fixture")
+        try runner.media(tools["ffmpeg"], input + options + [source.path])
         let titles = try Inspector(tools: tools, temp: root).inspect(source, runner: runner).tracks.filter { $0.kind == .audio }.map(\.title)
         try expect(titles.filter { !$0.isEmpty } == expected, "\(file) names each audio track after its own format: \(titles)")
     }

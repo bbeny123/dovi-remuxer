@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import DoviRemuxerCore
 
 func checkToolCommands() throws {
@@ -20,14 +19,14 @@ func checkToolCommands() throws {
     let spacedTool = ToolCommand(URL(fileURLWithPath: "/Tools Dir/my tool"), ["/Volumes/Media Drive/Film.mkv", "/Tools Dir/my tool"])
     try expect(spacedTool.shellDescription == "'/Tools Dir/my tool' '/Volumes/Media Drive/Film.mkv' '/Tools Dir/my tool'", "full command quotes executable and file paths")
     try expect(spacedTool.shortShellDescription == "'my tool' '/Volumes/Media Drive/Film.mkv' '/Tools Dir/my tool'", "short command changes only the executable, preserving identical paths in arguments")
-    let commandLogs = Mutex<[LogEvent]>([])
+    let commandLogs = Recorder<LogEvent>()
     let pipelineOutput = try ToolRunner().pipeline([
         ToolCommand(URL(fileURLWithPath: "/usr/bin/printf"), ["%s", "/Volumes/Media Drive/Film.mkv"]),
         ToolCommand(URL(fileURLWithPath: "/bin/cat"), [])
     ], job: "test", stage: "pipeline", capture: true) { event in
-        commandLogs.withLock { $0.append(event) }
+        commandLogs.append(event)
     }
-    let commands = commandLogs.withLock { $0.filter { $0.level == .command } }
+    let commands = commandLogs.values.filter { $0.level == .command }
     try expect(commands.count == 1, "pipeline emits one command event")
     try expect(commands[0].displayMessage == "$ printf %s '/Volumes/Media Drive/Film.mkv' | cat", "GUI command shortens both executables in a pipeline")
     try expect(commands[0].message == "$ /usr/bin/printf %s '/Volumes/Media Drive/Film.mkv' | /bin/cat", "command log retains full executable paths")

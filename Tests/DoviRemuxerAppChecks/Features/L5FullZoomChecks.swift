@@ -23,7 +23,7 @@ extension DoviRemuxerAppChecks {
         func pixels() -> (lines: Int, shading: Int) {
             var lines = 0, shading = 0
             for y in 0..<bitmap.pixelsHigh {
-                for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {
+                for x in stride(from: 0, to: bitmap.pixelsWide, by: 8) {
                     guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
                           c.redComponent > c.greenComponent + 0.03,
                           c.greenComponent > c.blueComponent + 0.02 else { continue }

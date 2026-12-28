@@ -1,7 +1,6 @@
 import Foundation
 import Darwin
 import DoviRemuxerCore
-import Synchronization
 
 func checkTemporaryStorage(_ root: URL) throws {
     let manager = FileManager.default
@@ -31,7 +30,7 @@ func checkTemporaryStorage(_ root: URL) throws {
     try Data("expensive checkpoint".utf8).write(to: outside)
     let binary = URL(fileURLWithPath: CommandLine.arguments[0]), runner = ToolRunner(timeout: 20)
     func probe() throws -> String {
-        String(decoding: try runner.run(ToolCommand(binary, ["--storage-probe", input.path, active.path]), job: "storage", stage: "restart", capture: true), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        String(decoding: try runner.media(binary, ["--storage-probe", input.path, active.path]), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
     let first = try probe(), checkpoint = URL(fileURLWithPath: first).appendingPathComponent("once.bin")
     let stamp = try FileStamp(checkpoint)
@@ -100,7 +99,7 @@ func checkOriginalRPUStorage(_ root: URL, video: URL, referenceRPU: URL, tools: 
     let base = root.appendingPathComponent("original-checks"), temp = base.appendingPathComponent("temp"), output = base.appendingPathComponent("output")
     try manager.createDirectory(at: output, withIntermediateDirectories: true)
     let input = base.appendingPathComponent("Film.2024.hevc")
-    _ = try runner.run(ToolCommand(tools["dovi_tool"], ["inject-rpu", "-i", video.path, "--rpu-in", referenceRPU.path, "-o", input.path]), job: "storage", stage: "fixture")
+    try runner.media(tools["dovi_tool"], ["inject-rpu", "-i", video.path, "--rpu-in", referenceRPU.path, "-o", input.path])
     var config = Configuration(); config.tempDirectory = temp.path; config.rpuLocation = .temp
     func service(_ configuration: Configuration) -> RPUService { RPUService(tools: tools, temp: configuration.tempURL, configuration: configuration) }
     let original = try service(config).extract(input, outputDirectory: output, runner: runner)
@@ -222,11 +221,11 @@ private func checkRejectedOriginalRPU(_ root: URL, video: URL, referenceRPU: URL
     var options = ExportOptions(configuration: Configuration())
     options.kinds = [.rpu]; options.tempDirectory = base.appendingPathComponent("temp")
     options.outputDirectory = base.appendingPathComponent("export")
-    let events = Mutex<[LogEvent]>([])
-    let exported = try ExportPlan(input: source, asset: asset, options: options).task(tools: tools, service: exportService).run(runner) { event in events.withLock { $0.append(event) } }
+    let events = Recorder<LogEvent>()
+    let exported = try ExportPlan(input: source, asset: asset, options: options).task(tools: tools, service: exportService).run(runner, events.fullLog)
     try expect(try exported.count == 1 && Data(contentsOf: exported[0]) == Data(contentsOf: extracted)
                && Data(contentsOf: fallback) == invalid,
                "Explicit RPU export skips a corrupt borrowed Original and copies the valid cached full RPU")
-    try expect(events.withLock { !$0.contains { $0.level == .command && $0.tool == "ffmpeg" } },
+    try expect(!events.values.contains { $0.level == .command && $0.tool == "ffmpeg" },
                "Original fallback does not reread the source video")
 }

@@ -42,8 +42,7 @@ func checkRPUSummaryCache(_ root: URL, tools: Tools, rpu: URL) throws {
     try manager.copyItem(at: full, to: input)
     let binary = URL(fileURLWithPath: CommandLine.arguments[0])
     func probe() throws -> String {
-        String(decoding: try runner.run(ToolCommand(binary, ["--rpu-summary-probe", input.path, temp.path]),
-            job: "summary", stage: "restart", capture: true), as: UTF8.self)
+        String(decoding: try runner.media(binary, ["--rpu-summary-probe", input.path, temp.path]), as: UTF8.self)
     }
     let cold = try probe()
     try expect(cold.contains("info -s") && cold.contains("Frames: 12"), "first summary parses real RPU")
@@ -64,20 +63,20 @@ func checkRPUSummaryCache(_ root: URL, tools: Tools, rpu: URL) throws {
     try Data(contentsOf: changed).write(to: input, options: .atomic)
     let replaced = try probe()
     try expect(replaced.contains("info -s") && replaced.contains("Frames: 7"), "replacing an RPU invalidates the persisted summary")
-    let events = Mutex<[LogEvent]>([])
-    let log: LogSink = { event in events.withLock { $0.append(event) } }
+    let events = Recorder<LogEvent>()
+    let log: LogSink = { event in events.append(event) }
     let result = try service.normalized(full, trimStart: 1, trimEnd: 1, runner: runner, log: log)
-    try expect(events.withLock { $0.filter { $0.level == .command && $0.stage == LogStage.metadata && $0.message.contains(" info -s ") }.count } == 1,
+    try expect(events.values.filter { $0.level == .command && $0.stage == LogStage.metadata && $0.message.contains(" info -s ") }.count == 1,
                "editor output is parsed once for validation, without reparsing after publishing")
-    events.withLock { $0.removeAll() }
+    events.removeAll()
     let fresh = RPUService(tools: tools, temp: temp)
     try expect(try fresh.summary(result, runner: runner, log: log).frames == 10
-               && events.withLock { $0.isEmpty }, "published editor output retains its summary across services")
+               && events.values.isEmpty, "published editor output retains its summary across services")
     let pair = [RPUComparisonInput(full), RPUComparisonInput(changed, shift: 0)]
     _ = try service.compare(pair, trimStart: 1, trimEnd: 1, runner: runner)
-    events.withLock { $0.removeAll() }
+    events.removeAll()
     _ = try fresh.compare(pair, trimStart: 1, trimEnd: 1, runner: runner, log: log)
-    try expect(events.withLock { !$0.contains { $0.level == .command } }, "warm comparison reuses every stage and summary without dovi_tool commands")
+    try expect(!events.values.contains { $0.level == .command }, "warm comparison reuses every stage and summary without dovi_tool commands")
     let cancelled = ToolRunner(); cancelled.cancel()
     try checkComparisonFreshness(root: root, service: service, original: full, replacement: changed, runner: runner)
     do { _ = try fresh.summary(result, runner: cancelled); throw DoviRemuxerError("Cancelled summary accepted") }

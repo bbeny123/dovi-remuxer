@@ -19,10 +19,9 @@ func checkMetadataPublication(_ root: URL, rpu: URL, tools: Tools, runner: ToolR
         let file = try service.exportMetadata(input, types: [.l5], runner: runner)[.l5]!
         if level == .success { try FileManager.default.removeItem(at: file) }
         let replacement = PublishedFileReplacement(file, stage: LogStage.metadata, level: level)
-        var rejected = false
-        do { _ = try service.activeArea(input, runner: runner, log: replacement.observe) }
-        catch { rejected = true }
-        try expect(replacement.succeeded && rejected, "A valid L5 replaced after \(level.rawValue) cannot enter either parsed or cached metadata")
+        try replacement.expectRejection("A valid L5 replaced after \(level.rawValue) cannot enter either parsed or cached metadata") {
+            _ = try service.activeArea(input, runner: runner, log: $0)
+        }
     }
 }
 
@@ -36,11 +35,9 @@ func checkExportRPUPublication(_ root: URL, source: URL, tools: Tools, runner: T
     let reusedAsset = try Inspector(tools: tools, temp: configuration.tempURL).inspect(source, runner: runner)
     let reusedPlan = try ExportPlan(input: source, asset: reusedAsset, options: reusedOptions)
     let replacement = PublishedFileReplacement(original, stage: LogStage.rpuExtraction, level: .reused)
-    var rejected = false
-    do { _ = try reusedPlan.task(tools: tools, service: service).run(runner, replacement.observe) }
-    catch { rejected = true }
-    try expect(replacement.succeeded && rejected && !FileManager.default.fileExists(atPath: reusedPlan.items[0].output.path),
-               "An existing Original RPU replaced after validation cannot supply movie metadata")
+    try replacement.expectRejection(output: reusedPlan.items[0].output, "An existing Original RPU replaced after validation cannot supply movie metadata") {
+        _ = try reusedPlan.task(tools: tools, service: service).run(runner, $0)
+    }
     for sample in [false, true] {
         let folder = root.appendingPathComponent("export-rpu-publication-\(sample)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -53,12 +50,9 @@ func checkExportRPUPublication(_ root: URL, source: URL, tools: Tools, runner: T
         let asset = try Inspector(tools: tools, temp: config.tempURL).inspect(input, runner: runner)
         let plan = try ExportPlan(input: input, asset: asset, options: options)
         let replacement = PublishedFileReplacement(stage: "Streams") { try publishedArtifact(in: folder, containing: ".Original.bin") }
-        var rejected = false, failure: String?
-        do { _ = try plan.task(tools: tools, service: RPUService(tools: tools, temp: config.tempURL)).run(runner, replacement.observe) }
-        catch { rejected = true; failure = error.localizedDescription }
-        try expect(replacement.succeeded, "Full metadata RPU reaches publication with sampled export \(sample): \(failure ?? "no error")")
-        try expect(rejected && !FileManager.default.fileExists(atPath: plan.items.first { $0.kind == .l5 }!.output.path),
-                   "A replaced joint RPU cannot supply L5/Cuts for the original movie, including beside a sample RPU")
+        try replacement.expectRejection(output: plan.items.first { $0.kind == .l5 }!.output, "A replaced joint RPU cannot supply L5/Cuts for the original movie, including beside a sample RPU") {
+            _ = try plan.task(tools: tools, service: RPUService(tools: tools, temp: config.tempURL)).run(runner, $0)
+        }
     }
 }
 
@@ -72,12 +66,10 @@ func checkTopsubsPublication(_ root: URL, source: URL, asset: MediaAsset?, tools
     let plan = try ExportPlan(input: source, asset: asset, options: options)
     let sup = plan.items[0].output
     let replacement = PublishedFileReplacement(sup, stage: asset == nil ? "SUP" : "Tracks")
-    var rejected = false, failure: String?
-    do { _ = try plan.task(tools: tools, service: RPUService(tools: tools, temp: config.tempURL)).run(runner, replacement.observe) }
-    catch { rejected = true; failure = error.localizedDescription }
-    try expect(replacement.succeeded, "Standalone/embedded SUP reaches publication: \(failure ?? "no error")")
     let index = plan.items[0].images!.appendingPathComponent(TopsubsIndex.filename)
-    try expect(rejected && !FileManager.default.fileExists(atPath: index.path), "A replacement SUP cannot supply a Topsubs index")
+    try replacement.expectRejection(output: index, "A replacement SUP cannot supply a Topsubs index") {
+        _ = try plan.task(tools: tools, service: RPUService(tools: tools, temp: config.tempURL)).run(runner, $0)
+    }
 }
 
 func checkRemuxWorkingPublication(_ root: URL, request original: RemuxRequest, tools: Tools, runner: ToolRunner) throws {
@@ -86,11 +78,9 @@ func checkRemuxWorkingPublication(_ root: URL, request original: RemuxRequest, t
     request.options.tempDirectory = folder.appendingPathComponent("temp")
     request.options.outputDirectory = folder.appendingPathComponent("output"); request.options.format = .mkv
     let replacement = PublishedFileReplacement(stage: "HEVC inject") { try publishedArtifact(in: folder, containing: ".Hybrid-") }
-    var rejected = false, failure: String?
-    do { _ = try RemuxJob(tools: tools, runner: runner).run(request, log: replacement.observe) }
-    catch { rejected = true; failure = error.localizedDescription }
-    try expect(replacement.succeeded, "Fixed Remux reaches the injected HEVC: \(failure ?? "no error")")
-    try expect(rejected && !FileManager.default.fileExists(atPath: try request.plan().output.path), "A replaced fixed-video input cannot publish a remux")
+    try replacement.expectRejection(output: request.plan().output, "A replaced fixed-video input cannot publish a remux") {
+        _ = try RemuxJob(tools: tools, runner: runner).run(request, log: $0)
+    }
 }
 
 func checkPreparedRemuxPublication(_ root: URL, source: URL, tools: Tools, runner: ToolRunner) throws {
@@ -104,11 +94,9 @@ func checkPreparedRemuxPublication(_ root: URL, source: URL, tools: Tools, runne
     let replacement = PublishedFileReplacement(stage: LogStage.mux, level: .command) {
         try publishedArtifact(in: folder, containing: ".Mux-")
     }
-    var rejected = false, failure: String?
-    do { _ = try RemuxJob(tools: tools, runner: runner).run(request, log: replacement.observe) }
-    catch { rejected = true; failure = error.localizedDescription }
-    try expect(replacement.succeeded, "Prepared MP4 input reaches the mux: \(failure ?? "no error")")
-    try expect(rejected && !FileManager.default.fileExists(atPath: try request.plan().output.path), "A replaced prepared MKV cannot supply an ordinary MP4 remux")
+    try replacement.expectRejection(output: request.plan().output, "A replaced prepared MKV cannot supply an ordinary MP4 remux") {
+        _ = try RemuxJob(tools: tools, runner: runner).run(request, log: $0)
+    }
 }
 
 func checkChapterPublication(_ root: URL, asset: MediaAsset, tools: Tools, runner: ToolRunner) throws {
@@ -119,9 +107,7 @@ func checkChapterPublication(_ root: URL, asset: MediaAsset, tools: Tools, runne
     request.options.keepChapters = true
     request.options.sourceOffsets[asset.url.resolvingSymlinksInPath().path] = -0.25
     let replacement = PublishedFileReplacement(stage: LogStage.mux, level: .command) { try publishedArtifact(in: folder, containing: ".Chapters.") }
-    var rejected = false, failure: String?
-    do { _ = try RemuxJob(tools: tools, runner: runner).run(request, log: replacement.observe) }
-    catch { rejected = true; failure = error.localizedDescription }
-    try expect(replacement.succeeded, "Shifted chapters reach mux: \(failure ?? "no error")")
-    try expect(rejected && !FileManager.default.fileExists(atPath: try request.plan().output.path), "A mux cannot publish replaced generated chapters")
+    try replacement.expectRejection(output: request.plan().output, "A mux cannot publish replaced generated chapters") {
+        _ = try RemuxJob(tools: tools, runner: runner).run(request, log: $0)
+    }
 }

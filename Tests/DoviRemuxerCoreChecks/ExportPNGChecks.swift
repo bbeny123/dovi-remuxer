@@ -12,8 +12,8 @@ func checkRawHEVCPictures(_ root: URL, source: URL, tools: Tools, runner: ToolRu
     let service = RPUService(tools: tools, temp: root)
     let files = try plan.task(tools: tools, service: service).run(runner) { _ in }
     let reference = root.appendingPathComponent("raw-reference.png")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-i", source.path,
-        "-map", "0:v:0", "-map_metadata", "-1", "-map_chapters", "-1", "-frames:v", "1", "-compression_level", "3", "-update", "1", reference.path]), job: "PNG reference", stage: "fixture")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-nostdin", "-i", source.path,
+        "-map", "0:v:0", "-map_metadata", "-1", "-map_chapters", "-1", "-frames:v", "1", "-compression_level", "3", "-update", "1", reference.path])
     try expect(files.count == 1 && Data(contentsOf: files[0]) == Data(contentsOf: reference),
                "Supported raw HEVC frame-zero PNG remains byte-identical to independent FFmpeg")
 
@@ -42,6 +42,6 @@ func checkHDRPNGCommands(_ root: URL, source: URL, asset: MediaAsset, tools: Too
     let preview = try ExportPlan(input: source, asset: asset, options: options)
     let commands = try preview.resolvedCommands(tools: tools, runner: runner)
     try expect(commands.count == 1 && commands[0].contains("tonemap=hable"), "Copied HDR PNG commands include the selected tone mapping")
-    _ = try runner.run(ToolCommand(URL(fileURLWithPath: "/bin/sh"), ["-c", commands[0]]), job: "PNG preview", stage: "Copy command")
+    try runner.media(URL(fileURLWithPath: "/bin/sh"), ["-c", commands[0]])
     try expect(try Data(contentsOf: preview.outputs[0]) == Data(contentsOf: actual), "The copied PNG command renders the same pixels as Run")
 }

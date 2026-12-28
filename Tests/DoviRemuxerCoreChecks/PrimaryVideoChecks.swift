@@ -1,6 +1,5 @@
 import Foundation
 import ImageIO
-import Synchronization
 import DoviRemuxerCore
 
 func checkPrimaryVideo(_ root: URL) throws {
@@ -9,7 +8,7 @@ func checkPrimaryVideo(_ root: URL) throws {
     let tools = try Tools(configuration: Configuration()), runner = ToolRunner(timeout: 30)
     let service = RPUService(tools: tools, temp: folder)
     func ffmpeg(_ arguments: [String]) throws {
-        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin"] + arguments), job: "Primary video", stage: "fixture")
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-nostdin"] + arguments)
     }
 
     let raw = folder.appendingPathComponent("raw.hevc"), injected = folder.appendingPathComponent("injected.hevc")
@@ -24,7 +23,7 @@ func checkPrimaryVideo(_ root: URL) throws {
     let source = folder.appendingPathComponent("cover-first.mp4")
     try moveMP4CoverBeforeTracks(ordinary, output: source)
 
-    let probe = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-show_streams", "-of", "json", source.path]), job: "Cover ordering", stage: "fixture", capture: true)
+    let probe = try runner.media(tools["ffprobe"], ["-v", "error", "-show_streams", "-of", "json", source.path])
     let object = try JSONSerialization.jsonObject(with: probe) as? [String: Any]
     let streams = object?["streams"] as? [[String: Any]] ?? []
     try expect((streams.first?["disposition"] as? [String: Int])?["attached_pic"] == 1,
@@ -40,12 +39,12 @@ func checkPrimaryVideo(_ root: URL) throws {
     try expect(asset.tracks.filter { $0.kind == .video }.count == 1 && cached.width == cold.width && cached.codec == cold.codec
                && hdr.width == cold.width && hdr.codec == cold.codec,
                "Full-probe cache reuse and bounded HDR metadata select the same movie")
-    let frameCommands = Mutex<[LogEvent]>([])
+    let frameCommands = Recorder<LogEvent>()
     let warmedService = RPUService(tools: warmed, temp: folder)
     let frameCount = try warmedService.videoFrameCount(source, runner: runner) { event in
-        if event.level == .command { frameCommands.withLock { $0.append(event) } }
+        if event.level == .command { frameCommands.append(event) }
     }
-    try expect(frameCount == 4 && frameCommands.withLock { $0.isEmpty },
+    try expect(frameCount == 4 && frameCommands.values.isEmpty,
                "Frame count reuses the full probe and selects the movie rather than its one-frame cover")
     try expect(try warmedService.videoFrameCount(source, firstFrames: 3, runner: runner) == 3
                && warmedService.videoFrameCount(source, firstFrames: 9, runner: runner) == 4,

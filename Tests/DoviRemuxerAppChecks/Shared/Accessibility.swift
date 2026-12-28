@@ -27,11 +27,15 @@ extension DoviRemuxerAppChecks {
     @MainActor static func pressControl(_ title: String? = nil, in window: NSWindow, role: NSAccessibility.Role? = nil,
                                         throughApplication: Bool = false) async throws {
         window.makeKeyAndOrderFront(nil)
+        // A click misses a control that still moves, for example after an error above it disappears.
+        var last = NSRect.zero
         do {
             try await waitUntil {
                 window.contentView?.layoutSubtreeIfNeeded()
                 guard let node = windowControl(window, title: title, role: role) else { return false }
-                return isEnabled(node) == true && controlFrame(node).width > 0
+                let frame = controlFrame(node)
+                defer { last = frame }
+                return isEnabled(node) == true && frame.width > 0 && frame == last
             }
         } catch {
             let node = windowControl(window, title: title, role: role)

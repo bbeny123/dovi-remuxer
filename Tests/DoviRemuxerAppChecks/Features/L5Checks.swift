@@ -131,8 +131,8 @@ extension DoviRemuxerAppChecks {
         }.frame(width: 240, height: 100))
         window.orderFront(nil)
         try await waitUntil { isEnabled(controlElement(window.contentView!, title: "Retry detection", role: .button)) == true }
-        info.perform(.detectL5, context: context, queue: queue)
-        try await waitUntil { !info.busy }
+        try await pressControl("Retry detection", in: window, role: .button)
+        try await waitUntil { !info.busy && info.l5Detection?.status == .consistent }
         try expect(info.l5Detection?.status == .consistent && info.l5PreviewIssue == nil,
                    "Retry reads the missing keyframe and clears the old sample error")
         print("PASS: incomplete L5 capture offers Retry detection and recovers the missing keyframe")

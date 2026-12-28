@@ -1,28 +1,26 @@
 import Foundation
-import Synchronization
 import DoviRemuxerCore
 
 func checkFrameCapture(_ root: URL) throws {
     let tools = try Tools(configuration: Configuration()), runner = ToolRunner(timeout: 30)
     let mkv = root.appendingPathComponent("bars.mkv"), ts = root.appendingPathComponent("bars.ts")
     func run(_ args: [String]) throws {
-        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin"] + args), job: "L5 fixture", stage: "fixture")
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-nostdin"] + args)
     }
     try run(["-f", "lavfi", "-i", "color=white:size=96x64:rate=5", "-vf", "pad=128:96:12:8:black", "-t", "4",
              "-c:v", "libx264", "-crf", "0", "-preset", "ultrafast", "-g", "5", "-keyint_min", "5", "-sc_threshold", "0", mkv.path])
     try run(["-i", mkv.path, "-c", "copy", "-output_ts_offset", "10", "-f", "mpegts", ts.path])
-    let results = Mutex<[String]>([])
+    let results = Recorder<String>()
     DispatchQueue.concurrentPerform(iterations: 2) { index in
         // Separate tool sessions share no in-memory cache, like Info and a queued job started together.
         let result = Result {
             try L5Detection.detect(mkv, settings: .init(), tools: Tools(configuration: Configuration()), temp: root, runner: ToolRunner(timeout: 30))
         }
-        results.withLock { $0.append((try? result.get())?.status == .consistent ? "" : "\(index): \(result)") }
+        results.append((try? result.get())?.status == .consistent ? "" : "\(index): \(result)")
     }
-    try expect(results.withLock { $0 == ["", ""] }, "Two L5 detections of one video succeed together: \(results.withLock { $0 })")
+    try expect(results.values == ["", ""], "Two L5 detections of one video succeed together: \(results.values)")
     let cropped = root.appendingPathComponent("bars-display-crop.mkv")
-    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", cropped.path, "--cropping", "0:8,4,0,0", mkv.path]),
-                       job: "L5 fixture", stage: "fixture")
+    try runner.media(tools["mkvmerge"], ["-o", cropped.path, "--cropping", "0:8,4,0,0", mkv.path])
     for input in [mkv, ts, cropped] {
         for seek in [1.3, 3.8] {
             let frame = try CapturedFrame.keyframe(input, seconds: seek, tools: tools, temp: root, runner: runner)
@@ -70,9 +68,9 @@ func checkFrameCapture(_ root: URL) throws {
              "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
              "-x265-params", "lossless=1:pools=1:frame-threads=1:log-level=error:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(40000000,1):max-cll=2000,600", rawHDR.path])
     // Explicit container color tags: this x265 build omits PQ/primaries from its lossless bitstream.
-    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", hdr.path, "--color-transfer-characteristics", "0:16", "--color-primaries", "0:9", rawHDR.path]), job: "HDR fixture", stage: "fixture")
+    try runner.media(tools["mkvmerge"], ["-o", hdr.path, "--color-transfer-characteristics", "0:16", "--color-primaries", "0:9", rawHDR.path])
     func pixels(_ image: URL) throws -> Data {
-        try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", image.path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]), job: "pixels", stage: "reference", capture: true)
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-i", image.path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
     }
     let hdrAsset = try Inspector(tools: tools, temp: root).inspect(hdr, runner: runner)
     try checkHDRPNGCommands(root, source: hdr, asset: hdrAsset, tools: tools, runner: runner)
@@ -109,18 +107,18 @@ func checkFrameCapture(_ root: URL) throws {
 /// Compares metadata and a preview of a real film with independent readings.
 func checkSourceMetadata(_ root: URL, source: URL, tools: Tools) throws {
     let runner = ToolRunner(timeout: 30)
-    let metadataCommands = Mutex<[String]>([])
+    let metadataCommands = Recorder<String>()
     let report = try MediaReport.read(source, tools: Tools(configuration: Configuration()), runner: runner) { event in
-        if event.level == .command { metadataCommands.withLock { $0.append(event.tool ?? "") } }
+        if event.level == .command { metadataCommands.append(event.tool ?? "") }
     }
-    try expect(metadataCommands.withLock { $0 == ["mediainfo"] }, "Structured video and audio metadata use one MediaInfo pass")
+    try expect(metadataCommands.values == ["mediainfo"], "Structured video and audio metadata use one MediaInfo pass")
     let template = "%MasteringDisplay_ColorPrimaries%|%MasteringDisplay_Luminance%|%MaxCLL%|%MaxFALL%"
-    let fields = try runner.run(ToolCommand(tools["mediainfo"], [source.path, "--Inform=Video;" + template]), job: "reference", stage: "MediaInfo fields", capture: true)
+    let fields = try runner.media(tools["mediainfo"], [source.path, "--Inform=Video;" + template])
     let expected = String(decoding: fields, as: UTF8.self).components(separatedBy: .newlines)[0].replacingOccurrences(of: "cd/m2", with: "nits").components(separatedBy: "|")
     let actual = [report.primaries, report.luminance, report.maxCLL, report.maxFALL]
     try expect(actual == expected && !report.primaries.isEmpty, "One-pass JSON reports MediaInfo video fields")
     let full = try MediaReport.fullText(source, tools: tools, runner: runner)
-    let direct = try runner.run(ToolCommand(tools["mediainfo"], [source.path]), job: "reference", stage: "MediaInfo", capture: true)
+    let direct = try runner.media(tools["mediainfo"], [source.path])
     try expect(full == String(decoding: direct, as: UTF8.self) && full.contains("General") && full.contains("Video"), "full MediaInfo report is exactly mediainfo <file> without extra flags")
     let hdrFrame = try CapturedFrame.keyframe(source, seconds: 1, tools: tools, temp: root, runner: runner)
     let dimensions = try VideoDetails.read(source, tools: tools, runner: runner)

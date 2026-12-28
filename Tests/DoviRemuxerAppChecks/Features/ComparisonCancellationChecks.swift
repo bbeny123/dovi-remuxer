@@ -25,7 +25,7 @@ extension DoviRemuxerAppChecks {
             try await waitUntil { !info.busy }
             try expect(info.comparisonItem(source) != nil, "Process RPUs retries cancelled preparation of an available single source")
         }
-        for inject in [false, true] {
+        try await concurrently([false, true]) { inject in
             let directory = root.appendingPathComponent("comparison-cancellation-\(inject)")
             let (context, gate) = try gatedModel(configured, tool: "dovi_tool", root: directory)
             defer { gate.release() }

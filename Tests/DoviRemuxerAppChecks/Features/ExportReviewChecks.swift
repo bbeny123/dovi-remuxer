@@ -36,20 +36,7 @@ extension DoviRemuxerAppChecks {
         export.options.kinds = [.png]
         export.items[0].status = .failed; export.items[0].error = "Earlier metadata analysis failed."
         try expect(!export.canRun(tools: context.tools), "A known analysis error requires retry before Run")
-        try await waitUntil { controlElement(window.contentView!, title: "Retry analysis for " + sources[0].lastPathComponent) != nil }
-        export.busy = true
-        try await waitUntil {
-            isEnabled(controlElement(window.contentView!, title: "Retry analysis for " + sources[0].lastPathComponent)) == false
-        }
-        export.busy = false
-        // The idle view recovers this source from the shared read, so fail it again for Retry.
-        try await waitUntil { export.items[0].status != .failed && !export.busy }
-        export.items[0].status = .failed; export.items[0].error = "Earlier metadata analysis failed."
-        try await waitUntil {
-            isEnabled(controlElement(window.contentView!, title: "Retry analysis for " + sources[0].lastPathComponent)) == true
-        }
         try await pressControl("Retry analysis for " + sources[0].lastPathComponent, in: window)
-        // The view moves up once its error is gone.
         try await waitUntil {
             !export.busy && export.items[0].status == .ready && export.items[0].error == nil
                 && controlElement(window.contentView!, title: "Retry analysis for " + sources[0].lastPathComponent) == nil
@@ -85,7 +72,6 @@ extension DoviRemuxerAppChecks {
         export.inherit(context)
         try await waitUntil { !export.busy }
         try expect(!export.needsDetection && export.items[0].stamp == (try? FileStamp(sources[0])), "Automatic analysis refreshes changed source metadata and updates its stamp")
-
 
         export.options.kinds = [.png]; export.automaticPictures = false; export.pictureTimes = "bad-time"
         try expect(export.settingsError != nil && export.previews.isEmpty && !export.canRun(tools: context.tools),

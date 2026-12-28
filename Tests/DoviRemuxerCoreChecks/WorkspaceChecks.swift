@@ -1,6 +1,5 @@
 import Foundation
 import DoviRemuxerCore
-import Synchronization
 import Darwin
 
 /// Copies inherit the Locked flag from Finder.
@@ -42,13 +41,13 @@ func checkWorkspace(_ root: URL) throws {
         } catch let error as DoviRemuxerError { try expect(error.message.contains("already running"), "workspace lock excludes a concurrent writer") }
     }
     do {
-        let events = Mutex<[LogEvent]>([])
-        let workspace = try TaskWorkspace(input: input, kind: "check", root: root, runner: ToolRunner(), log: { event in events.withLock { $0.append(event) } })
+        let events = Recorder<LogEvent>()
+        let workspace = try TaskWorkspace(input: input, kind: "check", root: root, runner: ToolRunner(), log: events.fullLog)
         try expect(try workspace.completed("copy", inputs: [input], outputs: [output]), "manifest survives process lifetime")
         try workspace.stage("copy", logStage: LogStage.metadata, inputs: [input], outputs: [output]) { _ in
             throw DoviRemuxerError("A display label must not invalidate an existing checkpoint")
         }
-        try expect(events.withLock { $0.count == 1 && $0[0].level == .reused && $0[0].stage == LogStage.metadata && $0[0].source == input },
+        try expect(events.values.count == 1 && events.values[0].level == .reused && events.values[0].stage == LogStage.metadata && events.values[0].source == input,
                    "changing the displayed operation reuses the same checkpoint and preserves its source identity")
         try FileManager.default.removeItem(at: output)
         try workspace.stage("copy", inputs: [input], outputs: [output]) { files in
@@ -242,27 +241,25 @@ private func checkGroupedPublication(_ root: URL, input: URL) throws {
                "An incomplete pair preserves a user's replacement")
 }
 
-func checkRPUService(_ root: URL, source: URL) throws {
-    var configuration = Configuration(); configuration.tempDirectory = root.path
-    let service = RPUService(tools: try Tools(configuration: configuration), temp: root)
-    let stamp = try FileStamp(source), runner = ToolRunner()
+func checkRPUService(_ root: URL, source: URL, service: RPUService, runner: ToolRunner) throws -> URL {
+    let stamp = try FileStamp(source)
     let rpu = try service.extract(source, sampleSeconds: 2, runner: runner)
     let summary = try service.summary(rpu, runner: runner)
     try expect(summary.profile == 7 && (47...51).contains(summary.frames), "real DV7 sample produces a bounded RPU")
     if source.pathExtension.lowercased() == "mkv", try service.videoDetails(source, runner: runner).dvProfile == 7 {
+        var configuration = Configuration(); configuration.tempDirectory = root.path
         configuration.findRPUAtSource = false; configuration.findRPUInOutput = false
         let fullService = RPUService(tools: service.tools, temp: root.appendingPathComponent("full-dv7"), configuration: configuration)
-        let commands = Mutex<[String]>([])
+        let commands = Recorder<String>()
         let actual = try fullService.extract(source, persistIntermediate: false, runner: runner) { event in
-            if event.level == .command { commands.withLock { $0.append(event.message) } }
+            if event.level == .command { commands.append(event.message) }
         }
         let expected = root.appendingPathComponent("reference-dv7.bin")
-        _ = try runner.run(ToolCommand(service.tools["dovi_tool"], ["extract-rpu", "-o", expected.path, source.path]),
-                           job: "DV7 reference", stage: "fixture")
+        try runner.media(service.tools["dovi_tool"], ["extract-rpu", "-o", expected.path, source.path])
         let frames = try fullService.summary(actual, runner: runner).frames
         try expect(try FileChecksum.sha256(actual) == FileChecksum.sha256(expected)
             && fullService.videoFrameCount(source, runner: runner) == frames
-            && commands.withLock { $0.contains { $0.contains("dovi_split=mode=el_rpu") } },
+            && commands.values.contains { $0.contains("dovi_split=mode=el_rpu") },
             "Full DV7 MKV extraction skips BL in the pipe and preserves the exact RPU and source frame count")
     }
     let cached = try service.extract(source, sampleSeconds: 2, runner: runner)
@@ -290,7 +287,98 @@ func checkRPUService(_ root: URL, source: URL) throws {
         try expect(error.command.executable == service.tools["ffprobe"], "failed input probing is not hidden as missing DV")
     }
     print("✓ Real RPU pipeline, range cache, raw-RPU trim and frame metadata passed.")
-    try checkSourceMetadata(root, source: source, tools: service.tools)
-    try checkHybrid(root, source: source, rpu: rpu, service: service, runner: runner)
-    try checkWatcher(root, source: source, rpu: rpu, service: service, runner: runner)
+    return rpu
+}
+
+private func checkDelegatedCheckpoint(_ root: URL) throws {
+    let input = root.appendingPathComponent("delegated-input.txt"), output = root.appendingPathComponent("delegated-output.txt")
+    try Data("complete child".utf8).write(to: input)
+    var writes = 0
+    func run(_ runner: ToolRunner, interrupt: Bool) throws {
+        let parent = try TaskWorkspace(input: input, kind: "parent", root: root, runner: runner, log: { _ in })
+        try parent.delegatedStage("result", inputs: [input], outputs: [output]) { files in
+            let child = try TaskWorkspace(input: input, kind: "child", root: root, runner: runner, log: { _ in })
+            let published = try child.stage("copy", inputs: [input], outputs: files) { staging in
+                writes += 1; try FileManager.default.copyItem(at: input, to: staging[0])
+            }
+            if interrupt { runner.cancel(); throw CancellationError() }
+            return published
+        }
+    }
+    do { try run(ToolRunner(), interrupt: true); throw DoviRemuxerError("Expected cancellation") }
+    catch is CancellationError { }
+    let retained = try FileStamp(output)
+    try run(ToolRunner(), interrupt: false)
+    try expect(writes == 1 && (try FileStamp(output)) == retained, "parent cancellation retains and recovers the completed child without a new copy")
+    try FileManager.default.removeItem(at: output)
+    do { try run(ToolRunner(), interrupt: true); throw DoviRemuxerError("Expected cancellation") }
+    catch is CancellationError { }
+    try run(ToolRunner(), interrupt: false)
+    try expect(writes == 2 && FileManager.default.fileExists(atPath: output.path), "repeating a job after its output was deleted can be interrupted and resumed too")
+    try Data("user changed this".utf8).write(to: output)
+    do { try run(ToolRunner(), interrupt: false); throw DoviRemuxerError("Changed delegated output accepted") }
+    catch let error as DoviRemuxerError { try expect(error.message.contains("changed"), "delegated checkpoints protect a changed final output") }
+    let foreign = root.appendingPathComponent("delegated-foreign.txt")
+    try Data("existing".utf8).write(to: foreign)
+    let parent = try TaskWorkspace(input: input, kind: "foreign-parent", root: root, runner: ToolRunner(), log: { _ in })
+    do {
+        try parent.delegatedStage("result", inputs: [input], outputs: [foreign]) { _ in throw DoviRemuxerError("Unexpected work") }
+        throw DoviRemuxerError("Foreign file accepted")
+    } catch let error as DoviRemuxerError { try expect(error.message.contains("would overwrite"), "a fresh delegated job rejects an existing output before work") }
+    try checkDelegatedCleanup(root, input: input)
+    try checkPendingFinalRetention(root, input: input)
+    try checkDelegatedPublication(root, input: input)
+    print("✓ Delegated child publication, cancellation recovery and existing-output protection passed.")
+}
+
+private func checkPendingFinalRetention(_ root: URL, input: URL) throws {
+    let output = root.appendingPathComponent("interrupted-final.hevc")
+    do {
+        let workspace = try TaskWorkspace(input: input, kind: "pending-final", root: root, runner: ToolRunner(), log: { _ in })
+        try workspace.delegatedStage("final", inputs: [input], outputs: [output]) { files in
+            try workspace.stage("child", inputs: [input], outputs: files) { try Data("completed HEVC".utf8).write(to: $0[0]) }
+            throw CancellationError()
+        }
+    } catch is CancellationError { }
+    let stamp = try FileStamp(output)
+    let resumed = try TaskWorkspace(input: input, kind: "pending-final", root: root, runner: ToolRunner(), log: { _ in })
+    try expect(!resumed.owns(output), "A completed child remains retained after parent publication is interrupted")
+    do {
+        try resumed.removeTemporary(output)
+        throw DoviRemuxerError("Deleted a pending final result")
+    } catch let error as DoviRemuxerError {
+        try expect(error.message.contains("Refusing to delete"), "Cleanup refuses the pending final result")
+    }
+    try expect(try FileStamp(output) == stamp, "Interrupted publication does not turn a final HEVC into a disposable file")
+}
+
+private func checkDelegatedCleanup(_ root: URL, input: URL) throws {
+    let output = root.appendingPathComponent("cleanup-output.txt"), saved = root.appendingPathComponent("cleanup-preserved-link.txt")
+    var intermediate: URL!, unrelated: URL!
+    do {
+        let workspace = try TaskWorkspace(input: input, kind: "cleanup", root: root, runner: ToolRunner(), log: { _ in })
+        intermediate = workspace.folder.appendingPathComponent("video.hevc"); unrelated = workspace.folder.appendingPathComponent("another-job.hevc")
+        try workspace.stage("intermediate", inputs: [input], outputs: [intermediate]) { try Data("intermediate".utf8).write(to: $0[0]) }
+        try Data("unrelated".utf8).write(to: unrelated)
+        try FileManager.default.linkItem(at: intermediate, to: saved)
+        try workspace.delegatedStage("result", inputs: [input], outputs: [output], removing: { [intermediate] }) { files in
+            try FileManager.default.copyItem(at: input, to: files[0])
+            return try files.map(FileStamp.init)
+        }
+        try expect(!FileManager.default.fileExists(atPath: intermediate.path) && FileManager.default.fileExists(atPath: unrelated.path),
+                   "only this completed parent's temporary input is removed")
+    }
+    let stamp = try FileStamp(output)
+    // Restore the same inode to reproduce interruption after publication but before cleanup.
+    try FileManager.default.linkItem(at: saved, to: intermediate)
+    do {
+        let workspace = try TaskWorkspace(input: input, kind: "cleanup", root: root, runner: ToolRunner(), log: { _ in })
+        try workspace.delegatedStage("result", inputs: [input], outputs: [output]) { _ in throw DoviRemuxerError("Unexpected repeat") }
+        try expect(try FileStamp(output) == stamp && !FileManager.default.fileExists(atPath: intermediate.path),
+                   "a fresh workspace repeats interrupted cleanup without rebuilding the completed result")
+        try FileManager.default.linkItem(at: saved, to: intermediate)
+        try Data("user replacement".utf8).write(to: intermediate)
+        try workspace.delegatedStage("result", inputs: [input], outputs: [output]) { _ in throw DoviRemuxerError("Unexpected repeat") }
+        try expect(FileManager.default.fileExists(atPath: intermediate.path), "cleanup never deletes an intermediate changed since publication")
+    }
 }

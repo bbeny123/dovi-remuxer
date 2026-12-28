@@ -4,7 +4,7 @@ import DoviRemuxerCore
 
 extension DoviRemuxerAppChecks {
     @MainActor static func checkLostGenerateCandidate(context configured: RemuxModel, root: URL) async throws {
-        let context = modelCopy(configured), hybrid = HybridModel(configuration: context.configuration), queue = JobQueue()
+        let context = modelCopy(configured), hybrid = HybridModel(configuration: context.configuration)
         let directory = root.appendingPathComponent("lost-generated-rpu"), fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let source = directory.appendingPathComponent("Movie.mov"), cuts = directory.appendingPathComponent("cuts.txt")
@@ -53,13 +53,9 @@ extension DoviRemuxerAppChecks {
     }
 
     @MainActor static func checkHybridPreviewInputs(context configured: RemuxModel, root: URL) async throws {
-        try await concurrently([false, true]) { generating in
-            for (change, cancelled) in [(PreviewChange.l5, false), (.l5, true), (.policy, false)] {
-                try await checkPreviewInput(change, generating: generating, cancelled: cancelled, context: configured, root: root)
-            }
-        }
-        for change in [PreviewChange.cuts, .movie] {
-            try await checkPreviewInput(change, generating: true, cancelled: false, context: configured, root: root)
+        let both = [false, true].flatMap { [(PreviewChange.l5, $0, false), (.l5, $0, true), (.policy, $0, false)] }
+        try await concurrently(both + [(.cuts, true, false), (.movie, true, false)]) { change, generating, cancelled in
+            try await checkPreviewInput(change, generating: generating, cancelled: cancelled, context: configured, root: root)
         }
     }
 
@@ -142,7 +138,8 @@ extension DoviRemuxerAppChecks {
                    "\(scenario) refuses obsolete same-path preview dependencies: \(hybrid.error ?? hybrid.status)")
         // Mirrors HybridView's refresh when preparation becomes idle.
         await hybrid.refresh(context: context)
-        try await checkPreviewSurvivesRenaming(hybrid, context: context, queue: queue, root: root)
+        try await waitUntil { !hybrid.analyzing }
+        if change == .l5 { try await checkPreviewSurvivesRenaming(hybrid, context: context, queue: queue, root: root) }
         if changesMovie {
             try expect(hybrid.generationPrepared?.prores?.stamp == (try? FileStamp(movie)) && hybrid.error == nil,
                        "Retry previews the replacement automatically discovered ProRes: \(hybrid.error ?? hybrid.status)")

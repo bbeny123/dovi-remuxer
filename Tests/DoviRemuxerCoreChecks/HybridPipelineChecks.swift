@@ -8,11 +8,11 @@ func checkHybridProfile7Copy(_ root: URL, base: URL, donor: URL, tools: Tools, e
     config.tempDirectory = root.appendingPathComponent("DV7 transfer work").path
     let service = RPUService(tools: tools, temp: config.tempURL, configuration: config)
     let asset = try Inspector(tools: tools, temp: config.tempURL).inspect(base, runner: runner)
-    let commands = Mutex<[String]>([])
+    let commands = Recorder<String>()
     let record: LogSink = { event in
         if event.level == .command, event.tool?.hasPrefix("ffmpeg") == true, event.source == base,
            event.message.contains("-map 0:V:0"), !event.message.contains("-frames:v 1") {
-            commands.withLock { $0.append(event.message) }
+            commands.append(event.message)
         }
     }
     let originalPTS = try presentationTimes(base, tools, runner)
@@ -25,7 +25,7 @@ func checkHybridProfile7Copy(_ root: URL, base: URL, donor: URL, tools: Tools, e
     options.remux.outputDirectory = root.appendingPathComponent("DV7 transfer")
     let plan = try HybridPlan(base: base, donor: donor, asset: asset, options: options)
     let transferred = try HybridJob(plan: plan, tools: tools, service: service, runner: runner, log: record).run()[0]
-    let passes = commands.withLock { $0 }
+    let passes = commands.values
     try expect(passes.count == 1 && passes[0].contains("-f framecrc") && passes[0].contains("dovi_split=mode=el_rpu")
                && passes[0].contains("dovi_tool extract-rpu"), "DV7 Transfer captures the full HEVC, timestamps and Original RPU in one Base read")
     let transferRPU = try service.extract(transferred, runner: runner)
@@ -33,7 +33,7 @@ func checkHybridProfile7Copy(_ root: URL, base: URL, donor: URL, tools: Tools, e
     try expect(try transferredSummary.profileName == "DV 7 FEL" && transferredSummary.frames == originalPTS.count && presentationTimes(transferred, tools, runner) == originalPTS,
                "The shared DV7 transfer retains every FEL frame and original presentation timestamp")
 
-    commands.withLock { $0.removeAll() }
+    commands.removeAll()
     config.tempDirectory = root.appendingPathComponent("DV7 replacement work").path
     let replacementService = RPUService(tools: tools, temp: config.tempURL, configuration: config)
     options.wholeRPU = true
@@ -41,7 +41,7 @@ func checkHybridProfile7Copy(_ root: URL, base: URL, donor: URL, tools: Tools, e
     options.remux.outputDirectory = root.appendingPathComponent("DV7 replacement")
     let replacement = try HybridPlan(base: base, donor: donor, asset: asset, options: options)
     let replaced = try HybridJob(plan: replacement, tools: tools, service: replacementService, runner: runner, log: record).run()[0]
-    let replacementPasses = commands.withLock { $0 }
+    let replacementPasses = commands.values
     try expect(replacementPasses.count == 1 && replacementPasses[0].contains("filter_units=remove_types=62|63")
                && replacementPasses[0].contains("dovi_split=mode=el_rpu") && replacementPasses[0].contains("-f framecrc")
                && replacementPasses[0].contains("dovi_tool extract-rpu"), "DV7 replacement copies BL and extracts the Original RPU and PTS in one read")
@@ -51,12 +51,12 @@ func checkHybridProfile7Copy(_ root: URL, base: URL, donor: URL, tools: Tools, e
                "Replacing FEL with DV8 keeps Base timing and injects the exact Donor RPU")
 
     let audio = root.appendingPathComponent("DV7 audio.mkv")
-    _ = try fixtureRunner(tools, runner)("ffmpeg", ["-v", "error", "-i", base.path, "-f", "lavfi", "-i", "sine=sample_rate=48000", "-map", "0:V:0", "-map", "1:a",
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-i", base.path, "-f", "lavfi", "-i", "sine=sample_rate=48000", "-map", "0:V:0", "-map", "1:a",
         "-c:v", "copy", "-c:a", "ac3", "-shortest", audio.path])
     var audioTracks = try Inspector(tools: tools, temp: config.tempURL).inspect(audio, runner: runner).tracks.filter { $0.kind == .audio }
     for i in audioTracks.indices { audioTracks[i].selected = true }
     for (name, output, donor) in [("MKV", HybridOutput.mkv, nil), ("HEVC", .hevc, nil), ("Donor audio", .mkv, Optional(audio))] {
-        commands.withLock { $0.removeAll() }
+        commands.removeAll()
         config.tempDirectory = root.appendingPathComponent("DV7 conversion work " + name).path
         let converter = RPUService(tools: tools, temp: config.tempURL, configuration: config)
         var conversion = options
@@ -66,7 +66,7 @@ func checkHybridProfile7Copy(_ root: URL, base: URL, donor: URL, tools: Tools, e
         conversion.remux.outputDirectory = root.appendingPathComponent("DV7 conversion " + name)
         let plan = try HybridPlan(base: base, donor: donor, asset: asset, tracks: donor == nil ? [] : audioTracks, options: conversion)
         let converted = try HybridJob(plan: plan, tools: tools, service: converter, runner: runner, log: record).run()[0]
-        let reads = commands.withLock { $0 }
+        let reads = commands.values
         try expect(reads.count == 1 && reads[0].contains("dovi_tool extract-rpu"), "Converting DV7 without Donor RPU (\(name)) reads the Base once: \(reads)")
         let summary = try converter.summary(converter.extract(converted, runner: runner), runner: runner)
         try expect(try summary.profile == 8 && summary.frames == originalPTS.count
@@ -85,8 +85,7 @@ func checkHybridProfile7Copy(_ root: URL, base: URL, donor: URL, tools: Tools, e
         ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", base.path, "-map", "0:V:0", "-c:v", "copy", "-f", "hevc", "pipe:1"]),
         ToolCommand(tools["dovi_tool"], ["-m", "1", "convert", "-i", "-", "-o", melHEVC.path])
     ], job: "DV7 shared pass", stage: "Fixture")
-    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", mel.path, "--default-duration", "0:24000/1001fps", "=" + melHEVC.path],
-        allowedExitCodes: [0, 1]), job: "DV7 shared pass", stage: "Fixture")
+    try runner.media(tools["mkvmerge"], ["-o", mel.path, "--default-duration", "0:24000/1001fps", "=" + melHEVC.path])
     for (name, input, transferLevels) in [("FEL Replace", base, false), ("FEL Transfer", base, true), ("MEL Replace", mel, false)] {
         config.tempDirectory = root.appendingPathComponent(name + " work").path
         let generator = RPUService(tools: tools, temp: config.tempURL, configuration: config)
@@ -98,14 +97,14 @@ func checkHybridProfile7Copy(_ root: URL, base: URL, donor: URL, tools: Tools, e
         generation.transferLevels = transferLevels
         generation.remux.outputDirectory = root.appendingPathComponent(name)
         let job = try GeneratePlan(source: input, asset: inputAsset, options: generation)
-        let passes = Mutex<[String]>([])
+        let passes = Recorder<String>()
         let generated = try job.task(tools: tools, service: generator, configuration: config).run(runner) { event in
             if event.level == .command, event.tool?.hasPrefix("ffmpeg") == true, event.source == input,
                event.message.contains("-map 0:V:0"), !event.message.contains("-frames:v 1") {
-                passes.withLock { $0.append(event.message) }
+                passes.append(event.message)
             }
         }[0]
-        let generationPasses = passes.withLock { $0 }
+        let generationPasses = passes.values
         try expect(generationPasses.count == 2 && generationPasses.contains {
             $0.contains(encoder.codec) && $0.contains("-f hevc") && $0.contains("-f framecrc")
                 && $0.contains("filter_units=remove_types=62|63") == !transferLevels
@@ -129,9 +128,8 @@ func checkHybridProfile8Copy(_ root: URL, raw: URL, tools: Tools) throws {
     let base = root.appendingPathComponent("P8 Base.mkv")
     let timing = root.appendingPathComponent("P8 timestamps.txt")
     try "# timestamp format v2\n0\n42\n90\n120\n166\n210\n".write(to: timing, atomically: true, encoding: .utf8)
-    let run = fixtureRunner(tools, runner, allowsWarnings: true)
-    _ = try run("dovi_tool", ["inject-rpu", "--no-add-aud", "-r", rpu.path, "-o", injected.path, raw.path])
-    _ = try run("mkvmerge", ["-o", base.path, "--default-duration", "0:24fps", "--timestamps", "0:" + timing.path, "=" + injected.path])
+    try runner.media(tools["dovi_tool"], ["inject-rpu", "--no-add-aud", "-r", rpu.path, "-o", injected.path, raw.path])
+    try runner.media(tools["mkvmerge"], ["-o", base.path, "--default-duration", "0:24fps", "--timestamps", "0:" + timing.path, "=" + injected.path])
     let inspector = Inspector(tools: tools, temp: configuration.tempURL)
     let asset = try inspector.inspect(base, runner: runner)
     let donor = try service.edit(rpu, json: Data(#"{"active_area":{"presets":[{"id":0,"top":8,"bottom":8,"left":0,"right":0}],"edits":{"all":0}}}"#.utf8), runner: runner)
@@ -142,12 +140,12 @@ func checkHybridProfile8Copy(_ root: URL, raw: URL, tools: Tools) throws {
     options.remux.outputDirectory = root.appendingPathComponent("P8 Hybrid")
     try checkHybridP8SidecarConflict(root, base: base, donor: donor, asset: asset, options: options, tools: tools, runner: runner)
     let transfer = try HybridPlan(base: base, donor: donor, asset: asset, options: options)
-    let commands = Mutex<[String]>([])
+    let commands = Recorder<String>()
     let output = try HybridJob(plan: transfer, tools: tools, service: service, runner: runner) { event in
         if event.level == .command, event.tool?.hasPrefix("ffmpeg") == true, event.source == base,
-           event.message.contains("-map 0:V:0") { commands.withLock { $0.append(event.message) } }
+           event.message.contains("-map 0:V:0") { commands.append(event.message) }
     }.run()[0]
-    let passes = commands.withLock { $0 }
+    let passes = commands.values
     try expect(passes.count == 1 && passes[0].contains("-f framecrc") && passes[0].contains("dovi_tool extract-rpu"),
                "P8 transfer reads the Base once to obtain HEVC, timestamps and Original RPU")
     let transferredRPU = try service.extract(output, runner: runner)
@@ -160,20 +158,20 @@ func checkHybridProfile8Copy(_ root: URL, raw: URL, tools: Tools) throws {
     rpuOnly.remux.outputDirectory = root.appendingPathComponent("P8 RPU output")
     let originalService = RPUService(tools: tools, temp: rpuOnly.remux.tempDirectory)
     let standalone = try HybridPlan(base: base, asset: asset, options: rpuOnly)
-    commands.withLock { $0.removeAll() }
+    commands.removeAll()
     let original = try HybridJob(plan: standalone, tools: tools, service: originalService, runner: runner) { event in
         if event.level == .command, event.stage == LogStage.rpuExtraction, event.source == base {
-            commands.withLock { $0.append(event.message) }
+            commands.append(event.message)
         }
     }.run()[0]
-    let extraction = commands.withLock { $0 }
+    let extraction = commands.values
     try expect(extraction.count == 1 && extraction[0].contains("extract-rpu") && extraction[0].contains(base.path)
                && extraction[0].contains(tools["ffmpeg"].path),
                "Standalone DV8 Matroska RPU extraction reads the Base once through ffmpeg")
     try expect(try Data(contentsOf: original) == Data(contentsOf: rpu), "Standalone extraction preserves the Base RPU byte for byte")
 
     let mp4Base = root.appendingPathComponent("P8 Base.mp4")
-    _ = try run("ffmpeg", ["-v", "error", "-i", base.path, "-map", "0:V:0", "-c:v", "copy", "-strict", "-2", "-tag:v", "hvc1", mp4Base.path])
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-i", base.path, "-map", "0:V:0", "-c:v", "copy", "-strict", "-2", "-tag:v", "hvc1", mp4Base.path])
     for (input, format) in [(base, HybridOutput.mkv), (mp4Base, .mp4)] {
         var replace = options
         replace.wholeRPU = true; replace.output = format
@@ -181,14 +179,14 @@ func checkHybridProfile8Copy(_ root: URL, raw: URL, tools: Tools) throws {
         replace.remux.outputDirectory = root.appendingPathComponent("P8 replacement " + format.rawValue)
         let cold = RPUService(tools: tools, temp: replace.remux.tempDirectory)
         let plan = try HybridPlan(base: input, donor: donor, asset: inspector.inspect(input, runner: runner), options: replace)
-        commands.withLock { $0.removeAll() }
+        commands.removeAll()
         let replaced = try HybridJob(plan: plan, tools: tools, service: cold, runner: runner) { event in
             if event.level == .command, event.tool?.hasPrefix("ffmpeg") == true, event.source == input,
                event.message.contains("-map 0:V:0"), !event.message.contains("-frames:v 1") {
-                commands.withLock { $0.append(event.message) }
+                commands.append(event.message)
             }
         }.run()[0]
-        let passes = commands.withLock { $0 }
+        let passes = commands.values
         try expect(passes.count == 1 && passes[0].contains("-f framecrc") && passes[0].contains("dovi_tool extract-rpu"),
                    "DV8 replacement in \(format.rawValue) reads the Base once")
         try expect(try presentationTimes(replaced, tools, runner) == presentationTimes(input, tools, runner) && Data(contentsOf: cold.extract(replaced, runner: runner)) == Data(contentsOf: donor),
@@ -238,8 +236,8 @@ func checkHybridProfile8Copy(_ root: URL, raw: URL, tools: Tools) throws {
 private func checkHybridMP4Preroll(_ root: URL, base: URL, donor: URL, options: HybridOptions,
                                    tools: Tools, runner: ToolRunner) throws {
     let trimmed = root.appendingPathComponent("P8 trimmed Base.mp4")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-ss", "0.080", "-i", base.path, "-map", "0:V:0",
-                        "-c:v", "copy", "-strict", "-2", "-tag:v", "hvc1", trimmed.path]), job: "Hybrid preroll", stage: "Fixture")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-ss", "0.080", "-i", base.path, "-map", "0:V:0",
+                        "-c:v", "copy", "-strict", "-2", "-tag:v", "hvc1", trimmed.path])
     var configuration = Configuration()
     configuration.tempDirectory = root.appendingPathComponent("MP4 preroll work").path
     let service = RPUService(tools: tools, temp: configuration.tempURL)
@@ -314,10 +312,9 @@ func checkHybridHDRCopy(_ root: URL, hlg: Bool, raw: URL, donor: URL, tools: Too
     let base = root.appendingPathComponent("Container-only HDR.mkv")
     let timing = root.appendingPathComponent("HDR Base timestamps.txt")
     try "# timestamp format v2\n0\n42\n90\n120\n166\n210\n".write(to: timing, atomically: true, encoding: .utf8)
-    let run = fixtureRunner(tools, runner, allowsWarnings: true)
-    _ = try run("ffmpeg", ["-v", "error", "-i", raw.path, "-map", "0:V:0", "-c:v", "copy", "-bsf:v",
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-i", raw.path, "-map", "0:V:0", "-c:v", "copy", "-bsf:v",
         "hevc_metadata=colour_primaries=2:transfer_characteristics=2:matrix_coefficients=2", "-f", "hevc", nonTagged.path])
-    _ = try run("mkvmerge", ["-o", base.path, "--default-duration", "0:24fps", "--timestamps", "0:" + timing.path,
+    try runner.media(tools["mkvmerge"], ["-o", base.path, "--default-duration", "0:24fps", "--timestamps", "0:" + timing.path,
         "--color-primaries", "0:9", "--color-transfer-characteristics", hlg ? "0:18" : "0:16", "--color-matrix-coefficients", "0:9", "=" + nonTagged.path])
     var configuration = Configuration()
     configuration.tempDirectory = root.appendingPathComponent("HDR work").path
@@ -329,12 +326,12 @@ func checkHybridHDRCopy(_ root: URL, hlg: Bool, raw: URL, donor: URL, tools: Too
     options.fix.firstCut = false; options.fix.edgeCuts = false; options.fix.lastCut = false
     options.remux.outputDirectory = root.appendingPathComponent("HDR Hybrid")
     let plan = try HybridPlan(base: base, donor: donor, asset: asset, options: options)
-    let commands = Mutex<[String]>([])
+    let commands = Recorder<String>()
     let stopping = ToolRunner()
     let cancelled = HybridJob(plan: plan, tools: tools, service: service, runner: stopping) { event in
         if event.level == .command, event.tool?.hasPrefix("ffmpeg") == true, event.source == base,
            event.message.contains("-map 0:V:0"), !event.message.contains("-frames:v 1"), !event.message.contains("extract-rpu") {
-            commands.withLock { $0.append(event.message) }
+            commands.append(event.message)
         }
         if event.stage == "Final RPU", event.level == .stage { stopping.cancel() }
     }
@@ -342,14 +339,14 @@ func checkHybridHDRCopy(_ root: URL, hlg: Bool, raw: URL, donor: URL, tools: Too
         _ = try cancelled.run()
         throw DoviRemuxerError("Hybrid published output after cancellation")
     } catch is CancellationError {}
-    let passes = commands.withLock { $0 }
+    let passes = commands.values
     try expect(passes.count == 1 && passes[0].contains("-f framecrc") && passes[0].contains("-f hevc"),
                "One full HDR10 or HLG Base read captures HEVC and PTS")
     let checkpoint = try plan.workingStore().candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(plan.workingRecipe(), losesEL: false)).first
     try expect(checkpoint?.verified == true && !FileManager.default.fileExists(atPath: plan.outputURL().path),
                "Cancellation preserves the complete Base checkpoint for resumption")
 
-    commands.withLock { $0.removeAll() }
+    commands.removeAll()
     let fresh = RPUService(tools: tools, temp: configuration.tempURL)
     let recipe = try plan.workingRecipe()
     options.fix.l5Mode = .manual; options.fix.area = ActiveArea(top: 2)
@@ -357,9 +354,9 @@ func checkHybridHDRCopy(_ root: URL, hlg: Bool, raw: URL, donor: URL, tools: Too
     try expect(try changed.workingRecipe() != recipe, "Changed L5 needs a new RPU")
     let result = try HybridJob(plan: changed, tools: tools, service: fresh, runner: runner) { event in
         if event.level == .command, event.tool?.hasPrefix("ffmpeg") == true, event.source == base,
-           event.message.contains("-map 0:V:0") { commands.withLock { $0.append(event.message) } }
+           event.message.contains("-map 0:V:0") { commands.append(event.message) }
     }.run()[0]
-    try expect(commands.withLock { $0.isEmpty }, "Resuming with a changed L5 uses the saved Base scan and PTS")
+    try expect(commands.values.isEmpty, "Resuming with a changed L5 uses the saved Base scan and PTS")
     try expect(try presentationTimes(result, tools, runner) == presentationTimes(base, tools, runner) && fresh.summary(fresh.extract(result, runner: runner), runner: runner).frames == 6,
                "Resumed HDR10 or HLG Hybrid preserves every presentation timestamp and injects one RPU per picture")
 
@@ -368,7 +365,7 @@ func checkHybridHDRCopy(_ root: URL, hlg: Bool, raw: URL, donor: URL, tools: Too
     options.output = .hevc; options.fix.l5Mode = .keep
     let rawPlan = try HybridPlan(base: base, donor: donor, asset: asset, options: options)
     let output = try HybridJob(plan: rawPlan, tools: tools, service: fresh, runner: runner).run()[0]
-    let color = try run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries",
+    let color = try runner.media(tools["ffprobe"], ["-v", "error", "-select_streams", "v:0", "-show_entries",
         "stream=color_space,color_transfer,color_primaries", "-of", "csv=p=0", output.path])
     try expect(String(decoding: color, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "bt2020nc,\(hlg ? "arib-std-b67" : "smpte2084"),bt2020",
                "Hybrid HEVC preserves PQ or HLG and BT.2020 carried only by the Base container")
@@ -389,8 +386,7 @@ func checkHybridTrackOnlyAutoShift(_ root: URL, raw: URL, rpu: URL, tools: Tools
     try service.inject(baseRPU, into: raw, output: base, source: raw, runner: runner)
     try service.inject(donorRPU, into: raw, output: donorVideo, source: raw, runner: runner)
     try "1\n00:00:00,125 --> 00:00:00,200\nDonor text\n".write(to: subtitle, atomically: true, encoding: .utf8)
-    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", donor.path, "--default-duration", "0:24fps", "=" + donorVideo.path, subtitle.path],
-        allowedExitCodes: [0, 1]), job: "Track-only Hybrid", stage: "Fixture")
+    try runner.media(tools["mkvmerge"], ["-o", donor.path, "--default-duration", "0:24fps", "=" + donorVideo.path, subtitle.path])
     let inspector = Inspector(tools: tools, temp: configuration.tempURL)
     let asset = try inspector.inspect(base, runner: runner), donorAsset = try inspector.inspect(donor, runner: runner)
     let tracks = donorAsset.tracks.filter { $0.kind == .subtitles }.map { track in
@@ -410,8 +406,7 @@ func checkHybridTrackOnlyAutoShift(_ root: URL, raw: URL, rpu: URL, tools: Tools
         if event.level == .command, event.message.contains("dovi_tool editor"),
            event.message.contains(donor.lastPathComponent) { editedDonor.withLock { $0 = true } }
     }.run()[0]
-    let copied = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", output.path, "-map", "0:s:0", "-f", "srt", "-"]),
-                                job: "Track-only Hybrid", stage: "Verify", capture: true)
+    let copied = try runner.media(tools["ffmpeg"], ["-v", "error", "-i", output.path, "-map", "0:s:0", "-f", "srt", "-"])
     let doc = try SRTDocument(String(decoding: copied, as: UTF8.self))
     try expect(doc.cues.first.map { abs($0.start - 83) <= 1 } == true && !editedDonor.withLock({ $0 }),
                "Auto Shift moves the Donor subtitle by one frame without editing its RPU")

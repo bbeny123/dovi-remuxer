@@ -1,11 +1,10 @@
 import Foundation
-import Synchronization
 import DoviRemuxerCore
 
 func checkSubtitleMedia(_ root: URL) throws {
     let tools = try Tools(configuration: Configuration()), runner = ToolRunner()
     func run(_ tool: String, _ arguments: [String]) throws {
-        _ = try runner.run(ToolCommand(tools[tool], arguments), job: "Subtitle fixture", stage: "Timing")
+        try runner.media(tools[tool], arguments)
     }
     let sup = root.appendingPathComponent("source.sup"), video = root.appendingPathComponent("video.mkv")
     try pgsFixture().write(to: sup)
@@ -55,14 +54,14 @@ func checkSubtitleMedia(_ root: URL) throws {
         options.sampleSeconds = seconds; options.topsubsLanguages.all = true
         let plan = try ExportPlan(input: input, asset: asset, options: options)
         let empty = plan.items[0].output
-        let warnings = Mutex<[String]>([])
+        let warnings = Recorder<String>()
         let task = try plan.task(tools: tools, service: RPUService(tools: tools, temp: root))
         let files = try task.run(runner) { event in
-            if event.level == .warning { warnings.withLock { $0.append(event.message) } }
+            if event.level == .warning { warnings.append(event.message) }
         }
         try expect(!files.contains(empty) && !FileManager.default.fileExists(atPath: empty.path)
                    && !FileManager.default.fileExists(atPath: empty.deletingPathExtension().path)
-                   && warnings.withLock { $0.contains("No PGS subtitles in sample") },
+                   && warnings.values.contains("No PGS subtitles in sample"),
                    "A sample before the first subtitle publishes neither an empty SUP nor an empty index")
         if asset != nil {
             let other = plan.items[1].output
@@ -83,5 +82,5 @@ func checkSubtitleMedia(_ root: URL) throws {
         do { _ = try TopsubsIndex.read(badFolder); throw DoviRemuxerError("Accepted invalid image index") }
         catch let failure as DoviRemuxerError { try expect(failure.message != "Accepted invalid image index", "Imported indexes reject paths outside the source folder and unsafe timestamps") }
     }
-    print("Subtitle media timing checks passed")
+    print("✓ Subtitle media timing passed.")
 }

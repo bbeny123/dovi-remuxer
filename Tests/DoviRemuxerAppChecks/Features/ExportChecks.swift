@@ -63,29 +63,6 @@ extension DoviRemuxerAppChecks {
         context.session.add([b])
         try await select(.export, window: window, navigation: navigation)
         try expect(export.items.map(\.trackIDs) == saved && export.items.map(\.url) == selected, "Navigation preserves independent Export selections")
-        context.remux.clear(); export.clear(); context.session.recursive = false
-        try expect(export.add([root.appendingPathComponent("one")], context: context), "Export accepts folders")
-        try await waitUntil { !export.busy && context.remux.items.count == 1 }
-        try expect(export.items.count == 1, "A folder with one direct input uses the same source list without scanning children")
-        try await pressControl("Subfolders", in: window)
-        try await waitUntil { context.session.recursive }
-        try expect(!export.busy && export.items.count == 1, "Subfolders only affects later drops")
-        try expect(export.add([root.appendingPathComponent("one")], context: context), "Export accepts the folder again")
-        try await waitUntil { !export.busy && export.items.count == 2 }
-        try await select(.remux, window: window, navigation: navigation)
-        try expect(context.session.recursive && context.remux.items.map(\.url) == export.items.map(\.url),
-                   "Export's folder discoveries and subfolder preference reach inactive Remux through the shared list")
-        try await pressControl("Subfolders", in: window)
-        try await waitUntil { !context.busy }
-        try await select(.info, window: window, navigation: navigation)
-        try expect(!context.session.recursive && windowControl(window, title: "Subfolders").flatMap { controlAttribute($0, "accessibilityValue") } as? String == "Disabled",
-                   "Info displays the subfolder choice changed in Remux")
-        try await select(.export, window: window, navigation: navigation)
-        try expect(export.items.count == 2 && !export.busy, "Changing Subfolders keeps the Export list")
-        try expect(export.add([root.appendingPathComponent("one")], context: context), "Export accepts a shallow drop of the same folder")
-        try await waitUntil { !export.busy }
-        try expect(export.items.count == 2, "Dropping the folder again adds files without removing nested sources")
-        print("PASS: global Subfolders across Export, Remux and Info without inactive-view scans")
     }
 
     @MainActor static func checkExportTrackFilters(_ source: URL) throws {

@@ -63,13 +63,11 @@ func checkSampleRemuxEndingCuts(_ root: URL, rpu: URL, tools: Tools, runner: Too
     let raw = root.appendingPathComponent("Sample cuts source.hevc")
     let video = root.appendingPathComponent("Sample cuts.hevc")
     let input = root.appendingPathComponent("Sample cuts.mkv")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x48:r=24:d=2",
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x48:r=24:d=2",
         "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
-        "-x265-params", "pools=1:frame-threads=1:log-level=error:keyint=12:repeat-headers=1:bframes=0", "-f", "hevc", raw.path]),
-                       job: input.lastPathComponent, stage: "Fixture")
+        "-x265-params", "pools=1:frame-threads=1:log-level=error:keyint=12:repeat-headers=1:bframes=0", "-f", "hevc", raw.path])
     try service.inject(fixture, into: raw, output: video, source: raw, runner: runner)
-    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", input.path, "--default-duration", "0:24fps", "=" + video.path], allowedExitCodes: [0, 1]),
-                       job: input.lastPathComponent, stage: "Fixture")
+    try runner.media(tools["mkvmerge"], ["-o", input.path, "--default-duration", "0:24fps", "=" + video.path])
     let asset = try Inspector(tools: tools, temp: root).inspect(input, runner: runner)
     for warm in [false, true] {
         let folder = root.appendingPathComponent(warm ? "Sample cuts warm" : "Sample cuts cold")
@@ -101,8 +99,7 @@ func checkRemuxLongGOPSample(_ root: URL, rpu: URL, tools: Tools, runner: ToolRu
     let l5 = root.appendingPathComponent("Long GOP L5.json")
     try Data(#"{"presets":[{"id":0,"top":2,"bottom":0,"left":0,"right":0},{"id":1,"top":4,"bottom":0,"left":0,"right":0},{"id":2,"top":6,"bottom":0,"left":0,"right":0}],"edits":{"all":0,"10-40":1,"42-47":2}}"#.utf8).write(to: l5)
     func run(_ tool: String, _ arguments: [String]) throws {
-        _ = try runner.run(ToolCommand(tools[tool], arguments, allowedExitCodes: tool == "mkvmerge" ? [0, 1] : [0]),
-                           job: source.lastPathComponent, stage: "Fixture")
+        try runner.media(tools[tool], arguments)
     }
     try run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x48:r=24:d=2", "-c:v", "libx265",
         "-pix_fmt", "yuv420p10le", "-x265-params", "pools=1:frame-threads=1:log-level=error:keyint=120:min-keyint=120:scenecut=0:bframes=2:repeat-headers=1",

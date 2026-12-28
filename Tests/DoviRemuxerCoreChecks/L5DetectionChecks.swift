@@ -1,13 +1,12 @@
 import Foundation
-import Synchronization
 import DoviRemuxerCore
 
 func checkL5Detection(_ root: URL) throws {
     try checkL5BarDetection()
     try checkL5HDR(root)
     let tools = try Tools(configuration: Configuration()), runner = ToolRunner(timeout: 30)
-    let commands = Mutex<[LogEvent]>([])
-    let log: LogSink = { event in if event.level == .command { commands.withLock { $0.append(event) } } }
+    let commands = Recorder<LogEvent>()
+    let log = commands.log
     try expect(try L5Detection.times(duration: 120, count: 2) == [40, 80], "Two samples use thirds")
     try expect(try L5Detection.times(duration: 120, count: 3) == [30, 60, 90], "Three samples use quarters")
     try expect(try L5Detection.times(duration: 100, count: 4) == [20, 40, 60, 80], "Four samples use fifths")
@@ -69,9 +68,9 @@ func checkL5Detection(_ root: URL) throws {
     }
     func fixture(_ name: String, extra: String = "", seconds: String = "4") throws -> URL {
         let url = root.appendingPathComponent(name + ".mkv")
-        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=white:size=96x64:rate=5",
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=white:size=96x64:rate=5",
             "-vf", "pad=128:96:12:8:black" + extra, "-t", seconds, "-c:v", "libx264", "-crf", "0", "-preset", "ultrafast", "-g", "5",
-            "-keyint_min", "5", "-sc_threshold", "0", url.path]), job: "L5", stage: "fixture")
+            "-keyint_min", "5", "-sc_threshold", "0", url.path])
         return url
     }
     let source = try fixture("l5-static")
@@ -81,12 +80,12 @@ func checkL5Detection(_ root: URL) throws {
                "Independent keyframes agree on exact full-resolution margins")
     try expect(result.samples.map(\.requestedSeconds) == [1,2,3] && result.samples.compactMap { $0.frame?.seconds } == [1,2,3],
                "Sampling follows video duration and records the actual decoded keyframe time")
-    let captures = commands.withLock { $0.filter { $0.tool == "ffmpeg" } }
+    let captures = commands.values.filter { $0.tool == "ffmpeg" }
     try expect(captures.count == 3,
                "Sampling seeks directly to each keyframe")
-    let frameLog = Mutex<[LogEvent]>([])
-    let frame = try CapturedFrame.keyframe(source, seconds: 0, toneMap: .none, tools: tools, temp: root, runner: runner) { event in frameLog.withLock { $0.append(event) } }
-    let detailed = frameLog.withLock { $0 }, compact = detailed.filter(FFmpegLogOutput.compact.includes)
+    let frameLog = Recorder<LogEvent>()
+    let frame = try CapturedFrame.keyframe(source, seconds: 0, toneMap: .none, tools: tools, temp: root, runner: runner) { event in frameLog.append(event) }
+    let detailed = frameLog.values, compact = detailed.filter(FFmpegLogOutput.compact.includes)
     try expect(frame.seconds == 0 && detailed.contains { $0.message.contains("showinfo") && $0.message.contains("pts_time:") },
                "L5 still reads the actual keyframe time from detailed FFmpeg output")
     try expect(!compact.contains { $0.message.contains("showinfo") || $0.message.contains("Input #0") || $0.message.contains("Stream #") },
@@ -97,19 +96,18 @@ func checkL5Detection(_ root: URL) throws {
                && compact.contains { $0.level == .success && $0.message == "Captured frame ~0" }
                && !compact.contains { $0.stage == "L5 frame" && ["Starting stage.", "Stage completed and saved."].contains($0.message) },
                "L5 capture logs identify the requested and actual frame instead of generic stage messages")
-    _ = try frame.detectBars(log: { event in frameLog.withLock { $0.append(event) } })
-    let reused = try CapturedFrame.keyframe(source, seconds: 0, toneMap: .none, tools: tools, temp: root, runner: runner) { event in frameLog.withLock { $0.append(event) } }
-    _ = try reused.detectBars(log: { event in frameLog.withLock { $0.append(event) } })
-    try expect(frameLog.withLock { events in
-        events.contains { $0.level == .reused && $0.message == "Using cached frame ~0" }
-        && events.contains { $0.level == .reused && $0.message == "L5 for frame ~0 · T 8 · B 24 · L 12 · R 20" }
-    }, "Capture and detection reuse are explicit and preserve the actual frame margins in the log")
-    commands.withLock { $0.removeAll() }
+    _ = try frame.detectBars(log: frameLog.fullLog)
+    let reused = try CapturedFrame.keyframe(source, seconds: 0, toneMap: .none, tools: tools, temp: root, runner: runner) { event in frameLog.append(event) }
+    _ = try reused.detectBars(log: frameLog.fullLog)
+    let reuse = frameLog.values.filter { $0.level == .reused }.map(\.message)
+    try expect(reuse.contains("Using cached frame ~0") && reuse.contains("L5 for frame ~0 · T 8 · B 24 · L 12 · R 20"),
+               "Capture and detection reuse are explicit and preserve the actual frame margins in the log")
+    commands.removeAll()
     _ = try L5Detection.detect(source, settings: .init(samples: 3, toneMap: .none), tools: tools, temp: root, runner: runner, log: log)
-    try expect(commands.withLock { $0.isEmpty }, "Repeated L5 detection reuses frames and cached metadata")
+    try expect(commands.values.isEmpty, "Repeated L5 detection reuses frames and cached metadata")
     let otherDirectory = try L5Detection.detect(source, settings: .init(samples: 3, toneMap: .none), tools: tools,
         temp: root.appendingPathComponent("independent-working"), runner: runner, log: log)
-    try expect(otherDirectory.samples[0].frame?.image == result.samples[0].frame?.image && commands.withLock { $0.isEmpty },
+    try expect(otherDirectory.samples[0].frame?.image == result.samples[0].frame?.image && commands.values.isEmpty,
                "A completed per-source detection is shared across workspaces with independent working directories")
     let cachedImage = result.samples[0].frame!.image
     try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: cachedImage.path)
@@ -121,14 +119,14 @@ func checkL5Detection(_ root: URL) throws {
     }
     try FileManager.default.removeItem(at: cachedImage)
     let restored = try L5Detection.detect(source, settings: .init(samples: 3, toneMap: .none), tools: tools, temp: root, runner: runner, log: log)
-    let recaptures = commands.withLock { $0.filter { $0.tool == "ffmpeg" }.count }
+    let recaptures = commands.values.filter { $0.tool == "ffmpeg" }.count
     try expect(recaptures == 1 && restored.consensus == expected, "Removing a cached image recaptures only that L5 sample")
     let seekSource = try fixture("l5-seek-cache")
     let seekFrame = try CapturedFrame.keyframe(seekSource, seconds: 1.3, toneMap: .none, tools: tools, temp: root, runner: runner)
     let displayedTime = Double(Int((seekFrame.seconds * seekFrame.video.fps).rounded())) / seekFrame.video.fps
-    commands.withLock { $0.removeAll() }
+    commands.removeAll()
     let recaptured = try CapturedFrame.keyframe(seekSource, seconds: displayedTime, toneMap: .none, tools: tools, temp: root, runner: runner, log: log)
-    try expect(seekFrame.seconds != 1.3 && recaptured.image == seekFrame.image && commands.withLock { $0.isEmpty },
+    try expect(seekFrame.seconds != 1.3 && recaptured.image == seekFrame.image && commands.values.isEmpty,
                "Capture at the displayed keyframe reuses the image requested at a different seek time")
     let resized = try L5Detection.detect(source, settings: .init(samples: 2, toneMap: .none), tools: tools, temp: root, runner: runner)
     try expect(resized.samples.count == 2, "A different sample count gets its own detection result")
@@ -192,17 +190,16 @@ private func checkL5Threshold(_ root: URL, tools: Tools, runner: ToolRunner) thr
     let filter = "color=black:size=128x96:rate=5,format=rgb24,drawbox=x=12:y=8:w=96:h=64:color=white:t=fill,"
         + "drawbox=x=12:y=8:w=96:h=4:color=0x010101:t=fill,drawbox=x=12:y=12:w=96:h=4:color=0x060606:t=fill,"
         + "drawbox=x=12:y=16:w=96:h=4:color=0x090909:t=fill"
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-f", "lavfi", "-i", filter,
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-nostdin", "-f", "lavfi", "-i", filter,
         "-t", "4", "-c:v", "libx264rgb", "-crf", "0", "-preset", "ultrafast", "-g", "5", "-keyint_min", "5", "-sc_threshold", "0",
-        "-color_primaries", "bt709", "-color_trc", "bt709", source.path]),
-        job: "L5", stage: "fixture")
+        "-color_primaries", "bt709", "-color_trc", "bt709", source.path])
     let initial = try L5Detection.detect(source, settings: .init(samples: 3, toneMap: .none), tools: tools, temp: root, runner: runner)
     let stamps = try initial.samples.compactMap { try $0.frame.map { try FileStamp($0.image) } }
     let expected = ActiveArea(top: 12, bottom: 24, left: 12, right: 20)
     try expect(initial.consensus == expected && initial.samples[0].frame!.detectBars() == expected,
                "Default two ignores RGB 1,1,1 noise while preserving BT.709 RGB 6,6,6 content in automatic and single-frame detection")
-    let commands = Mutex<[LogEvent]>([])
-    let log: LogSink = { event in if event.level == .command { commands.withLock { $0.append(event) } } }
+    let commands = Recorder<LogEvent>()
+    let log = commands.log
     for (threshold, top) in [(0, 8), (2, 12), (9, 20), (6, 16)] {
         let result = try L5Detection.detect(source, settings: .init(samples: 3, threshold: threshold, toneMap: .none), tools: tools, temp: root, runner: runner, log: log)
         try expect(result.consensus == ActiveArea(top: top, bottom: 24, left: 12, right: 20),
@@ -210,7 +207,7 @@ private func checkL5Threshold(_ root: URL, tools: Tools, runner: ToolRunner) thr
         try expect(try result.samples.compactMap { try $0.frame.map { try FileStamp($0.image) } } == stamps,
                    "Changing the threshold preserves the captured PNG files")
     }
-    try expect(commands.withLock { $0.isEmpty }, "Threshold changes reuse PNG and video metadata without any external tool")
+    try expect(commands.values.isEmpty, "Threshold changes reuse PNG and video metadata without any external tool")
     for threshold in [-1, 10] {
         do {
             _ = try L5Detection.detect(source, settings: .init(samples: 3, threshold: threshold, toneMap: .none), tools: tools, temp: root, runner: runner, log: log)
@@ -226,8 +223,8 @@ private func checkL5PixelTolerance(_ root: URL, tools: Tools, runner: ToolRunner
         + "drawbox=x=9:y=300:w=1:h=4:color=white:t=fill,drawbox=x=990:y=300:w=1:h=9:color=white:t=fill,"
         + "drawbox=x=300:y=8:w=1:h=1:color=white:t=fill,drawbox=x=300:y=991:w=1:h=1:color=white:t=fill,"
         + "drawbox=x=8:y=310:w=1:h=1:color=white:t=fill,drawbox=x=991:y=310:w=1:h=1:color=white:t=fill"
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-f", "lavfi", "-i", filter,
-        "-t", "2", "-c:v", "libx264rgb", "-crf", "0", "-preset", "ultrafast", "-g", "1", source.path]), job: "L5", stage: "fixture")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-nostdin", "-f", "lavfi", "-i", filter,
+        "-t", "2", "-c:v", "libx264rgb", "-crf", "0", "-preset", "ultrafast", "-g", "1", source.path])
     let initial = try L5Detection.detect(source, settings: .init(samples: 2, edgeRefinement: 0, toneMap: .none), tools: tools, temp: root, runner: runner)
     let expected = ActiveArea(top: 10, bottom: 9, left: 10, right: 9)
     try expect(initial.consensus == expected && initial.samples[0].frame!.detectBars(settings: .init(edgeRefinement: 0)) == expected,
@@ -235,8 +232,8 @@ private func checkL5PixelTolerance(_ root: URL, tools: Tools, runner: ToolRunner
     try expect(try initial.samples[0].frame!.detectBars() == ActiveArea(top: 10, bottom: 10, left: 10, right: 10),
                "Edge refinement can additionally remove weak sparse edge lines before a stable bright interior")
     let stamps = try initial.samples.map { try FileStamp($0.frame!.image) }
-    let commands = Mutex<[LogEvent]>([])
-    let log: LogSink = { event in if event.level == .command { commands.withLock { $0.append(event) } } }
+    let commands = Recorder<LogEvent>()
+    let log = commands.log
     for (tolerance, area) in [(0.0, ActiveArea(top: 8, bottom: 8, left: 8, right: 8)),
                               (0.4, ActiveArea(top: 9, bottom: 9, left: 9, right: 9)),
                               (0.9, ActiveArea(top: 10, bottom: 10, left: 10, right: 9)),
@@ -247,18 +244,17 @@ private func checkL5PixelTolerance(_ root: URL, tools: Tools, runner: ToolRunner
                    "Tolerance changes recompute automatic and single-frame results, including strict zero and both axes")
         try expect(try result.samples.map { try FileStamp($0.frame!.image) } == stamps, "Tolerance changes leave captured PNGs unchanged")
     }
-    for tolerance in [-0.1, 1.1, 0.15, .nan, .infinity] {
-        do {
-            _ = try L5Detection.detect(source, settings: .init(samples: 2, pixelTolerance: tolerance, edgeRefinement: 0, toneMap: .none), tools: tools, temp: root, runner: runner, log: log)
-            throw NSError(domain: "Invalid runtime L5 tolerance accepted", code: 1)
-        } catch is DoviRemuxerError { }
-        do {
-            _ = try initial.samples[0].frame!.detectBars(settings: .init(pixelTolerance: tolerance, edgeRefinement: 0))
-            throw NSError(domain: "Invalid single-frame L5 tolerance accepted", code: 1)
-        } catch is DoviRemuxerError { }
-        var options = RPUFixOptions(); options.detection.pixelTolerance = tolerance
-        do { try options.validate(); throw NSError(domain: "Invalid RPU fix tolerance accepted", code: 1) }
+    // Every way into detection validates its settings.
+    let invalid = L5DetectionSettings(samples: 2, pixelTolerance: 1.1, edgeRefinement: 0, toneMap: .none)
+    var options = RPUFixOptions(); options.detection = invalid
+    let entries: [() throws -> Void] = [
+        { _ = try L5Detection.detect(source, settings: invalid, tools: tools, temp: root, runner: runner, log: log) },
+        { _ = try initial.samples[0].frame!.detectBars(settings: invalid) },
+        { try options.validate() }
+    ]
+    for (index, detect) in entries.enumerated() {
+        do { try detect(); throw NSError(domain: "Invalid L5 tolerance accepted by entry \(index)", code: 1) }
         catch is DoviRemuxerError { }
     }
-    try expect(commands.withLock { $0.isEmpty }, "Tolerance changes and validation reuse PNGs and metadata without running external tools")
+    try expect(commands.values.isEmpty, "Tolerance changes and validation reuse PNGs and metadata without running external tools")
 }

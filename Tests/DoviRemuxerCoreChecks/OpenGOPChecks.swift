@@ -9,20 +9,19 @@ func checkOpenGOPCut(_ root: URL) throws {
     let tools = try Tools(configuration: configuration), runner = ToolRunner(timeout: 120)
     let service = RPUService(tools: tools, temp: configuration.tempURL, configuration: configuration)
     let inspector = Inspector(tools: tools, temp: configuration.tempURL), job = RemuxJob(tools: tools, runner: runner, service: service)
-    let run = fixtureRunner(tools, runner)
     let raw = root.appendingPathComponent("Raw.hevc"), dv = root.appendingPathComponent("DV.hevc"), audio = root.appendingPathComponent("Audio.ac3")
     let whole = root.appendingPathComponent("Whole.mkv"), cut = root.appendingPathComponent("Cut.mkv"), extracted = root.appendingPathComponent("Cut.hevc")
-    _ = try run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=128x72:r=24:d=4", "-c:v", "libx265", "-pix_fmt", "yuv420p10le",
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=128x72:r=24:d=4", "-c:v", "libx265", "-pix_fmt", "yuv420p10le",
         "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-x265-params",
         "pools=1:frame-threads=1:log-level=error:keyint=24:min-keyint=24:scenecut=0:open-gop=1:bframes=4:b-adapt=0", raw.path])
-    _ = try run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=d=4", "-c:a", "ac3", audio.path])
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "sine=d=4", "-c:a", "ac3", audio.path])
     try service.inject(service.sync(RPUFixtures.file("profile8.bin"), baseFrames: 96, shift: 0, runner: runner), into: raw, output: dv, source: raw, runner: runner)
-    _ = try run("mkvmerge", ["-q", "-o", whole.path, "--default-duration", "0:24fps", dv.path, audio.path])
-    _ = try run("mkvmerge", ["-q", "-o", cut.path, "--split", "parts:1s-3s", whole.path])
-    _ = try run("ffmpeg", ["-v", "error", "-i", cut.path, "-map", "0:v:0", "-c", "copy", extracted.path])
+    try runner.media(tools["mkvmerge"], ["-q", "-o", whole.path, "--default-duration", "0:24fps", dv.path, audio.path])
+    try runner.media(tools["mkvmerge"], ["-q", "-o", cut.path, "--split", "parts:1s-3s", whole.path])
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-i", cut.path, "-map", "0:v:0", "-c", "copy", extracted.path])
 
     func packets(_ stream: String, _ file: URL) throws -> [Substring] {
-        let data = try run("ffprobe", ["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", file.path])
+        let data = try runner.media(tools["ffprobe"], ["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", file.path])
         return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isWhitespace)
     }
     // MP4 may move the frames that cannot be decoded, so compare the keyframe.
@@ -40,8 +39,8 @@ func checkOpenGOPCut(_ root: URL) throws {
     func selected(_ asset: MediaAsset) -> [Track] { asset.tracks.map { track in var track = track; track.selected = true; return track } }
     let asset = try inspector.inspect(cut, runner: runner)
     let transport = root.appendingPathComponent("Whole.ts"), transportCut = root.appendingPathComponent("Cut.ts")
-    _ = try run("ffmpeg", ["-v", "error", "-i", whole.path, "-map", "0", "-c", "copy", transport.path])
-    _ = try run("ffmpeg", ["-v", "error", "-ss", "2.6", "-i", transport.path, "-map", "0", "-c", "copy", transportCut.path])
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-i", whole.path, "-map", "0", "-c", "copy", transport.path])
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-ss", "2.6", "-i", transport.path, "-map", "0", "-c", "copy", transportCut.path])
     let transportAsset = try inspector.inspect(transportCut, runner: runner)
     var added = selected(try inspector.inspect(extracted, runner: runner))
     for (base, asset) in [(cut, asset), (transportCut, transportAsset)] {
@@ -50,7 +49,7 @@ func checkOpenGOPCut(_ root: URL) throws {
         options.rpu.l5 = .constant; options.rpu.area = ActiveArea(top: 2, bottom: 2); options.rpu.saveRPU = false
         if base == transportCut {
             let video = root.appendingPathComponent("Transport cut.hevc")
-            _ = try run("ffmpeg", ["-v", "error", "-i", base.path, "-map", "0:v:0", "-c", "copy", video.path])
+            try runner.media(tools["ffmpeg"], ["-v", "error", "-i", base.path, "-map", "0:v:0", "-c", "copy", video.path])
             added = selected(try inspector.inspect(video, runner: runner))
         }
         for format in [OutputFormat.mkv, .mp4] {
@@ -109,11 +108,11 @@ func checkOpenGOPCut(_ root: URL) throws {
 func checkRemuxOnHFSPlus(_ root: URL) throws {
     var configuration = Configuration()
     configuration.tempDirectory = root.appendingPathComponent("hfs-work").path
-    let tools = try Tools(configuration: configuration), runner = ToolRunner(timeout: 60), run = fixtureRunner(tools, runner)
+    let tools = try Tools(configuration: configuration), runner = ToolRunner(timeout: 60)
     let source = root.appendingPathComponent("@Group Movie.mkv"), image = root.appendingPathComponent("hfs.dmg"), volume = root.appendingPathComponent("hfs-volume")
     let hdiutil = URL(fileURLWithPath: "/usr/bin/hdiutil")
-    func disk(_ arguments: [String]) throws { _ = try runner.run(ToolCommand(hdiutil, arguments), job: "HFS+", stage: "Fixture") }
-    _ = try run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x48:r=24:d=1", "-c:v", "libx264", source.path])
+    func disk(_ arguments: [String]) throws { try runner.media(hdiutil, arguments) }
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x48:r=24:d=1", "-c:v", "libx264", source.path])
     try disk(["create", "-quiet", "-size", "20m", "-fs", "HFS+", "-volname", "CoreCheckHFS", image.path])
     try FileManager.default.createDirectory(at: volume, withIntermediateDirectories: true)
     try disk(["attach", "-quiet", "-nobrowse", "-mountpoint", volume.path, image.path])
@@ -126,7 +125,7 @@ func checkRemuxOnHFSPlus(_ root: URL) throws {
         options.title = title; options.filename = "Output \(index)"
         let request = RemuxRequest(asset: asset, tracks: asset.tracks.map { track in var track = track; track.selected = true; return track }, options: options)
         let output = try RemuxJob(tools: tools, runner: runner).run(request).output
-        let written = try run("ffprobe", ["-v", "error", "-show_entries", "format_tags=title", "-of", "csv=p=0", output.path])
+        let written = try runner.media(tools["ffprobe"], ["-v", "error", "-show_entries", "format_tags=title", "-of", "csv=p=0", output.path])
         try expect(String(decoding: written, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == title, "The MKV title is \(title)")
         _ = try RemuxJob(tools: tools, runner: runner).run(request)
     }

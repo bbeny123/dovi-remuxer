@@ -48,15 +48,13 @@ func checkHybridGenerate(_ root: URL) throws {
         unresolved.fix.l5Mode = mode
         unresolved.remux.outputDirectory = root.appendingPathComponent("Unresolved L5")
         let plan = try HybridPlan(base: repeated, donor: zeroDonor, options: unresolved)
-        let commands = Mutex<[String]>([])
+        let commands = Recorder<String>()
         do {
-            _ = try plan.task(tools: tools, service: service).run(runner) { event in
-                if event.level == .command { commands.withLock { $0.append(event.message) } }
-            }
+            _ = try plan.task(tools: tools, service: service).run(runner, commands.log)
             throw NSError(domain: "Unresolved Hybrid L5 accepted", code: 1)
         } catch is L5ResolutionError { }
         try expect(try !FileManager.default.fileExists(atPath: plan.outputURL().path)
-                   && !commands.withLock { $0.contains { $0.contains(" editor ") } },
+                   && !commands.values.contains { $0.contains(" editor ") },
                    "Unresolved \(mode.rawValue) aborts before editing or publishing RPU")
     }
     func l6(_ source: URL, _ value: L6Metadata) throws -> URL {
@@ -95,13 +93,13 @@ func checkHybridGenerate(_ root: URL) throws {
     try expect(fromL1.l6 == L6Metadata(minimum: 1, maximum: 1000, cll: 1976, fall: 2) && fromL1.l6Warning,
                "Real L1 fills missing content light and coherent mastering, with Review")
     let hdr = root.appendingPathComponent("HDR.hevc"), shortHDR = root.appendingPathComponent("Short HDR.hevc")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=24", "-frames:v", "12", "-vf", "format=yuv420p10le", "-c:v", "libx265", "-x265-params", "pools=1:frame-threads=1:log-level=error:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(40000000,1):max-cll=2000,600", hdr.path]), job: "HDR fixture", stage: "Fixture")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=24", "-frames:v", "12", "-vf", "format=yuv420p10le", "-c:v", "libx265", "-x265-params", "pools=1:frame-threads=1:log-level=error:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(40000000,1):max-cll=2000,600", hdr.path])
     let fromHDR = try service.fixed(noL6, base: noL6, donor: nil, baseVideo: hdr, options: fixes, runner: runner)
     try checkL6ExtractionPolicy(root, base: base, partial: partial, donorRPU: donor, video: hdr,
                                 baseL6: baseL6, donorL6: donorL6, service: service, runner: runner)
     try expect(fromHDR.l6 == L6Metadata(minimum: 1, maximum: 4000, cll: 2000, fall: 600) && !fromHDR.l6Warning,
                "Raw HEVC HDR values take priority over the L1 heuristic")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", hdr.path, "-frames:v", "1", "-c:v", "copy", shortHDR.path]), job: "Short HDR fixture", stage: "Fixture")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-i", hdr.path, "-frames:v", "1", "-c:v", "copy", shortHDR.path])
     let shortFallback = try service.fixed(noL6, base: noL6, donor: nil, baseVideo: shortHDR, options: fixes, runner: runner)
     try expect(shortFallback.l6 == fromL1.l6 && shortFallback.l6Warning,
                "A tiny HEVC unrecognised by MediaInfo still uses the explicit L1 fallback with Review")
@@ -193,7 +191,7 @@ private func checkHybridTrackDefaults() throws {
 
 private func checkDonorChapterRequirements(_ root: URL, raw: URL, rpu: URL, tools: Tools, runner: ToolRunner) throws {
     let source = root.appendingPathComponent("Chapter base.hevc")
-    _ = try runner.run(ToolCommand(tools["dovi_tool"], ["inject-rpu", "-r", rpu.path, "-o", source.path, raw.path]), job: "Donor chapters", stage: "Fixture")
+    try runner.media(tools["dovi_tool"], ["inject-rpu", "-r", rpu.path, "-o", source.path, raw.path])
     let inspector = Inspector(tools: tools, temp: root), service = RPUService(tools: tools, temp: root)
     let asset = try inspector.inspect(source, runner: runner)
     for donor in [raw, root.appendingPathComponent("Donor.mkv")] {
@@ -209,8 +207,7 @@ private func checkDonorChapterRequirements(_ root: URL, raw: URL, rpu: URL, tool
                        "Absent Donor chapters do not require Donor RPU or alignment")
         } else {
             let container = root.appendingPathComponent("Chapter base.mkv")
-            _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", container.path, "--default-duration", "0:24fps", "=" + source.path],
-                                           allowedExitCodes: [0, 1]), job: "Donor chapters", stage: "Fixture")
+            try runner.media(tools["mkvmerge"], ["-o", container.path, "--default-duration", "0:24fps", "=" + source.path])
             let containerAsset = try inspector.inspect(container, runner: runner)
             let original = try service.extract(container, runner: runner)
             options.sync = .manual; options.fps = "25"
@@ -227,8 +224,7 @@ private func checkDonorChapterRequirements(_ root: URL, raw: URL, rpu: URL, tool
                 try expect(preview.usesOriginalTiming == !changed && run.unchangedBaseRPU == !changed,
                            "An explicit FPS override applies only when fixes replace the original Base video")
                 let movie = try HybridJob(plan: timed, tools: tools, service: service, runner: runner).run()[0]
-                let data = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-show_chapters", "-of", "json", movie.path]),
-                                          job: "Donor chapters", stage: "Verify", capture: true)
+                let data = try runner.media(tools["ffprobe"], ["-v", "error", "-show_chapters", "-of", "json", movie.path])
                 let chapters = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["chapters"] as? [[String: Any]]
                 let start = (chapters?.first?["start_time"] as? String).flatMap(Double.init)
                 let expected = 0.5 - 6.0 / (changed ? 25 : 24)
@@ -287,7 +283,7 @@ private func checkShiftedSidecarPreflight(_ root: URL, base: URL, rpu: URL, tool
 
 func hybridRaw(_ folder: URL, tools: Tools, runner: ToolRunner) throws -> URL {
     let raw = folder.appendingPathComponent("HDR10.hevc")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "color=white:size=128x128:rate=24", "-frames:v", "6", "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-x265-params", "pools=1:frame-threads=1:log-level=error", raw.path]), job: "Hybrid", stage: "Fixture")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "color=white:size=128x128:rate=24", "-frames:v", "6", "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-x265-params", "pools=1:frame-threads=1:log-level=error", raw.path])
     return raw
 }
 
@@ -299,7 +295,7 @@ private func checkGeneratedRPURoles(_ root: URL, tools: Tools, runner: ToolRunne
     let raw = try hybridRaw(directory, tools: tools, runner: runner), source = directory.appendingPathComponent("Base.HEVC")
     let repeated = try service.sync(RPUFixtures.file("fel_rpu.bin"), baseFrames: 6, shift: 0, runner: runner)
     let original = try service.edit(repeated, json: Data(#"{"scene_cuts":{"0-0":true}}"#.utf8), runner: runner)
-    _ = try runner.run(ToolCommand(tools["dovi_tool"], ["inject-rpu", "-r", original.path, "-o", source.path, raw.path]), job: "Generated roles", stage: "Fixture")
+    try runner.media(tools["dovi_tool"], ["inject-rpu", "-r", original.path, "-o", source.path, raw.path])
     try checkHybridDonorFreshness(directory, base: source, service: service, runner: runner)
     try runner.renewTimeout(90)
     let before = try FileStamp(source)
@@ -388,7 +384,7 @@ private func checkShiftPreviewAndCancellation(_ root: URL, source: URL, baseRPU:
 }
 
 private func checkDonorMuxTiming(_ root: URL, tools: Tools, runner: ToolRunner) throws {
-    func run(_ tool: String, _ arguments: [String]) throws -> Data { try runner.run(ToolCommand(tools[tool], arguments), job: "Donor timing", stage: "Fixture", capture: true) }
+    func run(_ tool: String, _ arguments: [String]) throws -> Data { try runner.media(tools[tool], arguments) }
     let base = root.appendingPathComponent("Base.mkv"), donor = root.appendingPathComponent("Donor.mkv")
     let subtitles = root.appendingPathComponent("Donor.eng.srt"), chapters = root.appendingPathComponent("chapters.ffmetadata")
     try "1\n00:00:00,500 --> 00:00:01,500\nDonor text\n".write(to: subtitles, atomically: true, encoding: .utf8)
@@ -454,8 +450,7 @@ private func checkMatroskaDonorChapters(_ root: URL, base: MediaAsset, tools: To
           </ChapterAtom>
         </EditionEntry></Chapters>
         """.write(to: xml, atomically: true, encoding: .utf8)
-    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["--quiet", "-o", donor.path, "--chapters", xml.path, base.url.path]),
-                       job: "Donor chapters", stage: "Fixture")
+    try runner.media(tools["mkvmerge"], ["--quiet", "-o", donor.path, "--chapters", xml.path, base.url.path])
     let asset = try Inspector(tools: tools, temp: root).inspect(donor, runner: runner)
     var config = Configuration(); config.tempDirectory = root.path
     for (shift, start, chapterIDs) in [(0.0, "00:00:00.150000000", ["1001", "2002"]),
@@ -467,7 +462,7 @@ private func checkMatroskaDonorChapters(_ root: URL, base: MediaAsset, tools: To
         options.sourceOffsets[donor.path] = shift
         let tracks = base.tracks.filter { $0.kind == .video }.map { track in var t = track; t.selected = true; return t }
         let output = try RemuxJob(tools: tools, runner: runner).run(RemuxRequest(asset: base, tracks: tracks, options: options, additionalAssets: [asset])).output
-        let data = try runner.run(ToolCommand(extractor, [output.path, "chapters", "-"]), job: "Donor chapters", stage: "Verify", capture: true)
+        let data = try runner.media(extractor, [output.path, "chapters", "-"])
         let document = try XMLDocument(data: data)
         func values(_ path: String) throws -> [String] { try document.nodes(forXPath: path).compactMap(\.stringValue) }
         let edition = "/Chapters/EditionEntry", chapter = edition + "/ChapterAtom[ChapterUID='2002']"

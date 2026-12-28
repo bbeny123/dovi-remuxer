@@ -4,11 +4,11 @@ import DoviRemuxerCore
 func checkRemuxTruncatedSource(_ root: URL) throws {
     let tools = try Tools(configuration: Configuration()), runner = ToolRunner()
     let original = root.appendingPathComponent("Complete.mp4")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x72:rate=24:duration=5",
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x72:rate=24:duration=5",
         "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=5", "-c:v", "libx264", "-c:a", "aac",
-        "-movflags", "+faststart", original.path]), job: "Truncated source", stage: "Fixture")
+        "-movflags", "+faststart", original.path])
     let matroska = root.appendingPathComponent("Complete.mkv")
-    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", matroska.path, original.path]), job: "Truncated source", stage: "Fixture")
+    try runner.media(tools["mkvmerge"], ["-o", matroska.path, original.path])
     var config = Configuration(); config.tempDirectory = root.path
     var rules = BatchRules(configuration: config)
     rules.outputDirectory = root.appendingPathComponent("truncated-out")
@@ -18,8 +18,7 @@ func checkRemuxTruncatedSource(_ root: URL) throws {
         let truncated = root.appendingPathComponent("Truncated." + suffix)
         let bytes = try Data(contentsOf: source)
         // FFmpeg reports a packet cut in half, but not a file that ends between packets.
-        let packets = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-show_entries", "packet=pos,size", "-of", "csv=p=0", source.path]),
-                                     job: "Truncated source", stage: "Fixture", capture: true)
+        let packets = try runner.media(tools["ffprobe"], ["-v", "error", "-show_entries", "packet=pos,size", "-of", "csv=p=0", source.path])
         let ends = String(decoding: packets, as: UTF8.self).split(whereSeparator: \.isNewline).compactMap { line -> Int? in
             let values = line.split(separator: ",").compactMap { Int($0) }
             return values.count == 2 ? values[0] + values[1] : nil
@@ -53,13 +52,12 @@ func checkIncompleteReads(_ root: URL) throws {
     var config = Configuration(); config.tempDirectory = folder.appendingPathComponent("temp").path; config.createSubfolder = false
     let service = RPUService(tools: tools, temp: config.tempURL, configuration: config)
     let raw = folder.appendingPathComponent("HDR10.hevc")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x128:rate=24:duration=2",
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x128:rate=24:duration=2",
         "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
-        "-x265-params", "pools=1:frame-threads=1:log-level=error", raw.path]), job: "Incomplete read", stage: "Fixture")
+        "-x265-params", "pools=1:frame-threads=1:log-level=error", raw.path])
     let rpu = try service.sync(RPUFixtures.file("profile8.bin"), baseFrames: 48, shift: 0, runner: runner)
     let dolbyVision = folder.appendingPathComponent("DV.hevc")
-    _ = try runner.run(ToolCommand(tools["dovi_tool"], ["inject-rpu", "-i", raw.path, "-r", rpu.path, "-o", dolbyVision.path]),
-                       job: "Incomplete read", stage: "Fixture")
+    try runner.media(tools["dovi_tool"], ["inject-rpu", "-i", raw.path, "-r", rpu.path, "-o", dolbyVision.path])
     func rejects(_ message: String, _ work: () throws -> Void) throws {
         do { try work() } catch let error as DoviRemuxerError where error.message == localized("An input could not be read completely.") { return }
         throw DoviRemuxerError(message)
@@ -69,9 +67,8 @@ func checkIncompleteReads(_ root: URL) throws {
         let complete = folder.appendingPathComponent(name + " complete.mkv"), cut = folder.appendingPathComponent(name + " cut.mkv")
         // mkvmerge signals the DV profile, which lets dovi_tool read a Matroska directly.
         let signalled = folder.appendingPathComponent(name + ".mkv")
-        _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", signalled.path, "--default-duration", "0:24fps", video.path]), job: "Incomplete read", stage: "Fixture")
-        _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", signalled.path, "-c", "copy", "-strict", "-2", "-live", "1", complete.path]),
-                           job: "Incomplete read", stage: "Fixture")
+        try runner.media(tools["mkvmerge"], ["-o", signalled.path, "--default-duration", "0:24fps", video.path])
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-i", signalled.path, "-c", "copy", "-strict", "-2", "-live", "1", complete.path])
         if hasRPU {
             try expect(try service.summary(service.extract(complete, runner: runner), runner: runner).frames == 48, "A complete streamed Matroska keeps its RPU")
         }
@@ -149,8 +146,7 @@ func checkRemuxInputChanges(_ root: URL, asset: MediaAsset, tools: Tools) throws
                    "Changed inputs publish neither movie nor sidecar")
 
         _ = try RemuxJob(tools: wrapped, runner: runner).run(request)
-        let embedded = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", plan.output.path, "-map", "0:s:0", "-f", "srt", "-"]),
-            job: "Remux input check", stage: "Subtitles", capture: true)
+        let embedded = try runner.media(tools["ffmpeg"], ["-v", "error", "-i", plan.output.path, "-map", "0:s:0", "-f", "srt", "-"])
         let copied = try Data(contentsOf: plan.subtitles[0].destination)
         try expect(try SRTDocument(String(decoding: embedded, as: UTF8.self)) == SRTDocument(after) && copied == Data(after.utf8),
                    "A fresh retry embeds and copies the same new subtitle revision")
@@ -189,8 +185,8 @@ func checkRemuxAttachmentRecovery(_ root: URL, request original: RemuxRequest, j
     try Data("First attachment".utf8).write(to: first)
     try Data("Second attachment".utf8).write(to: second)
     let donor = root.appendingPathComponent("Attachment donor.mkv")
-    _ = try runner.run(ToolCommand(tools["mkvmerge"], ["-o", donor.path, "--attachment-mime-type", "text/plain", "--attach-file", first.path,
-        "--attachment-mime-type", "text/plain", "--attach-file", second.path, original.asset.url.path]), job: "Attachment check", stage: "Fixture")
+    try runner.media(tools["mkvmerge"], ["-o", donor.path, "--attachment-mime-type", "text/plain", "--attach-file", first.path,
+        "--attachment-mime-type", "text/plain", "--attach-file", second.path, original.asset.url.path])
     let asset = try inspector.inspect(donor, runner: runner)
     try expect(asset.attachments.map(\.name) == ["first.txt", "second.txt"], "Real Donor exposes two distinct attachment choices")
     for fixes in [false, true] {

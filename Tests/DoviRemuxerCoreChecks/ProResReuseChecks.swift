@@ -1,6 +1,5 @@
 import Foundation
 import DoviRemuxerCore
-import Synchronization
 
 func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws {
     let manager = FileManager.default, runner = ToolRunner(timeout: 45)
@@ -14,13 +13,13 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
     options.encoder = .software; options.profile = 0
     options.mastering = .p3_1000; options.cuts = .file(cuts); options.fix.l5Mode = .manual; options.fix.fixL6 = false
     options.remux.outputDirectory = base.appendingPathComponent("output"); options.remux.createSubfolder = false
-    let events = Mutex<[LogEvent]>([])
-    let capture: LogSink = { event in events.withLock { $0.append(event) } }
+    let events = Recorder<LogEvent>()
+    let capture: LogSink = { event in events.append(event) }
     let initialPlan = try GeneratePlan(source: input, options: options)
     let service = RPUService(tools: tools, temp: temp, configuration: config)
     try expect(try initialPlan.availableProRes(service: service, runner: runner, log: capture).isEmpty,
                "A new source has no reusable ProRes")
-    try expect(!events.withLock { $0.contains { $0.level == .command } }
+    try expect(!events.values.contains { $0.level == .command }
                && (try? AppDataStorage.directory(source: input, kind: "prores-index", recovery: true, create: false)) == nil,
                "An empty ProRes lookup does not run header tools or create recovery files")
     func run(_ value: GenerateOptions) throws -> URL {
@@ -28,7 +27,7 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
         return try GeneratePlan(source: input, options: value).task(tools: tools, service: service, configuration: config).run(runner, capture)[0]
     }
     func renders() -> Int {
-        events.withLock { $0.filter { $0.level == .command && $0.tool == "ffmpeg" && $0.message.contains("prores_ks") }.count }
+        events.values.filter { $0.level == .command && $0.tool == "ffmpeg" && $0.message.contains("prores_ks") }.count
     }
     @discardableResult func render(_ value: GenerateOptions) throws -> URL {
         let plan = try GeneratePlan(source: input, options: value)
@@ -44,12 +43,12 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
     let lastUsed = index.deletingLastPathComponent().appendingPathComponent(".last-used")
     try manager.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -8 * 86400)], ofItemAtPath: lastUsed.path)
     let previousUse = try FileStamp(lastUsed)
-    events.withLock { $0.removeAll() }
+    events.removeAll()
     for _ in 0..<2 {
         let cached = try GeneratePlan(source: input, options: options).availableProRes(service: RPUService(tools: tools, temp: temp), runner: runner, log: capture)
         try expect(cached.contains { $0.stamp == movieStamp && $0.frames == 12 }, "header cache retains the complete reusable ProRes identity and frame count")
     }
-    try expect(!events.withLock { $0.contains { $0.level == .command && $0.tool == "ffprobe" } }, "repeated ProRes discovery reuses cached headers across services")
+    try expect(!events.values.contains { $0.level == .command && $0.tool == "ffprobe" }, "repeated ProRes discovery reuses cached headers across services")
     try expect(try FileStamp(lastUsed) == previousUse, "Previewing an existing ProRes keeps its recovery retention age")
     let invalidOriginal = base.appendingPathComponent(try TemporaryStorage.originalName(input))
     try Data("invalid borrowed RPU".utf8).write(to: invalidOriginal)
@@ -75,7 +74,7 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
     try expect(try FileStamp(unreadable) == unreadableStamp && rejectedSelection,
                "an explicitly selected unreadable MOV fails without replacing or deleting it")
     try manager.removeItem(at: unreadable)
-    let info = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-show_entries", "format_tags:stream=nb_frames", "-of", "json", movie.path]), job: "check", stage: "check", capture: true)
+    let info = try runner.media(tools["ffprobe"], ["-v", "error", "-show_entries", "format_tags:stream=nb_frames", "-of", "json", movie.path])
     let object = try JSONSerialization.jsonObject(with: info) as! [String: Any]
     let tags = (object["format"] as! [String: Any])["tags"] as! [String: String]
     let provenance = try JSONSerialization.jsonObject(with: Data(tags["dovi_remuxer.provenance"]!.utf8)) as! [String: Any]
@@ -86,7 +85,7 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
                "ProRes checkpoint preserves the complete input filename")
     _ = try TemporaryStorage.clean(temp)
     options.remux.workingFiles.prores.location = .temp; options.remux.workingFiles.prores.customDirectory = ""
-    events.withLock { $0.removeAll() }
+    events.removeAll()
     let generated = try run(options)
     try expect(try renders() == 0 && FileStamp(movie) == movieStamp,
                "Generate recovers a default-location MOV after temp cleanup without encoding or copying it")
@@ -94,9 +93,9 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
                "frame count from the recovered MOV drives complete RPU generation")
 
     let plain = base.appendingPathComponent("Without provenance.mov")
-    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-i", movie.path, "-map", "0:v:0", "-c:v", "copy", "-map_metadata", "-1", plain.path]), job: "check", stage: "check")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-nostdin", "-i", movie.path, "-map", "0:v:0", "-c:v", "copy", "-map_metadata", "-1", plain.path])
     func pictures(_ file: URL) throws -> Data {
-        try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-i", file.path, "-map", "0:v:0", "-c:v", "copy", "-f", "data", "pipe:1"]), job: "check", stage: "check", capture: true)
+        try runner.media(tools["ffmpeg"], ["-v", "error", "-nostdin", "-i", file.path, "-map", "0:v:0", "-c:v", "copy", "-f", "data", "pipe:1"])
     }
     try expect(try pictures(movie) == pictures(plain), "provenance metadata leaves the encoded ProRes pictures unchanged")
     let overhead = try movieStamp.size - FileStamp(plain).size
@@ -110,10 +109,10 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
     var unknownOptions = options
     unknownOptions.remux.outputDirectory = base.appendingPathComponent("unknown-output")
     let unknownPlan = try GeneratePlan(source: unknown, options: unknownOptions)
-    events.withLock { $0.removeAll() }
+    events.removeAll()
     let provisional = try unknownPlan.availableProRes(service: unknownService, runner: runner, log: capture)
     try expect(provisional.contains { $0.stamp == unknownStamp && $0.needsReview }
-               && events.withLock { !$0.contains { $0.level == .command && $0.tool == "ffmpeg" } },
+               && !events.values.contains { $0.level == .command && $0.tool == "ffmpeg" },
                "unknown-profile discovery offers an unverified MOV without extracting RPU or assuming FEL")
     let unknownPrepared = try unknownPlan.prepare(service: unknownService, runner: runner)
     try expect(try unknownPrepared.prores?.stamp == unknownStamp && !unknownPrepared.fel && FileStamp(unknownMovie) == unknownStamp,
@@ -134,11 +133,11 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
     let badCuts = base.appendingPathComponent("outside-movie.txt")
     try "0\n13\n".write(to: badCuts, atomically: true, encoding: .utf8)
     var invalid = options; invalid.cuts = .file(badCuts); invalid.remux.outputDirectory = base.appendingPathComponent("invalid-cuts")
-    events.withLock { $0.removeAll() }
+    events.removeAll()
     var invalidRejected = false
     do { _ = try run(invalid) } catch { invalidRejected = error.localizedDescription.contains("exceed the video length") }
     try expect(invalidRejected && renders() == 0
-               && events.withLock { !$0.contains { $0.level == .command && $0.tool == "cm_analyze" } },
+               && !events.values.contains { $0.level == .command && $0.tool == "cm_analyze" },
                "deferred HDR10 cuts validation uses the recovered MOV length before starting analysis")
 
     var custom = options; custom.profile = 1; custom.remux.workingFiles.prores.location = .custom; custom.newProResID = UUID()
@@ -146,17 +145,17 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
     custom.remux.workingFiles.prores.customDirectory = base.appendingPathComponent("one-off-movies").path
     let customMovie = try render(custom), customStamp = try FileStamp(customMovie)
     var indexed = options; indexed.profile = 1; indexed.remux.outputDirectory = base.appendingPathComponent("indexed-output")
-    events.withLock { $0.removeAll() }
+    events.removeAll()
     try render(indexed)
     try expect(try renders() == 0 && FileStamp(customMovie) == customStamp,
                "a fresh service finds a one-off custom MOV through the active temp index")
     var otherProfile = options; otherProfile.profile = 2; otherProfile.remux.outputDirectory = base.appendingPathComponent("other-profile")
-    events.withLock { $0.removeAll() }
+    events.removeAll()
     _ = try run(otherProfile)
     try expect(try renders() == 0 && FileStamp(movie) == movieStamp && FileStamp(customMovie) == customStamp,
                "different requested encoding settings reuse an existing MOV without encoding or copying")
     otherProfile.newProResID = UUID(); otherProfile.remux.outputDirectory = base.appendingPathComponent("forced-render")
-    events.withLock { $0.removeAll() }
+    events.removeAll()
     try render(otherProfile)
     try expect(try renders() == 1 && FileStamp(movie) == movieStamp && FileStamp(customMovie) == customStamp,
                "explicit render override creates a separate ProRes and preserves both existing movies")
@@ -164,7 +163,7 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
     try expect(renders() == 1, "resuming the same forced render does not encode again")
     var retry = options; retry.newProResID = UUID(); retry.cuts = .file(badCuts)
     retry.remux.outputDirectory = base.appendingPathComponent("retry-after-analysis-error")
-    events.withLock { $0.removeAll() }
+    events.removeAll()
     var failedAfterRender = false
     do { _ = try run(retry) } catch { failedAfterRender = error.localizedDescription.contains("exceed the video length") }
     try expect(failedAfterRender && renders() == 1, "a forced render is completed before invalid deferred cuts reject analysis")
@@ -177,7 +176,7 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
     var pinned = options; pinned.prores = customStamp
     pinned.remux.outputDirectory = base.appendingPathComponent("pinned-output")
     let reuse = try GeneratePlan(source: input, options: pinned)
-    events.withLock { $0.removeAll() }
+    events.removeAll()
     let pinnedRPU = try run(pinned)
     try expect(try reuse.inputFiles().contains(customMovie) && FileStamp(customMovie) == customStamp && renders() == 0
                && RPUService(tools: tools, temp: temp).summary(pinnedRPU, runner: runner).frames == 12,
@@ -196,7 +195,7 @@ func checkProResReuse(_ root: URL, source: URL, cuts: URL, tools: Tools) throws 
     let review = try GeneratePlan(source: input, options: changed).availableProRes(service: RPUService(tools: tools, temp: temp), runner: runner)
     try expect(review.contains { $0.url == matching && $0.needsReview }, "matching ProRes without provenance is offered for Run acceptance")
     var accepted = changed; accepted.prores = borrowedStamp; accepted.tuning = 4
-    events.withLock { $0.removeAll() }
+    events.removeAll()
     _ = try run(accepted)
     let remembered = try GeneratePlan(source: input, options: accepted).availableProRes(service: RPUService(tools: tools, temp: temp), runner: runner)
     try expect(try renders() == 0 && FileStamp(matching) == borrowedStamp && remembered.contains { $0.url == matching && !$0.needsReview },

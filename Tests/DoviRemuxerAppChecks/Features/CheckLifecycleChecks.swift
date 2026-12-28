@@ -8,7 +8,7 @@ extension DoviRemuxerAppChecks {
     @MainActor static func checkCheckLifecycle(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default
         let fixture = try RPUFixtures.file("cmv2_9_xml_with_l5_rpu.bin")
-        for change in ["cancel", "disable-all", "change-rule"] {
+        try await concurrently(["cancel", "disable-all", "change-rule"]) { change in
             let directory = root.appendingPathComponent("check-lifecycle-" + change)
             let (context, gate) = try gatedModel(configured, tool: "dovi_tool", root: directory)
             defer { gate.release() }
@@ -88,7 +88,7 @@ extension DoviRemuxerAppChecks {
 
     @MainActor private static func checkExtractionCancellation(context configured: RemuxModel, root: URL) async throws {
         let fm = FileManager.default
-        for disable in [false, true] {
+        try await concurrently([false, true]) { disable in
             let directory = root.appendingPathComponent("check-extraction-cancel-\(disable)")
             let (context, gate) = try gatedModel(configured, tool: "dovi_tool", root: directory)
             defer { gate.release() }

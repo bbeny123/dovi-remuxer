@@ -34,7 +34,7 @@ extension DoviRemuxerAppChecks {
         print("PASS: background operations with real tools; mouse/focus checks were not run")
     }
     @MainActor private static func checkPreparationFailure(context: RemuxModel, rpu: URL, root: URL) async throws {
-        let hybrid = HybridModel(configuration: context.configuration), queue = JobQueue()
+        let hybrid = HybridModel(configuration: context.configuration)
         hybrid.load(base: rpu, donor: nil, context: context)
         try await waitUntil { !hybrid.busy }
         hybrid.setOperation(.base)

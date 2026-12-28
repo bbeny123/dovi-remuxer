@@ -6,7 +6,7 @@ import AppKit
     private static var active = true
     private static weak var key: NSWindow?
     // Copy and paste checks must neither replace the user's clipboard nor meet in suites running in parallel.
-    private static let pasteboard = NSPasteboard.withUniqueName()
+    private nonisolated(unsafe) static let pasteboard = NSPasteboard.withUniqueName()
     // An alert appears in the middle of the screen, so checks answer it without showing it.
     static var alertAnswer = NSApplication.ModalResponse.alertSecondButtonReturn
     private(set) static var alertsShown = 0
@@ -41,11 +41,12 @@ import AppKit
             MainActor.assumeIsolated { if let parent = notification.object as? NSWindow { makeKey(parent) } }
         }
         method_setImplementation(class_getClassMethod(NSPasteboard.self, #selector(getter: NSPasteboard.general))!, imp_implementationWithBlock(
-            { _ in MainActor.assumeIsolated { pasteboard } } as @convention(block) (AnyObject) -> NSPasteboard))
+            { _ in pasteboard } as @convention(block) (AnyObject) -> NSPasteboard))
     }
 
+    /// On the rightmost screen, since the next one would show a window past the edge in full.
     static func parkedOrigin(height: CGFloat) -> NSPoint? {
-        NSScreen.screens.first.map { NSPoint(x: $0.frame.maxX - 2, y: $0.frame.minY + 42 - height) }
+        NSScreen.screens.max { $0.frame.maxX < $1.frame.maxX }.map { NSPoint(x: $0.frame.maxX - 2, y: $0.frame.minY + 42 - height) }
     }
 
     /// Keeps windows out of the user's way in the bottom right corner, almost entirely past the screen's edge.

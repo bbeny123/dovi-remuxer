@@ -106,11 +106,11 @@ func checkLogs() throws {
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
     for role in ["cm_analyze", "ffmpeg"] {
         let customRunner = ToolRunner(duration: nil, toolPaths: [role: script]) { _ in }
-        let records = Mutex<[LogEvent]>([])
+        let records = Recorder<LogEvent>()
         _ = try customRunner.run(ToolCommand(script, ["-f", "20-39"]), job: "Test", stage: "Test") { event in
-            records.withLock { $0.append(event) }
+            records.append(event)
         }
-        let raw = records.withLock { $0 }
+        let raw = records.values
         let detail = role == "cm_analyze" ? "Frame 29 complete" : "[info] details"
         try expect(raw.filter(FFmpegLogOutput.detailed.includes).contains { $0.message == detail }
                    && !raw.filter(FFmpegLogOutput.compact.includes).contains { $0.message == detail || role == "ffmpeg" && $0.level == .command },
@@ -154,20 +154,20 @@ func checkLogs() throws {
     catch { try expect(error.localizedDescription != "Invalid FFmpeg log mode accepted", "Invalid FFmpeg log modes are rejected") }
 
     let tools = try Tools(configuration: Configuration())
-    let collected = Mutex<[LogEvent]>([])
-    let sink: LogSink = { event in collected.withLock { $0.append(event) } }
+    let collected = Recorder<LogEvent>()
+    let sink: LogSink = { event in collected.append(event) }
     let runner = ToolRunner(timeout: 10)
     _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-hide_banner", "-loglevel", "level+info", "-stats", "-f", "lavfi", "-i", "color=size=16x16:rate=1", "-frames:v", "1", "-f", "null", "-"]), job: "Log check", stage: "FFmpeg", log: sink)
-    let real = collected.withLock { $0 }, visible = real.filter(FFmpegLogOutput.compact.includes)
+    let real = collected.values, visible = real.filter(FFmpegLogOutput.compact.includes)
     try expect(real.contains { $0.level == .tool && $0.message.contains("Input #0") }, "Detailed retains actual FFmpeg input metadata")
     try expect(visible.contains { $0.message.contains("frame=") && $0.message.contains("time=") }
                && !visible.contains { $0.message.contains("Input #0") || $0.message.contains("Output #0") || $0.message.contains("Stream #") },
                "Actual FFmpeg stats remain visible while stream metadata is hidden")
-    collected.withLock { $0.removeAll() }
+    collected.removeAll()
     do {
         _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", folder.appendingPathComponent("missing.mkv").path, "-f", "null", "-"]), job: "Log check", stage: "FFmpeg", log: sink)
         throw DoviRemuxerError("Missing input accepted")
     } catch is ToolFailure { }
-    try expect(collected.withLock { $0 }.filter(FFmpegLogOutput.compact.includes).contains { $0.level == .tool && $0.message.contains("No such file") }, "Actual untagged FFmpeg errors remain visible in Compact")
+    try expect(collected.values.filter(FFmpegLogOutput.compact.includes).contains { $0.level == .tool && $0.message.contains("No such file") }, "Actual untagged FFmpeg errors remain visible in Compact")
     print("✓ FFmpeg Compact/Detailed logs, real progress/errors, grouping, archives and persisted settings passed.")
 }
