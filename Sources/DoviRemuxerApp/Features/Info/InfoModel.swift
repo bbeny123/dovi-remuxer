@@ -793,7 +793,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
                 let task = try JobTask(kind: "Process RPUs", input: donor.url, sources: [base.url, donor.url], outputs: [], temp: service.temp) { runner, log in
                     let values = try service.compare([base, donor], sampleSeconds: sample, fps: rate, trimStart: trim, trimEnd: trim,
                         allowZeroShiftFallback: fallback, levels: levels, outputDirectory: output, runner: runner, log: log)
-                    result["result"] = .comparison(values, 0, base.url, donor.url)
+                    result["result"] = .comparison(values)
                     return []
                 }
                 return (task, result, key)
@@ -816,7 +816,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
                         self.cancelledComparisonWork.remove(key)
                     }
                     if token == self.comparisonGeneration, context.matchesRPUSettings(service), fallback == context.configuration.comparisonAutoShiftFallback,
-                       job.status == .done, case .comparison(let values, _, _, _) = result["result"] {
+                       job.status == .done, case .comparison(let values) = result["result"] {
                         _ = self.mergeComparison(values, context: context, original: false)
                     }
                     context.rpuRevision += 1
@@ -918,7 +918,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
         } else { files = action == .checksums ? nil : previewFiles }
         let request = InfoRead(action: action, inputs: sources, sourceStamps: try sources.map(FileStamp.init), comparisonInputs: comparisonInputs, sample: sample, overrideFPS: overrideFPS,
                                shift: Int(shiftText), detectedShift: detectedShift, frame: frameIndex, comparisonTrim: comparisonTrim, plotTrim: plotTrim, plot: plotType, target: plotTarget,
-                               comparisonReference: comparisonReference, comparedSource: comparedSource, injectLevels: levels,
+                               injectLevels: levels,
                                captureIndex: captureIndex, l5Settings: context.configuration.l5Settings,
                                allowZeroFallback: context.configuration.comparisonAutoShiftFallback,
                                outputDirectory: output, inspector: inspector, cache: analysisCache,
@@ -1038,13 +1038,14 @@ struct InfoRPUAvailabilityRequest: Equatable {
                 error = result.error; alignmentFailure = result.alignmentFailure
                 if error != nil { status = localized("Analysis failed") }
                 lastAutomaticKey = refreshKey(context)
-            case .comparison(let values, let index, let reference, let selected):
+            case .comparison(let values):
                 guard mergeComparison(values, context: context) else {
                     status = localized("Settings changed — read again"); lastAutomaticKey = nil; return
                 }
-                frameIndex = index; lastAutomaticKey = nil
-                if comparisonReference == reference && (comparedSource == nil || comparedSource == selected) {
-                    comparedSource = selected
+                let reference = values.first { $0.source == comparisonReference }
+                frameIndex = min(max(0, frameIndex), (reference ?? values[0]).frames - 1); lastAutomaticKey = nil
+                if let reference, comparedSource == nil {
+                    comparedSource = (values.first { $0.checksum != reference.checksum } ?? values.first { $0.source != reference.source } ?? reference).source
                 }
             case .capture(let frame, let proposal, let issue):
                 captureStamp = request.sourceStamps.first

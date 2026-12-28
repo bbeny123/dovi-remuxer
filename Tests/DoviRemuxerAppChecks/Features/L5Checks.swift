@@ -160,6 +160,13 @@ extension DoviRemuxerAppChecks {
         info.invalidateTemporaryResults()
         try expect(info.captured == nil && info.captureDuration == 4, "Cleaning working files drops the preview but keeps the position slider usable")
 
+        let opened = InfoModel()
+        opened.setCaptureInput(source, session: context.session)
+        _ = try await context.analysis.read(source, context: context)
+        opened.busy = true
+        opened.updateL5Video(context: context)
+        try expect(opened.captureIndex == Int(opened.captureDuration! * opened.captureFPS / 2), "L5 opened during another Info read starts in the middle of the video")
+
         let (switching, switchGate) = try gatedModel(configured, tool: "ffmpeg", root: root.appendingPathComponent("l5-source-switch"))
         defer { switchGate.release(); switching.analysis.cancel() }
         let next = root.appendingPathComponent("l5-bars.mkv"), switched = InfoModel()

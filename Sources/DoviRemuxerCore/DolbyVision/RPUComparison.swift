@@ -56,7 +56,6 @@ public struct RPUComparisonItem: Sendable, Identifiable {
     public let checksum: String
     public let injected: Bool
     public let shiftFallback: Bool
-    package let shiftWarning: String?
 }
 
 extension RPUService {
@@ -73,7 +72,7 @@ extension RPUService {
             let checksum = try checksum(file, runner: runner)
             guard try FileStamp(file) == stamp, try FileStamp(source) == sourceStamp else { throw DoviRemuxerError(localized("RPU changed during comparison.")) }
             return RPUComparisonItem(source: source, original: file, normalized: file, sourceStamp: sourceStamp, originalStamp: stamp, normalizedStamp: stamp, baseDependencies: [],
-                                     shift: 0, frames: frames, checksum: checksum, injected: false, shiftFallback: false, shiftWarning: nil)
+                                     shift: 0, frames: frames, checksum: checksum, injected: false, shiftFallback: false)
         }
         guard result.allSatisfy(\.isCurrent) else { throw DoviRemuxerError(localized("RPU changed during comparison.")) }
         return result
@@ -99,7 +98,7 @@ extension RPUService {
             let sourceStamp = sources[index], (rpu, originalStamp) = files[index]
             let info = try summary(rpu, runner: runner, log: log)
             let shift: Int
-            var shiftFallback = false, shiftWarning: String?
+            var shiftFallback = false
             let frames: Int
             var normalizedRPU: URL
             if let base = result.first {
@@ -109,7 +108,7 @@ extension RPUService {
                 else {
                     if baseCuts == nil { baseCuts = try cuts(base.original, runner: runner, log: log) }
                     let result = try baseCuts!.alignment(donor: cuts(rpu, runner: runner, log: log), allowZeroFallback: allowZeroShiftFallback)
-                    shift = result.shift; shiftFallback = result.usedFallback; shiftWarning = result.warning
+                    shift = result.shift; shiftFallback = result.usedFallback
                     if shiftFallback {
                         log(LogEvent(job: input.url.lastPathComponent, stage: "Auto shift", source: input.url, level: .warning,
                                      message: localized("Could not determine shift — using 0 (fallback).")))
@@ -142,7 +141,7 @@ extension RPUService {
             guard try FileStamp(normalizedRPU) == stamp, try FileStamp(input.url) == sourceStamp, try FileStamp(rpu) == originalStamp else { throw DoviRemuxerError(localized("RPU changed during comparison.")) }
             let dependencies = result.first.map { [$0.sourceStamp, $0.originalStamp] + (injected ? [$0.normalizedStamp] : []) } ?? []
             result.append(RPUComparisonItem(source: input.url, original: rpu, normalized: normalizedRPU, sourceStamp: sourceStamp, originalStamp: originalStamp, normalizedStamp: stamp, baseDependencies: dependencies,
-                shift: shift, frames: frames - trimStart - trimEnd, checksum: checksum, injected: injected, shiftFallback: shiftFallback, shiftWarning: shiftWarning))
+                shift: shift, frames: frames - trimStart - trimEnd, checksum: checksum, injected: injected, shiftFallback: shiftFallback))
             log(LogEvent(job: input.url.lastPathComponent, stage: "Checksum", source: input.url, level: .success,
                          message: "shift \(shift >= 0 ? "+" : "")\(shift) · SHA256 \(checksum)"))
         }

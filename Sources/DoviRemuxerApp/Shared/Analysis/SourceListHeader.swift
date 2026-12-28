@@ -49,13 +49,12 @@ struct SourceAddButton: View {
 
     var body: some View {
         Group {
-            if plain, title == nil {
+            if plain {
                 control.buttonStyle(.plain)
                     .frame(width: 22, height: 24)
                     .overlay { symbol }
                     .iconHover()
             }
-            else if plain { control.buttonStyle(.plain).iconHover() }
             else if title == nil { control.buttonStyle(.bordered).overlay { symbol }.buttonHover() }
             else { control.buttonStyle(.bordered).buttonHover() }
         }

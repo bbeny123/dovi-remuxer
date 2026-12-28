@@ -13,8 +13,6 @@ struct InfoRead: Sendable {
     let frame: Int, comparisonTrim: Int, plotTrim: Int
     let plot: RPUPlot
     let target: Int
-    let comparisonReference: URL?
-    let comparedSource: URL?
     let injectLevels: [Int]
     let captureIndex: Int
     let l5Settings: L5DetectionSettings
@@ -57,8 +55,7 @@ struct InfoRead: Sendable {
         case .capture: settings += [String(captureIndex), String(describing: l5Settings)]
         case .detectL5: settings += [String(describing: l5Settings)]
         case .checksums:
-            settings += [String(comparisonTrim), String(allowZeroFallback), injectLevels.map(String.init).joined(separator: ","),
-                         comparisonReference?.path ?? "", comparedSource?.path ?? ""]
+            settings += [String(comparisonTrim), String(allowZeroFallback), injectLevels.map(String.init).joined(separator: ",")]
             settings += comparisonInputs.map { $0.url.path + "|\(String(describing: $0.shift))|\($0.inject)" }
         default: break
         }
@@ -79,7 +76,6 @@ struct InfoRead: Sendable {
             return .reports(texts)
         }
         let value = cache[try cacheKey(service, sources: inputs)]
-        if case .comparison(_, let index, _, _) = value, index != frame { return nil }
         if let detectedShift {
             let alignment: SceneCuts.Alignment?
             switch value {
@@ -171,21 +167,12 @@ struct InfoRead: Sendable {
             }
             return .levels(exports, errors)
         case .checksums:
-            let result: [RPUComparisonItem]
-            if case .comparison(let values, _, _, _) = cache[try cacheKey(service, sources: inputs)] { result = values }
-            else if originals {
-                result = try service.originalComparison(comparisonInputs.map(\.url), sampleSeconds: sample?.seconds,
-                    outputDirectory: outputDirectory, runner: runner, log: log)
-            } else {
-                result = try service.compare(comparisonInputs, sampleSeconds: sample?.seconds, trimStart: comparisonTrim, trimEnd: comparisonTrim,
-                    allowZeroShiftFallback: allowZeroFallback, levels: injectLevels, allowExtraction: false, outputDirectory: outputDirectory, runner: runner, log: log)
+            if originals {
+                return .comparison(try service.originalComparison(comparisonInputs.map(\.url), sampleSeconds: sample?.seconds,
+                    outputDirectory: outputDirectory, runner: runner, log: log))
             }
-            let reference = result.firstIndex { $0.source == comparisonReference } ?? 0
-            let different = result.firstIndex { $0.checksum != result[reference].checksum }
-            let selected = result.firstIndex { $0.source == comparedSource }
-                ?? different ?? result.indices.first { $0 != reference } ?? reference
-            let index = min(max(0, frame), result[reference].frames - 1)
-            return .comparison(result, index, result[reference].source, result[selected].source)
+            return .comparison(try service.compare(comparisonInputs, sampleSeconds: sample?.seconds, trimStart: comparisonTrim, trimEnd: comparisonTrim,
+                allowZeroShiftFallback: allowZeroFallback, levels: injectLevels, allowExtraction: false, outputDirectory: outputDirectory, runner: runner, log: log))
         case .detectL5:
             return .l5Detection(try L5Detection.detect(inputs[0], settings: l5Settings,
                 tools: service.tools, temp: service.temp, runner: runner, log: log))
@@ -317,7 +304,7 @@ enum InfoResult: Sendable {
     case levels([URL: [Int: RPUComparisonLevel]], [URL: String])
     case reports([String]), frames([String?], SceneCuts.Alignment)
     case cuts([InfoCuts], SceneCuts.Alignment?), plots(InfoPlots)
-    case comparison([RPUComparisonItem], Int, URL, URL), capture(CapturedFrame, ActiveArea?, String?)
+    case comparison([RPUComparisonItem]), capture(CapturedFrame, ActiveArea?, String?)
     case l5Detection(L5Detection)
 }
 
@@ -336,7 +323,7 @@ final class InfoCache: @unchecked Sendable {
             if case .capture(let frame, _, _) = value, !FileManager.default.fileExists(atPath: frame.image.path) { values[key] = nil; return nil }
             if case .l5Detection(let result) = value,
                !result.samples.allSatisfy({ $0.area != nil && $0.frame.map { FileManager.default.fileExists(atPath: $0.image.path) } == true }) { values[key] = nil; return nil }
-            if case .comparison(let items, _, _, _) = value,
+            if case .comparison(let items) = value,
                !items.allSatisfy(\.isCurrent) { values[key] = nil; return nil }
             return value
         }

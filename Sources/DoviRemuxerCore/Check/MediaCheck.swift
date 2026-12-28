@@ -175,10 +175,10 @@ public struct CheckFacts: Sendable {
                     continue
                 }
             }
-            if [.lossless, .compatibility, .audioOrder, .trackNames, .languages].contains(rule), raw {
+            if [.lossless, .compatibility, .audioOrder, .languages].contains(rule), raw {
                 add(.skipped, localized("Standalone RPU / HEVC — no container tracks.")); continue
             }
-            if [.filename, .containerTitle, .internalSubtitles, .externalSubtitles, .subtitleEncoding, .subtitleSyntax, .italics, .topAlignment].contains(rule), !container {
+            if [.filename, .containerTitle, .trackNames, .internalSubtitles, .externalSubtitles, .subtitleEncoding, .subtitleSyntax, .italics, .topAlignment].contains(rule), !container {
                 add(.skipped, localized("This check applies to MKV / MP4.")); continue
             }
             switch rule {

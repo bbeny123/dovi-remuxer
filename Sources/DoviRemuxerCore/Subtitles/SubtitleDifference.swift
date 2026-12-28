@@ -42,9 +42,8 @@ public struct SubtitleDifference: Sendable {
         }
         var removed = 0, added = 0
         for row in aligned where row.different {
-            let lines = TextDifference.compare(row.left?.text.components(separatedBy: "\n") ?? [], row.right?.text.components(separatedBy: "\n") ?? [])
-            removed += lines.filter { $0.different && $0.left != nil }.count
-            added += lines.filter { $0.different && $0.right != nil }.count
+            let changes = (row.right?.text.components(separatedBy: "\n") ?? []).difference(from: row.left?.text.components(separatedBy: "\n") ?? [])
+            removed += changes.removals.count; added += changes.insertions.count
         }
         self.removed = removed; self.added = added
     }
@@ -70,10 +69,8 @@ public struct SubtitleDifference: Sendable {
             if previous != current {
                 let oldLines = previous.isEmpty ? [] : previous.components(separatedBy: "\n")
                 let newLines = current.isEmpty ? [] : current.components(separatedBy: "\n")
-                for line in TextDifference.compare(oldLines, newLines) where line.different {
-                    if line.left != nil { removed += 1 }
-                    if line.right != nil { added += 1 }
-                }
+                let changes = newLines.difference(from: oldLines)
+                removed += changes.removals.count; added += changes.insertions.count
             }
             return Row(id: id, left: cue, right: original, different: previous != current,
                        leftChanges: Self.originalRanges(after, normalized: current, original: cue.text, options: options),

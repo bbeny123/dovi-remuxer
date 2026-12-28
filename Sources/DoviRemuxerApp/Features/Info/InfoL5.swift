@@ -33,7 +33,7 @@ extension InfoModel {
         let needsInitialPosition = captureVideo == nil && captured == nil && l5Detection == nil
         captureVideo = metadata.videoDetails
         // Metadata arriving during capture/detection must not invalidate that operation.
-        if needsInitialPosition && !busy {
+        if needsInitialPosition && !capturing {
             captureIndex = source.pathExtension.lowercased() == "hevc" ? 0
                 : Int(min(Double(Int.max / 2), max(0, (captureVideo?.duration ?? 0) * captureFPS / 2)))
         }
@@ -43,10 +43,6 @@ extension InfoModel {
               (try? FileStamp(source)) == captureStamp, preparedL5Settings == context.configuration.l5Settings else { return }
         context.l5Preview.remember(frame, area: captureDetected ? area : nil, source: source, settings: context.configuration.l5Settings)
     }
-    var hasL5Preview: Bool {
-        guard let frame = captured, frame.isCurrent else { return false }
-        return captureIndex == Int((frame.seconds * frame.video.fps).rounded())
-    }
     var l5PreviewIssue: String? {
         guard let index = selectedL5Sample, let result = l5Detection, result.samples.indices.contains(index),
               result.samples[index].frame?.image == captured?.image else { return captureIssue }
@@ -54,8 +50,7 @@ extension InfoModel {
     }
     var l5SampleActions: L5SampleActions {
         L5SampleActions(result: l5Detection, selectedIndex: selectedL5Sample, frame: captured, frameNumber: captureIndex,
-                        area: area, hasPreview: hasL5Preview,
-                        sourceIsCurrent: captureStamp != nil && captureSource.flatMap({ try? FileStamp($0) }) == captureStamp)
+                        area: area, sourceIsCurrent: captureStamp != nil && captureSource.flatMap({ try? FileStamp($0) }) == captureStamp)
     }
     func addL5Sample(context: RemuxModel) {
         invalidateStaleL5()

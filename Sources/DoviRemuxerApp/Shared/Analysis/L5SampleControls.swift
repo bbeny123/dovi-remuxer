@@ -7,7 +7,6 @@ struct L5SampleActions {
     let frame: CapturedFrame?
     let frameNumber: Int
     let area: ActiveArea
-    let hasPreview: Bool
     let sourceIsCurrent: Bool
 
     private var selected: L5Sample? {
@@ -22,7 +21,7 @@ struct L5SampleActions {
     }
     private var previewIssue: String? {
         guard sourceIsCurrent else { return localized("Source changed — preview again") }
-        guard hasPreview, let frame else { return localized("Preview the selected frame first") }
+        guard let frame, frame.isCurrent, frameNumber == Int((frame.seconds * frame.video.fps).rounded()) else { return localized("Preview the selected frame first") }
         do { try area.validate(width: frame.video.width, height: frame.video.height, includeL5Prefix: false); return nil }
         catch { return error.localizedDescription }
     }

@@ -36,10 +36,9 @@ import DoviRemuxerCore
     var busy: Bool { captureTask != nil }
     var issue: String? { captureError ?? (manualFrame == nil ? selectedSample.flatMap { result?.issue(at: $0) } : nil) }
     var canUse: Bool { (try? validatedArea()) != nil }
-    var hasPreview: Bool { frame.map { $0.isCurrent && frameNumber == Int(($0.seconds * $0.video.fps).rounded()) } ?? false }
     var sampleActions: L5SampleActions {
         L5SampleActions(result: result, selectedIndex: selectedSample, frame: frame, frameNumber: frameNumber,
-                        area: area, hasPreview: hasPreview, sourceIsCurrent: sourceStamp != nil && (try? FileStamp(video)) == sourceStamp)
+                        area: area, sourceIsCurrent: sourceStamp != nil && (try? FileStamp(video)) == sourceStamp)
     }
 
     func validatedArea() throws -> ActiveArea {

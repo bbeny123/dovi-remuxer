@@ -217,6 +217,10 @@ func checkMediaRead(_ root: URL) throws {
     try expect(media.findings.filter { $0.rule.group == .rpu }.allSatisfy { $0.status == .skipped }, "Non-DV video skips all RPU rules")
     try expect(media.findings.contains { $0.rule == .trackNames && $0.status == .warning && $0.detail.contains("Wrong") && $0.detail.contains("AC-3 2.0") }
                && media.findings.contains { $0.rule == .containerTitle && $0.status == .ok }, "Real container checks preserved original audio titles and container title")
+    let stream = folder.appendingPathComponent("Troy.ts")
+    _ = try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", movie.path, "-map", "0:v", "-map", "0:a:0", "-c", "copy", stream.path]), job: "Check fixture", stage: "fixture")
+    let transport = try CheckReport.read(stream, inspector: inspector, service: service, options: polish, runner: runner)
+    try expect(transport.findings.contains { $0.rule == .trackNames && $0.status == .skipped }, "TS cannot store track names, so Check does not ask for them")
     try expect(media.findings.contains { $0.rule == .internalSubtitles && $0.status == .ok }
                && media.findings.contains { $0.rule == .externalSubtitles && $0.status == .ok }
                && media.findings.contains { $0.rule == .topAlignment && $0.status == .ok }, "Real internal/external SRT discovery and content checks")
