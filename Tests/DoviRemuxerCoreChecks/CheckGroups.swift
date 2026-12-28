@@ -103,6 +103,8 @@ func runCheckGroup(_ name: String, path: String, sample: URL?) throws {
 }
 
 func runCheckGroups(path: String, sample: URL?) throws {
+    let groupProcess = "DOVI_REMUXER_CHECK_GROUP"
+    try expect(ProcessInfo.processInfo.environment[groupProcess] == nil, "A group process cannot start all groups")
     let groups = checkGroups.filter { sample != nil || !$0.needsSample }.map(\.name)
     let failures = Mutex<[String]>([]), printing = Mutex(())
     let queue = OperationQueue(); queue.maxConcurrentOperationCount = 6
@@ -112,6 +114,7 @@ func runCheckGroups(path: String, sample: URL?) throws {
             process.executableURL = Bundle.main.executableURL
             process.arguments = [path, sample?.path ?? "", name]
             process.environment = ProcessInfo.processInfo.environment.filter { $0.key != "DOVI_REMUXER_CHECK_DATA" }
+                .merging([groupProcess: name]) { $1 }
             process.standardOutput = output; process.standardError = output
             var text = ""
             do {

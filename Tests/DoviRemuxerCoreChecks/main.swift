@@ -50,6 +50,11 @@ func fixtureDirectory(in path: String, prefix: String) throws -> URL {
 }
 
 if try runHelperCommand(CommandLine.arguments) { exit(0) }
+// Taken as a root path, an unknown option would make every group process start all groups again.
+if let option = CommandLine.arguments.dropFirst().first, option.hasPrefix("-") {
+    FileHandle.standardError.write(Data("Unknown option \(option). Usage: DoviRemuxerCoreChecks [root [sample [group]]]\n".utf8))
+    exit(2)
+}
 
 try checkAppDataStorage(FileManager.default.temporaryDirectory)
 try checkCaches()
