@@ -64,6 +64,9 @@ public struct GeneratePrepared: Sendable {
     public var donorRPU: URL? = nil
     public var donorShift: Int? = nil
     package var shiftWarning: String? = nil
+    package var l6: L6Resolution? = nil
+    /// Only the generated RPU can supply the missing L6 values.
+    package var l6NeedsL1 = false
     public var usesDonorL5 = false
     public let summary: RPUSummary?
     /// Zero until a finished ProRes supplies the length of a source without RPU.
@@ -295,7 +298,16 @@ public struct GeneratePlan: Sendable {
         return try checkedProfile(full.url)
     }
     package func preview(service: RPUService, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> GeneratePrepared {
-        try analyze(service: service, allowExtraction: false, movie: nil, decodedFrames: nil, runner: runner, log: log)
+        var prepared = try analyze(service: service, allowExtraction: false, movie: nil, decodedFrames: nil, runner: runner, log: log)
+        if options.fix.fixL6 {
+            do {
+                prepared.l6 = try service.resolveL6(nil, base: prepared.rpu, donor: nil, baseVideo: source, donorVideo: donor,
+                    outputDirectory: outputURL().deletingLastPathComponent(), options: options.fix, allowExtraction: false,
+                    donorShift: prepared.donorShift, frames: prepared.frames, runner: runner, log: log)
+                prepared.l6NeedsL1 = prepared.l6 == nil
+            } catch is RPUExtractionRequired { }
+        }
+        return prepared
     }
 
     public func prepare(service: RPUService, movie: ProResMovie? = nil, decodedFrames: Int? = nil,

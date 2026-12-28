@@ -111,9 +111,12 @@ func checkPreparedStagingOwnership(_ root: URL, asset: MediaAsset, tools: Tools,
     var request = BatchRules(configuration: configuration).request(for: asset, subtitles: [])
     request.options.outputDirectory = folder.appendingPathComponent("output"); request.options.format = .mp4
     let plan = try request.plan()
-    guard let staging = try RemuxExecution(plan: plan, tools: tools, runner: runner).preparation?.staging else {
-        throw DoviRemuxerError("Staging fixture requires raw HEVC")
-    }
+    let preview = try RemuxExecution(plan: plan, tools: tools, runner: runner)
+    guard let prepared = preview.preparation else { throw DoviRemuxerError("Staging fixture requires raw HEVC") }
+    let staging = prepared.staging
+    try expect(preview.commands.count == 2 && preview.commands[0].arguments.contains(prepared.output.path)
+               && preview.commands[1].arguments.contains(prepared.output.path) && preview.commands[1].arguments.contains(plan.output.path)
+               && !preview.commands.contains { $0.shellDescription.contains(".partial.") }, "Previewed commands use final paths")
     try manager.createDirectory(at: staging.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data("Interrupted private partial".utf8).write(to: staging)
     _ = try RemuxJob(tools: tools, runner: runner).run(request)

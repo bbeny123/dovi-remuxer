@@ -39,6 +39,10 @@ extension RPUService {
         try RemuxMux.requiringCompleteInputs(log: log) {
             _ = try runner.pipeline(commands, job: source.lastPathComponent, stage: "HEVC inject", source: source, log: $0)
         }
+        // convert reports success even when its last write did not fit on the disk.
+        guard try DiskCapacity.read(output.deletingLastPathComponent()).available >= 8_000_000 else {
+            throw DoviRemuxerError(localized("No space left on the disk: \(output.deletingLastPathComponent().path)"))
+        }
     }
 
     /// inject-rpu adds missing access unit delimiters and convert does not.

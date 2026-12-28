@@ -68,7 +68,7 @@ func checkToolDeadlines() throws {
     let shell = URL(fileURLWithPath: "/bin/sh")
     do {
         _ = try ToolRunner(timeout: 5).pipeline([
-            ToolCommand(shell, ["-c", "echo 'Error writing: Broken pipe' >&2; exit 1"]),
+            ToolCommand(shell, ["-c", "echo 'Error writing: Broken pipe' >&2; echo '[out#0/hevc @ 0x1] Error muxing a packet' >&2; exit 1"]),
             ToolCommand(URL(fileURLWithPath: "/bin/bash"), ["-c", "echo '[out#0 @ 0x1] Error muxing: No space left on device' >&2; echo 'Error closing file' >&2; exit 1"])
         ], job: "Failure check", stage: "Pipe")
         throw DoviRemuxerError("A failed pipeline was accepted")

@@ -50,7 +50,8 @@ struct HybridView: View {
                                baseRPUAvailable: hybrid.baseRPUAvailable, donorRPUAvailable: hybrid.donorRPUAvailable,
                                chooseJSON: { hybrid.chooseJSON(l5: $0) }, saveJSON: { hybrid.saveJSON($0, name: $1) }, inspectL5: { inspectL5(false) }, detectL5: { hybrid.detectL5(analysis: false, context: context) }, detectL5Disabled: hybrid.base == nil || hybrid.detecting, detectingL5: hybrid.analyzing, inspectL5Disabled: hybrid.base == nil, l5Error: hybrid.l5Error(analysis: false), resolvedL5: shown?.generation?.outputL5, resolvedL5Source: shown?.generation?.outputL5Source,
                                resolvedL5Warning: shown?.generation?.outputL5Warning,
-                               sourceCount: [hybrid.base, hybrid.donor].compactMap { $0 }.count,
+                               generationL6: shown?.generation?.l6,
+                               sourceCount: shown?.generation?.l6NeedsL1 == true ? 0 : [hybrid.base, hybrid.donor].compactMap { $0 }.count,
                                showsP7: hybrid.outputRPUVideo?.dvProfile == 7 || shown?.preview?.summary.profile == 7,
                                p7Layer: hybrid.outputRPUVideo?.enhancementLayer ?? shown?.preview?.summary.enhancementLayer).disabled(hybrid.rpuSource == nil)
                 }.padding([.horizontal, .bottom], 20).padding(.top, 8).steadyDisabled(hybrid.busy) }.frame(width: 340)

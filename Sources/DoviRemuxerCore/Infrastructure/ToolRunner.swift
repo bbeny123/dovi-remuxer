@@ -213,8 +213,8 @@ public final class ToolRunner: @unchecked Sendable {
             let tool = executable.lastPathComponent
             let role = toolRoles[executable] ?? tool
             let record: @Sendable (String) -> Void = { line in
-                // A broken pipe only follows from the failure of the next tool.
-                if let error = line.range(of: "Error"), !line.contains("Broken pipe") {
+                // A broken pipe only follows from the failure of the next tool. FFmpeg then adds a line without the cause.
+                if let error = line.range(of: "Error"), !line.contains("Broken pipe"), !line.hasSuffix("Error muxing a packet") {
                     reasons.withLock { if $0[executable] == nil { $0[executable] = String(line[error.lowerBound...]) } }
                 }
                 let counter = tracker?.consume(tool: role, message: line, pid: children[0].processIdentifier) ?? false

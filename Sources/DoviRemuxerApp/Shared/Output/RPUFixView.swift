@@ -18,6 +18,7 @@ struct RPUFixView: View {
     var resolvedL5: L5Configuration? = nil
     var resolvedL5Source: String? = nil
     var resolvedL5Warning: String? = nil
+    var generationL6: L6Resolution? = nil
     var sourceCount = 1
     var showsP7 = false
     var p7Layer: String? = nil
@@ -44,7 +45,7 @@ struct RPUFixView: View {
             if enabled { l5Controls }
             if !analysisOnly {
                 Divider()
-                L6OptionsView(options: $options, prepared: prepared?.l6, baseRPUAvailable: baseRPUAvailable,
+                L6OptionsView(options: $options, prepared: prepared?.l6 ?? generationL6, baseRPUAvailable: baseRPUAvailable,
                               donorRPUAvailable: donorRPUAvailable, sourceCount: sourceCount)
                 Divider()
                 if showsP7 {

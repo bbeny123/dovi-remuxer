@@ -320,7 +320,8 @@ enum CheckOutcome: Sendable {
                     }
                     staleOutcomes[source] = nil; outcomes[source] = outcome; outcomeKeys[source] = CheckPublication(identity: key); completed += 1
                 }
-                status = completed == 1 ? localized("Checked 1 source") : localized("Checked \(completed) sources")
+                status = completed == 0 ? localized("Sources are checked automatically")
+                    : completed == 1 ? localized("Checked 1 source") : localized("Checked \(completed) sources")
             } catch is CancellationError {
                 status = localized("Sources are checked automatically")
             } catch {

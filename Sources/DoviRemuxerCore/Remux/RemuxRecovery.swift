@@ -51,7 +51,6 @@ struct RemuxRecovery: Sendable {
     }
 
     func record(_ file: FileStamp, destination: URL) throws {
-        try checkInputs()
         guard try FileStamp(file.url) == file else {
             throw DoviRemuxerError(localized("Completed output changed or was removed: \(file.path)"))
         }

@@ -49,6 +49,14 @@ def executed(result, *stages):
             if "] $ " in line and any(f" / {stage}" in line for stage in stages)]
 
 
+def assert_previewed(preview, actual):
+    """The preview shows the executed commands with final paths instead of the hidden partial files."""
+    assert [len(command) for command in preview] == [len(command) for command in actual]
+    for shown, used in ((pathlib.Path(a), pathlib.Path(b)) for pair in zip(preview, actual) for a, b in zip(*pair)):
+        assert ".partial." not in shown.name
+        assert shown == used or ".partial." in used.name and (shown.parent, shown.suffix) == (used.parent, used.suffix)
+
+
 def chapter_titles(path):
     chapters = json.loads(run(["ffprobe", "-v", "error", "-show_chapters", "-of", "json", path]).stdout)["chapters"]
     return [(float(chapter["start_time"]), chapter["tags"]["title"]) for chapter in chapters]
@@ -166,7 +174,7 @@ def check_mkv(work):
     assert not any(value.endswith(":und") for option, value in zip(commands[0], commands[0][1:]) if option == "--language")
     assert not out.exists() and not (root / "temp").exists()
     result = cli(source, "--output-dir", out, "--subfolder")
-    assert executed(result, "Mux / ") == commands
+    assert_previewed(commands, executed(result, "Mux / "))
     output = out / "Example Film" / "Example Film.mkv"
     info = probe(output)
     streams = info["streams"]
@@ -311,7 +319,8 @@ def check_mp4(work):
     preview = cli(source, *mp4_options, "--preview")
     result = cli(source, *mp4_options)
     commands = preview_commands(preview)
-    assert [pathlib.Path(command[0]).name for command in commands] == ["ffmpeg"] and executed(result, "Mux / ") == commands
+    assert [pathlib.Path(command[0]).name for command in commands] == ["ffmpeg"]
+    assert_previewed(commands, executed(result, "Mux / "))
     mp4 = mp4dir / "Example Film.mp4"
     info = probe(mp4)
     lavf = next(line for line in run(["ffmpeg", "-version"]).stdout.decode().splitlines() if line.startswith("libavformat ")).removeprefix("libavformat").split("/")[-1].replace(" ", "")
@@ -465,10 +474,10 @@ def check_replacement(work):
     commands = preview_commands(preview)
     assert [pathlib.Path(command[0]).name for command in commands] == ["mkvmerge", "ffmpeg"]
     prepared_path = pathlib.Path(commands[0][commands[0].index("-o") + 1])
-    assert prepared_path.resolve().is_relative_to((root / "temp").resolve()) and prepared_path.name.endswith(".partial.mkv")
+    assert prepared_path.resolve().is_relative_to((root / "temp").resolve()) and prepared_path.suffix == ".mkv"
     assert not (root / "replacement").exists() and not prepared_path.exists()
     result = cli(args.sample, *replacement_options)
-    assert executed(result, "HEVC / mkvmerge", "Mux / ffmpeg") == commands
+    assert_previewed(commands, executed(result, "HEVC / mkvmerge", "Mux / ffmpeg"))
     replaced = root / "replacement" / "Replacement.mp4"
     assert any(s.get("dv_profile") == 8 for s in probe(replaced)["streams"][0].get("side_data_list", []))
     prepared_video, = [pathlib.Path(value) for option, value in zip(commands[-1], commands[-1][1:])

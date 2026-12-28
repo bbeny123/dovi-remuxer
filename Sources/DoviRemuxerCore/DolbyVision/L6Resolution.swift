@@ -31,9 +31,10 @@ package struct L6Resolution: Sendable {
 }
 
 extension RPUService {
-    func resolveL6(_ output: URL, base: URL?, donor: URL?, baseVideo: URL?, donorVideo: URL?, outputDirectory: URL?,
+    /// Returns nil when missing values need L1 and there is no output RPU yet.
+    func resolveL6(_ output: URL?, base: URL?, donor: URL?, baseVideo: URL?, donorVideo: URL?, outputDirectory: URL?,
                    options: RPUFixOptions, allowExtraction: Bool, donorShift: Int?, frames: Int,
-                   runner: ToolRunner, log: @escaping LogSink) throws -> L6Resolution {
+                   runner: ToolRunner, log: @escaping LogSink) throws -> L6Resolution? {
         if options.l6Mode == .constant { return L6Resolution(value: options.l6, source: localized("Constant")) }
         func donorRPU() throws -> URL? {
             let source: URL
@@ -103,6 +104,7 @@ extension RPUService {
                 partial.append(result)
             }
         }
+        guard let output else { return nil }
         var value = partial.first?.value ?? L6Metadata(minimum: 0, maximum: 0, cll: 0, fall: 0)
         for result in partial.dropFirst() { value = value.fillingMissing(from: result.value) }
         let text = try summary(output, runner: runner, log: log).text

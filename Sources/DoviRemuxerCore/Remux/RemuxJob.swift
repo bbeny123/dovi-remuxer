@@ -233,7 +233,6 @@ public final class RemuxJob: Sendable {
                     try save()
                 }
                 try runner.checkCancellation()
-                try checkInputs()
                 guard let muxed = checkpoint.muxed else { throw DoviRemuxerError(localized("Cannot verify remux output.")) }
                 try recovery.record(muxed, destination: plan.output)
                 try FileManager.default.moveItem(at: partial, to: plan.output)
@@ -246,7 +245,6 @@ public final class RemuxJob: Sendable {
             }
             emit(LogStage.mux, .success, localized("Remux completed and verified."))
         }
-        try checkInputs()
         guard let published = checkpoint.published, (try? FileStamp(plan.output)) == published else {
             throw DoviRemuxerError(localized("Completed output changed or was removed: \(plan.output.path)"))
         }
@@ -285,7 +283,6 @@ public final class RemuxJob: Sendable {
             emit(LogStage.subtitleCopies, .success, localized("Copy: \(copy.destination.lastPathComponent)"))
         }
         emit(localized("Job"), .success, localized("Ready: \(plan.output.path)"))
-        try checkInputs()
         let files = [published] + plan.subtitles.compactMap { checkpoint.copies[$0.destination.path] }
         guard try files.allSatisfy({ try FileStamp($0.url) == $0 }) else {
             throw DoviRemuxerError(localized("Completed output changed or was removed: \(plan.output.path)"))

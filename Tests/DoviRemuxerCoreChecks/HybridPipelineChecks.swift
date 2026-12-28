@@ -152,6 +152,30 @@ func checkHybridProfile7Copy(_ root: URL, base: URL, donor: URL, tools: Tools, e
     print("✓ DV7 Hybrid and Generate share Base reads and preserve the original timestamps.")
 }
 
+/// Renders ProRes and stops before the analysis.
+private func renderedProRes(_ source: URL, name: String, encoder: ProResEncoder, root: URL, tools: Tools, runner: ToolRunner) throws
+    -> (movies: [ProResMovie], renders: [String], warnings: [String]) {
+    var configuration = Configuration()
+    configuration.tempDirectory = root.appendingPathComponent(name + " work").path
+    let service = RPUService(tools: tools, temp: configuration.tempURL, configuration: configuration)
+    var options = GenerateOptions(input: source, configuration: configuration)
+    options.encoder = encoder; options.output = .mkv; options.reconstructFEL = false; options.mastering = .p3_1000
+    options.newProResID = UUID()
+    options.remux.outputDirectory = root.appendingPathComponent(name + " output")
+    let asset = try Inspector(tools: tools, temp: configuration.tempURL).inspect(source, runner: runner)
+    let plan = try GeneratePlan(source: source, asset: asset, tracks: asset.tracks, options: options)
+    let stopping = ToolRunner(timeout: felTimeout), renders = Recorder<String>(), warnings = Recorder<String>()
+    do {
+        _ = try plan.task(tools: tools, service: service, configuration: configuration).run(stopping) { event in
+            if event.level == .command, event.message.contains("-c:v " + encoder.codec) { renders.append(event.message) }
+            if event.level == .warning { warnings.append(event.message) }
+            if event.stage.hasPrefix("cm_analyze"), event.level == .stage { stopping.cancel() }
+        }
+        throw DoviRemuxerError("Generate should stop before the analysis")
+    } catch is CancellationError {}
+    return (try plan.availableProRes(service: service, runner: runner), renders.values, warnings.values)
+}
+
 /// VideoToolbox drops the frames that follow damaged video, while software decoding keeps them.
 func checkGenerateDamagedVideo(_ root: URL, source: URL, tools: Tools) throws {
     let runner = ToolRunner(timeout: felTimeout), damaged = root.appendingPathComponent("Damaged video.mkv")
@@ -160,33 +184,38 @@ func checkGenerateDamagedVideo(_ root: URL, source: URL, tools: Tools) throws {
     let file = try FileHandle(forUpdating: damaged)
     try file.seek(toOffset: try file.seekToEnd() / 5)
     try file.write(contentsOf: Data(repeating: 7, count: 40)); try file.close()
-    for encoder in [ProResEncoder.software, .videotoolbox] {
-        var configuration = Configuration()
-        configuration.tempDirectory = root.appendingPathComponent("Damaged work " + encoder.rawValue).path
-        let service = RPUService(tools: tools, temp: configuration.tempURL, configuration: configuration)
-        var options = GenerateOptions(input: damaged, configuration: configuration)
-        options.encoder = encoder; options.output = .mkv; options.reconstructFEL = false; options.mastering = .p3_1000
-        options.newProResID = UUID()
-        options.remux.outputDirectory = root.appendingPathComponent("Damaged output " + encoder.rawValue)
-        let asset = try Inspector(tools: tools, temp: configuration.tempURL).inspect(damaged, runner: runner)
-        let plan = try GeneratePlan(source: damaged, asset: asset, tracks: asset.tracks, options: options)
-        let stopping = ToolRunner(timeout: felTimeout), renders = Recorder<String>(), warnings = Recorder<String>()
-        do {
-            _ = try plan.task(tools: tools, service: service, configuration: configuration).run(stopping) { event in
-                if event.level == .command, event.message.contains("-c:v " + encoder.codec) { renders.append(event.message) }
-                if event.level == .warning { warnings.append(event.message) }
-                if event.stage.hasPrefix("cm_analyze"), event.level == .stage { stopping.cancel() }
-            }
-            throw DoviRemuxerError("Generate should stop before the analysis")
-        } catch is CancellationError {}
-        try expect(renders.values.count == 2 && renders.values[0].contains("-hwaccel") && !renders.values[1].contains("-hwaccel")
-                   && warnings.values.contains(localized("Hardware decoding failed. Rendering again with software decoding; check the source for damage.")),
-                   "Damaged video is rendered again with software decoding (\(encoder.rawValue)): \(renders.values)")
-        let movies = try plan.availableProRes(service: service, runner: runner)
+    // The transport_error_indicator of one packet. FFmpeg reports it before decoding.
+    let transport = root.appendingPathComponent("Damaged transport.ts")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-map", "0:V:0", "-c:v", "copy", transport.path])
+    var packets = try Data(contentsOf: transport)
+    packets[packets.count / 188 * 2 / 5 * 188 + 1] |= 0x80
+    try packets.write(to: transport)
+    for (input, encoder) in [(damaged, ProResEncoder.software), (damaged, .videotoolbox), (transport, .videotoolbox)] {
+        let name = input.deletingPathExtension().lastPathComponent + " " + encoder.rawValue
+        let (movies, renders, warnings) = try renderedProRes(input, name: name, encoder: encoder, root: root, tools: tools, runner: runner)
+        try expect(renders.count == 2 && renders[0].contains("-hwaccel") && !renders[1].contains("-hwaccel")
+                   && warnings.contains(localized("Hardware decoding failed. Rendering again with software decoding; check the source for damage.")),
+                   "Damaged video is rendered again with software decoding (\(name)): \(renders)")
         try expect(movies.contains { $0.encoder == encoder } && movies.allSatisfy { $0.frames == frames },
-                   "Only the complete ProRes remains (\(encoder.rawValue))")
+                   "Only the complete ProRes remains (\(name))")
     }
     print("✓ Damaged video falls back to software decoding without losing frames.")
+}
+
+/// VideoToolbox ignores the left and top offsets of a crop written in the video.
+func checkGenerateCroppedVideo(_ root: URL, source: URL, tools: Tools) throws {
+    let runner = ToolRunner(timeout: felTimeout), cropped = root.appendingPathComponent("Cropped video.mkv")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-map", "0:V:0", "-c:v", "copy",
+                                       "-bsf:v", "hevc_metadata=crop_top=276:crop_bottom=276", cropped.path])
+    let movies = try renderedProRes(cropped, name: "Cropped", encoder: .videotoolbox, root: root, tools: tools, runner: runner).movies
+    func firstFrame(_ file: URL) throws -> Data {
+        try runner.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", file.path, "-map", "0:V:0", "-frames:v", "1", "-vf", "scale=96:40,format=gray", "-f", "rawvideo", "-"]),
+                       job: file.lastPathComponent, stage: "Test", capture: true)
+    }
+    let expected = try firstFrame(cropped), rendered = try firstFrame(movies[0].url)
+    let difference = zip(expected, rendered).map { abs(Int($0) - Int($1)) }.max() ?? 255
+    try expect(expected.count == rendered.count && difference < 8, "ProRes shows the cropped picture: \(difference)")
+    print("✓ Generate renders the visible part of cropped video.")
 }
 
 func checkHybridProfile8Copy(_ root: URL, raw: URL, tools: Tools) throws {

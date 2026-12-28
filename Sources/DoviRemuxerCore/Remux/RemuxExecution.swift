@@ -19,8 +19,8 @@ public struct RemuxExecution: Sendable {
     let writeColorRecord: Bool
     let mkvDefaultDuration: RemuxMKVMetadata.DefaultDuration?
     let mkvTimestampScale: RemuxMKVMetadata.TimestampScale?
-    // Application tagging stays internal to execution, outside user-facing command previews.
-    public var commands: [ToolCommand] { [preparation?.command, mux].compactMap { $0 } }
+    /// The commands as the user sees them: with final paths and without application tagging.
+    public let commands: [ToolCommand]
 
     public init(plan: RemuxPlan, tools: Tools, runner: ToolRunner = ToolRunner(timeout: 10), log: @escaping LogSink = { _ in }) throws {
         let inputs = try plan.inputFiles.map(FileStamp.init)
@@ -76,6 +76,10 @@ public struct RemuxExecution: Sendable {
         self.writeColorRecord = writeColorRecord
         self.mkvDefaultDuration = mkvDefaultDuration
         self.mkvTimestampScale = mkvTimestampScale
+        let finalPaths = [partial.path: plan.output.path, preparation?.staging.path ?? "": preparation?.output.path ?? ""]
+        commands = [preparation?.command, mux].compactMap { $0 }.map { command in
+            ToolCommand(command.executable, command.arguments.map { finalPaths[$0] ?? $0 })
+        }
         self.inputs = inputs; self.signature = signature; self.folder = folder; self.partial = partial
     }
 }

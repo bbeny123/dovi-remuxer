@@ -69,8 +69,12 @@ extension DoviRemuxerAppChecks {
         try await waitUntil { !hybrid.busy }
         hybrid.options.output = .mp4; hybrid.options.fix.l5Mode = .manual
         hybrid.generationOptions.mastering = .p3_1000
-        await hybrid.refresh(context: local)
-        try await waitUntil { !hybrid.analyzing && hybrid.generationPrepared != nil }
+        // The L6 preview finds that Donor has no RPU, which makes the first preview obsolete.
+        for _ in 0..<2 where hybrid.generationPrepared == nil {
+            await hybrid.refresh(context: local)
+            try await waitUntil { !hybrid.analyzing }
+        }
+        try expect(hybrid.generationPrepared != nil, "Generate becomes ready with a Donor without RPU: \(hybrid.error ?? hybrid.status)")
         hybrid.showDonor = true
         guard let audio = hybrid.tracks.firstIndex(where: { $0.kind == .audio && !$0.selected }) else { throw DoviRemuxerError("Missing deselected Donor audio") }
         hybrid.tracks[audio].selected = true

@@ -98,18 +98,16 @@ enum RemuxMux {
     }
 
     /// FFmpeg can read what is left of a truncated file and still succeed. Headers alone prove the missing data.
-    /// Returns whether the container declares its length.
-    @discardableResult
-    static func checkContainerLength(_ file: FileStamp) throws -> Bool {
+    static func checkContainerLength(_ file: FileStamp) throws {
         let source = file.url, type = source.pathExtension.lowercased()
-        guard ["mkv", "mp4"].contains(type) else { return false }
+        guard ["mkv", "mp4"].contains(type) else { return }
         let handle = try FileHandle(forReadingFrom: source)
         defer { try? handle.close() }
         if type == "mp4" {
             guard try !MP4DolbyVision.isTruncated(handle, size: UInt64(file.size)) else {
                 throw DoviRemuxerError(localized("MP4 input ends before its declared data size: \(file.path)"))
             }
-            return true
+            return
         }
         let header = Array(try handle.read(upToCount: 4096) ?? Data())
         func size(at offset: Int) -> (value: UInt64, end: Int)? {
@@ -123,14 +121,13 @@ enum RemuxMux {
             return (value, end)
         }
         guard header.starts(with: [0x1a, 0x45, 0xdf, 0xa3]), let ebml = size(at: 4),
-              ebml.value <= UInt64(header.count - ebml.end) else { return false }
+              ebml.value <= UInt64(header.count - ebml.end) else { return }
         let segment = ebml.end + Int(ebml.value)
         guard header.dropFirst(segment).starts(with: [0x18, 0x53, 0x80, 0x67]),
-              let declared = size(at: segment + 4), declared.end <= file.size else { return false }
+              let declared = size(at: segment + 4), declared.end <= file.size else { return }
         // A declared Segment that extends past EOF proves truncation without scanning any clusters.
         if declared.value > UInt64(file.size - declared.end) {
             throw DoviRemuxerError(localized("Matroska input ends before its declared segment size: \(file.path)"))
         }
-        return true
     }
 }

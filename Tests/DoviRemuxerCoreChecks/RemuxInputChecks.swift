@@ -142,6 +142,14 @@ func checkRemuxInputChanges(_ root: URL, asset: MediaAsset, tools: Tools) throws
             try expect(error.message == "Input files changed during remux.", "Remux rejects the changed SRT during " + phase)
         }
         try expect(!FileManager.default.fileExists(atPath: armed.path), "The real tool wrapper replaced the SRT at " + phase)
+        if phase == "validate" {
+            // The mux had already read the old revision, so the finished movie stays. Only the copy is rejected.
+            let embedded = try runner.media(tools["ffmpeg"], ["-v", "error", "-i", plan.output.path, "-map", "0:s:0", "-f", "srt", "-"])
+            let files = try FileManager.default.contentsOfDirectory(atPath: plan.output.deletingLastPathComponent().path)
+            try expect(try SRTDocument(String(decoding: embedded, as: UTF8.self)) == SRTDocument(before) && files == [plan.output.lastPathComponent],
+                       "An SRT replaced after the mux leaves the finished movie without a mismatched copy or a hidden partial")
+            continue
+        }
         try expect(!FileManager.default.fileExists(atPath: plan.output.path) && !FileManager.default.fileExists(atPath: plan.subtitles[0].destination.path),
                    "Changed inputs publish neither movie nor sidecar")
 
@@ -154,7 +162,7 @@ func checkRemuxInputChanges(_ root: URL, asset: MediaAsset, tools: Tools) throws
         _ = try RemuxJob(tools: wrapped, runner: runner).run(request)
         try expect(try FileStamp(plan.output) == completed, "An unchanged completed remux remains reusable")
     }
-    print("✓ Remux input revisions: preparation/publication reject changed SRT; clean retries and recovery preserve exact subtitles.")
+    print("✓ Remux input revisions: changed SRT is rejected before the mux, a later change keeps the finished movie; clean retries and recovery preserve exact subtitles.")
 }
 
 func checkRemuxRPUInputReuse(_ root: URL, request original: RemuxRequest, job: RemuxJob) throws {

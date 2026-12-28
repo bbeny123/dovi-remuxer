@@ -125,15 +125,19 @@ extension GenerateJob {
                 func run(_ decoding: [String]) throws {
                     try RemuxMux.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-stats"] + decoding + args, progressFrames: prepared.frames > 0 ? prepared.frames : nil, progressDuration: prepared.video.duration),
                                      tools: tools, runner: runner, job: plan.source, stage: "ProRes", source: plan.source) { event in
-                        if event.level == .tool, event.message.contains("[dec:") { decodingFailed.withLock { $0 = true } }
+                        if event.level == .tool, event.message.contains("[dec:") || event.message.contains("Invalid data found") { decodingFailed.withLock { $0 = true } }
                         log(event)
                     }
                 }
+                // VideoToolbox ignores the left and top offsets of a crop written in the video.
+                let probe = try JSONSerialization.jsonObject(with: tools.metadata.read(plan.source, query: .probe, tools: tools, runner: runner, log: log)) as? [String: Any]
+                let stream = VideoDetails.primaryStream(in: probe?["streams"] as? [[String: Any]] ?? [])
+                let isCropped = [("width", "coded_width"), ("height", "coded_height")].contains { stream?[$0] as? Int != stream?[$1] as? Int }
                 do {
                     // Without -xerror, VideoToolbox silently drops the frames that follow damaged video.
-                    try run(["-xerror", "-hwaccel", "videotoolbox"])
+                    try run(isCropped ? [] : ["-xerror", "-hwaccel", "videotoolbox"])
                 } catch let error as ToolFailure {
-                    guard decodingFailed.withLock({ $0 }) else { throw error }
+                    guard !isCropped, decodingFailed.withLock({ $0 }) else { throw error }
                     workspace.emit("ProRes", .warning, localized("Hardware decoding failed. Rendering again with software decoding; check the source for damage."))
                     for file in [movie, raw, timing].compactMap({ $0 }) where FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
                     try run([])

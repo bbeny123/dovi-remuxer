@@ -92,6 +92,19 @@ func checkHybridGenerate(_ root: URL) throws {
     let fromL1 = try service.fixed(noL6, base: noL6, donor: nil, options: fixes, runner: runner)
     try expect(fromL1.l6 == L6Metadata(minimum: 1, maximum: 1000, cll: 1976, fall: 2) && fromL1.l6Warning,
                "Real L1 fills missing content light and coherent mastering, with Review")
+    let plain = root.appendingPathComponent("Plain.hevc")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=24", "-frames:v", "12", "-vf", "format=yuv420p10le", "-c:v", "libx265", "-x265-params", "pools=1:frame-threads=1:log-level=error", plain.path])
+    for (rpu, expected) in [(base, baseL6), (noL6, nil)] {
+        let input = root.appendingPathComponent("Generate L6 \(expected != nil).hevc")
+        try service.inject(rpu, into: plain, output: input, source: plain, runner: runner)
+        var options = GenerateOptions(input: input, configuration: service.configuration)
+        options.mastering = .p3_1000; options.fix.l5Mode = .manual
+        options.remux.outputDirectory = root.appendingPathComponent("Generate L6")
+        _ = try service.extract(input, outputDirectory: options.remux.outputDirectory, runner: runner)
+        let preview = try GeneratePlan(source: input, options: options).preview(service: service, runner: runner)
+        try expect(preview.l6?.value == expected && preview.l6NeedsL1 == (expected == nil),
+                   "Generate previews the L6 of Base, unless it depends on the RPU still to be generated")
+    }
     let hdr = root.appendingPathComponent("HDR.hevc"), shortHDR = root.appendingPathComponent("Short HDR.hevc")
     try runner.media(tools["ffmpeg"], ["-v", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=24", "-frames:v", "12", "-vf", "format=yuv420p10le", "-c:v", "libx265", "-x265-params", "pools=1:frame-threads=1:log-level=error:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(40000000,1):max-cll=2000,600", hdr.path])
     let fromHDR = try service.fixed(noL6, base: noL6, donor: nil, baseVideo: hdr, options: fixes, runner: runner)
