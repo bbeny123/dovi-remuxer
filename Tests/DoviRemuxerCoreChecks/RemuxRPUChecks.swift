@@ -818,6 +818,24 @@ private func checkReplacementDelay(_ root: URL, request original: RemuxRequest, 
             }
         }
     }
+    // Cut at an open GOP, the source shows the frames before its first keyframe. Its own HEVC must return to the same time.
+    let openGOP = root.appendingPathComponent("Open GOP.hevc"), whole = root.appendingPathComponent("Open GOP.mkv")
+    let cut = root.appendingPathComponent("Open GOP cut.mkv"), extracted = root.appendingPathComponent("Open GOP cut.hevc")
+    _ = try run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=128x72:r=24:d=4", "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-x265-params",
+        "pools=1:frame-threads=1:log-level=error:keyint=24:min-keyint=24:scenecut=0:open-gop=1:bframes=4:b-adapt=0", openGOP.path])
+    _ = try run("mkvmerge", ["-q", "-o", whole.path, "--default-duration", "0:24fps", openGOP.path, audio.path])
+    _ = try run("mkvmerge", ["-q", "-o", cut.path, "--split", "parts:1s-3s", whole.path])
+    _ = try run("ffmpeg", ["-v", "error", "-i", cut.path, "-map", "0:v:0", "-c", "copy", extracted.path])
+    let inspector = Inspector(tools: tools, temp: root)
+    var restored = original
+    restored.options.format = .mkv; restored.options.sampleSeconds = nil; restored.options.rpu.enabled = false
+    restored.options.outputDirectory = root.appendingPathComponent("Open GOP restored")
+    restored.asset = try inspector.inspect(cut, runner: runner)
+    restored.tracks = try restored.asset.tracks.filter { $0.kind == .audio } + inspector.inspect(extracted, runner: runner).tracks
+    for i in restored.tracks.indices { restored.tracks[i].selected = true }
+    let restoredOutput = try job.run(restored).output
+    let shift = try (start("v:0", restoredOutput) - start("a:0", restoredOutput)) - (start("v:0", cut) - start("a:0", cut))
+    try expect(abs(shift) < 0.005, "Added HEVC starts at the first shown frame, not at the keyframe: \(shift)")
     // The transport stream holds times rounded to milliseconds, from which mkvmerge guesses a wrong rate.
     request.tracks = request.asset.tracks
     for i in request.tracks.indices { request.tracks[i].selected = true }

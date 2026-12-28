@@ -133,6 +133,7 @@
     "audio_all_languages": false,
     "srt_all_languages": false,
     "pgs_all_languages": false,
+    "topsubs_output": "images",               // images, images_sup, sup
     "maximum_y": 600,
     "automatic_pictures": true,
     "picture_times": "",                      // Manual PNG timestamps, e.g. "30, 00:01:00".
