@@ -144,7 +144,7 @@ extension DoviRemuxerAppChecks {
         let timing = verticalScrolls()
         try expect(timing.count == 2, "Timing opens two independent vertical scroll areas")
         timing[0].contentView.scroll(to: NSPoint(x: 0, y: 21_137))
-        timing[1].contentView.scroll(to: NSPoint(x: 0, y: 42_868))
+        timing[1].contentView.scroll(to: NSPoint(x: 0, y: 51_868))
         try await waitUntil { (firstVisibleCue(for: model.target) ?? 0) > 100 && (model.visibleReferenceCues.min() ?? 0) > 600 }
         let targetCue = firstVisibleCue(for: model.target)!
         let referenceCue = model.visibleReferenceCues.min()!

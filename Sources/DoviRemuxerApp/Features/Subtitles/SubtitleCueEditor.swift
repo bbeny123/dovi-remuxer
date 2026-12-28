@@ -11,6 +11,7 @@ struct SubtitleCueEditor: NSViewRepresentable {
     var different = false
     var right = false
     var wraps = true
+    var minimumLines = 1
     var appearance = DiffAppearance()
     var highlightedTags: Set<SubtitleModel.Tag> = []
     var onHorizontalCaret: ((CGFloat?) -> Void)?
@@ -65,7 +66,8 @@ struct SubtitleCueEditor: NSViewRepresentable {
                                                      height: .greatestFiniteMagnitude)
         nsView.layoutManager?.ensureLayout(for: nsView.textContainer!)
         let height = nsView.layoutManager?.usedRect(for: nsView.textContainer!).height ?? 20
-        return CGSize(width: width, height: max(32, ceil(height) + 14))
+        let line = nsView.layoutManager?.defaultLineHeight(for: .monospacedSystemFont(ofSize: CGFloat(appearance.fontSize), weight: .regular)) ?? 0
+        return CGSize(width: width, height: max(32, ceil(max(height, line * CGFloat(minimumLines))) + 14))
     }
 }
 

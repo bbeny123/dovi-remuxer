@@ -6,7 +6,7 @@ struct RPUActionLabel: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            Image(systemName: symbol).frame(width: 12)
+            Image(systemName: symbol).frame(width: 12, height: 12)
             Text(title)
         }
     }
