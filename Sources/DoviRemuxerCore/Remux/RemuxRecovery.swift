@@ -27,7 +27,7 @@ struct RemuxRecovery: Sendable {
     }
 
     func checkInputs() throws {
-        guard try inputs.allSatisfy({ try FileStamp(URL(fileURLWithPath: $0.path)) == $0 }) else {
+        guard try inputs.allSatisfy({ try FileStamp($0.url) == $0 }) else {
             throw DoviRemuxerError(localized("Input files changed during remux."))
         }
     }
@@ -52,7 +52,7 @@ struct RemuxRecovery: Sendable {
 
     func record(_ file: FileStamp, destination: URL) throws {
         try checkInputs()
-        guard try FileStamp(URL(fileURLWithPath: file.path)) == file else {
+        guard try FileStamp(file.url) == file else {
             throw DoviRemuxerError(localized("Completed output changed or was removed: \(file.path)"))
         }
         var saved = (try? Data(contentsOf: location)).flatMap { try? JSONDecoder().decode([String: FileStamp].self, from: $0) } ?? [:]

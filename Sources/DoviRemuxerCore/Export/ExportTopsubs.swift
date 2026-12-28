@@ -28,7 +28,7 @@ extension ExportJob {
         guard let sup else { throw DoviRemuxerError(localized("Working file changed before reuse.")) }
         var results = item.track == nil && options.topsubsOutput != .images ? [item.output] : []
         guard let folder = item.images else { return results }
-        let supFile = URL(fileURLWithPath: sup.path)
+        let supFile = sup.url
         let count = try workspace.withInputs([sup]) {
             guard try FileStamp(item.output) == sup else { throw DoviRemuxerError(localized("Working file changed before reuse.")) }
             // SUP moves between the output and the working directory, so its stamp cannot identify the images.

@@ -35,7 +35,7 @@ public enum MOVMasteringMinimum {
 
     /// The current stamp of a file unchanged since its repair.
     package static func repaired(_ stamp: FileStamp) -> FileStamp? {
-        guard let current = try? FileStamp(URL(fileURLWithPath: stamp.path)), wasRepaired(stamp, current) else { return nil }
+        guard let current = try? FileStamp(stamp.url), wasRepaired(stamp, current) else { return nil }
         return current
     }
 

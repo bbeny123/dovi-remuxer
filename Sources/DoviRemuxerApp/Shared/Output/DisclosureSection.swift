@@ -27,7 +27,7 @@ struct DisclosureSection<Content: View, Accessory: View>: View {
                     Text(title).frame(maxWidth: help == nil ? .infinity : nil, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(.plain).textHover()
                 if let help { InfoTip(text: help).font(.body) }
-                Spacer(minLength: 0)
+                Spacer(minLength: 0).contentShape(Rectangle()).onTapGesture { isExpanded.wrappedValue.toggle() }
                 // Compensate for the native disclosure label's trailing inset.
                 accessory.padding(.trailing, -4)
             }

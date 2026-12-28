@@ -169,11 +169,11 @@ extension DoviRemuxerAppChecks {
         let exportedDocument = try SRTDocument(String(decoding: exported, as: UTF8.self))
         try expect(exportedDocument.cues[0].start == 1000 && exportedDocument.cues[0].end == 2000, "Export uses the same prepared timestamps as the preview")
         try Data("Previous export".utf8).write(to: output)
-        try model.export(other, to: output, replacingExisting: true)
+        try model.export(other, to: output)
         try expect(try Data(contentsOf: output) == exported, "An approved Save panel replacement writes the complete edited subtitle")
         let alias = root.appendingPathComponent("source-link.srt")
         try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: b)
-        do { try model.export(other, to: alias, replacingExisting: true); throw DoviRemuxerError("Overwrote source alias") }
+        do { try model.export(other, to: alias); throw DoviRemuxerError("Overwrote source alias") }
         catch { try expect(error.localizedDescription != "Overwrote source alias", "A Save panel replacement cannot target an alias of a source subtitle") }
         try expect(try String(contentsOf: b, encoding: .utf8) == second, "Editing and export leave original files unchanged")
         try await snapshot(window, name: "subtitles-workshop-many")

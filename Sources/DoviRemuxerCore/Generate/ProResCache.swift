@@ -25,7 +25,7 @@ public struct ProResMovie: Sendable, Identifiable {
     public let frames: Int
     public let fps: Double
     public var id: FileStamp { stamp }
-    public var url: URL { URL(fileURLWithPath: stamp.path) }
+    public var url: URL { stamp.url }
     public var encoder: ProResEncoder? { provenance?.encoder }
     public var profile: Int? { provenance?.profile }
     public var reconstructedFEL: Bool? { needsReview ? nil : provenance?.fel }
@@ -123,13 +123,13 @@ extension GeneratePlan {
         let files = recordsFolder.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) } ?? []
         for index in files where index.pathExtension == "json" {
             guard let data = try? Data(contentsOf: index), let record = try? JSONDecoder().decode(ProResRecord.self, from: data) else { continue }
-            guard (try? FileStamp(URL(fileURLWithPath: record.stamp.path))) == record.stamp
+            guard record.stamp.isCurrent
                 || MOVMasteringMinimum.repaired(record.stamp) != nil else { invalid.insert(record.stamp.path); continue }
             records[record.stamp.path] = record
-            candidates.append(URL(fileURLWithPath: record.stamp.path))
+            candidates.append(record.stamp.url)
         }
         if let selected = options.prores, options.newProResID == nil {
-            let url = URL(fileURLWithPath: selected.path)
+            let url = selected.url
             guard try FileStamp(url) == selected else { throw DoviRemuxerError(localized("Selected ProRes changed. Reload it.")) }
             candidates.insert(url, at: 0)
         }

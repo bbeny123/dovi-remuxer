@@ -136,7 +136,7 @@ public struct RPUFixOptions: Sendable, Codable, Equatable {
 
 public struct RPUFixed: Sendable {
     let file: FileStamp
-    public var rpu: URL { URL(fileURLWithPath: file.path) }
+    public var rpu: URL { file.url }
     public let l5: L5Configuration?
     public let l5Source: String
     public let l5Warning: Bool
@@ -191,7 +191,7 @@ extension RPUService {
                       runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> RPUFixed {
         try options.validate()
         var produced = try FileStamp(prepared)
-        var output: URL { URL(fileURLWithPath: produced.path) }
+        var output: URL { produced.url }
         func checkOutput() throws {
             guard try FileStamp(output) == produced else { throw DoviRemuxerError(localized("Working file changed before reuse.")) }
         }

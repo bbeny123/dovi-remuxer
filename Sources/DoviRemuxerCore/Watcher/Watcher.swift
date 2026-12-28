@@ -87,7 +87,7 @@ public enum Watcher {
     }
     package static func mediaInfo(for sample: FileStamp, tools: Tools, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> String {
         try runner.checkCancellation()
-        let source = URL(fileURLWithPath: sample.path)
+        let source = sample.url
         let lease = try WorkingSourceLock.protecting(source)
         defer { withExtendedLifetime(lease) {} }
         let before = try FileStamp(source)

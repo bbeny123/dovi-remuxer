@@ -116,15 +116,8 @@ import DoviRemuxerCore
         synchronizeSources(context)
         for i in items.indices {
             let source = items[i]
-            if source.status != .ready,
-               let shared = context.analysis.reads[source.url]?.status, shared == .pending || shared == .reading,
-               source.status != shared || source.error != nil {
-                items[i].status = shared; items[i].error = nil
-            }
-            if source.status == .pending, let issue = context.analysis.issue(source.url) {
-                items[i].status = .failed; items[i].error = issue
-            } else if source.status == .failed, context.analysis.reads[source.url]?.status == .ready {
-                items[i].status = .pending; items[i].error = nil
+            if let change = context.analysis.change(source.url, status: source.status, error: source.error) {
+                (items[i].status, items[i].error) = change
             }
         }
         if expandSingle, items.count == 1, items[0].initialExpansionPending, items[0].status == .ready {

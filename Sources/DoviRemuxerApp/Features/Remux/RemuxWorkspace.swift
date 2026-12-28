@@ -57,8 +57,7 @@ enum RemuxRule: CaseIterable, Hashable {
     var workingFiles: WorkingFiles
     var useDetectedL5 = false
     var planningRevision = 0
-    var displayRevision = 0
-    @ObservationIgnored var sharedDisplay: DisplayPlanning?
+    let display = UpdateCache<DisplayPlanning>()
     @ObservationIgnored var planningRead: UUID?
     @ObservationIgnored var plannedSources: [ObjectIdentifier: (item: RemuxSource, rules: BatchRules, source: RemuxPlanningInput.Source)] = [:]
     var planning: (input: RemuxPlanningInput, result: RemuxPlanningResult)?

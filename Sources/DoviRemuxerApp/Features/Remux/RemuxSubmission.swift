@@ -53,7 +53,7 @@ extension RemuxModel {
             return []
         }
         let pending = remux.items.filter { $0.selected && $0.needsL5Detection(rules: rules, count: settings.samples) }.compactMap { item in
-            item.tracks.first(where: { $0.kind == .video && $0.selected }).map { (source: item.url, track: $0) }
+            item.selectedVideo.map { (source: item.url, track: $0) }
         }
         if !pending.isEmpty {
             _ = try await analyseRemuxL5(pending, runner: runner)

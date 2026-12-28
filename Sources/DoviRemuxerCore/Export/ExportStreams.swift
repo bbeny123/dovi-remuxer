@@ -117,7 +117,7 @@ extension ExportJob {
                         if tracks[index].0.kind == .topsubs,
                            let file = try workspace.publishedFile("Tracks", inputs: [input], settings: settings[index],
                                                                   filename: outputs[index].lastPathComponent, movedTo: nil) {
-                            try workspace.withInputs([file]) { try runner.copyFile(URL(fileURLWithPath: file.path), to: destination) }
+                            try workspace.withInputs([file]) { try runner.copyFile(file.url, to: destination) }
                         } else { missing.append((tracks[index], destination)) }
                     }
                     try work(missing.map(\.0), missing.map(\.1))
@@ -126,7 +126,7 @@ extension ExportJob {
                     }
                 }
                 // Tracks share an output directory. Keep their published stamps even if that directory is retargeted later.
-                let stampsByName = Dictionary(uniqueKeysWithValues: published.map { (URL(fileURLWithPath: $0.path).lastPathComponent, $0) })
+                let stampsByName = Dictionary(uniqueKeysWithValues: published.map { ($0.url.lastPathComponent, $0) })
                 for (index, output) in outputs.enumerated() {
                     guard let stamp = stampsByName[output.lastPathComponent] else {
                         if optional.contains(index) { continue }
@@ -149,7 +149,7 @@ extension ExportJob {
                 ? try completedHEVC(.combined, sampleSeconds: options.sampleSeconds, workspace: workspace,
                                     allowOtherExports: canDemuxFromFull) : nil
             if let full { try workspace.requireInputs([full]) }
-            let existingFull = full.map { URL(fileURLWithPath: $0.path) }
+            let existingFull = full.map(\.url)
             if canDemuxFromFull, let existingFull, let layered {
                 if layered {
                     _ = try runner.run(plan.demuxCommand(source: existingFull.path, outputs: layers, tools: tools), job: input.lastPathComponent, stage: localized("HEVC layers"), source: input, log: log)
@@ -187,7 +187,7 @@ extension ExportJob {
                         if let file = destinations[layer] { return file }
                         if let stamp = try completedHEVC(layer, sampleSeconds: nil, workspace: workspace, allowOtherExports: true) {
                             try workspace.requireInputs([stamp])
-                            return URL(fileURLWithPath: stamp.path)
+                            return stamp.url
                         }
                         destinations[layer] = scratch
                         temporary.append(scratch)
@@ -309,9 +309,9 @@ extension ExportJob {
                            let video = try completedRPUVideo(sampleSeconds: rpuSeconds, pendingLayers: hevc, workspace: workspace) {
                             if video.layer == .combined, hevc[.base] != nil, plan.canFilterBaseWithRPU {
                                 try workspace.requireInputs([video.file])
-                                source = URL(fileURLWithPath: video.file.path)
+                                source = video.file.url
                             } else {
-                                let extracted = try service.extractedFile(input, sampleSeconds: rpuSeconds, outputDirectory: outputDirectory,
+                                let extracted = try service.extractedFile(input, sample: RPUSample(seconds: rpuSeconds), outputDirectory: outputDirectory,
                                                                           persistIntermediate: false, expectedProfile: expectedProfile, excludingOriginals: excludingOriginals,
                                                                           directInput: video.file, runner: runner, log: log)
                                 let summary = try copyRPU(extracted, to: rpu, workspace: workspace)

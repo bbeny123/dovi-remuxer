@@ -52,7 +52,7 @@ public final class RemuxJob: Sendable {
         }
         func checkMetadata() throws {
             for stamp in Set((original.assets.flatMap(\.tracks) + original.chosen).compactMap(\.sourceStamp)) {
-                if try FileStamp(URL(fileURLWithPath: stamp.path)) != stamp {
+                if try FileStamp(stamp.url) != stamp {
                     throw DoviRemuxerError(localized("File changed since metadata was read. Reopen it: \(stamp.path)"))
                 }
             }
@@ -161,14 +161,14 @@ public final class RemuxJob: Sendable {
                     let subtitles = try prepareSubtitles()
                     let muxInputs = [chapters, execution.preparation == nil ? nil : checkpoint.prepared].compactMap { $0 } + subtitles.inputs
                     func checkMuxInputs() throws {
-                        guard try muxInputs.allSatisfy({ try FileStamp(URL(fileURLWithPath: $0.path)) == $0 }) else {
+                        guard try muxInputs.allSatisfy({ try FileStamp($0.url) == $0 }) else {
                             throw DoviRemuxerError(localized("Input files changed during remux."))
                         }
                     }
                     try checkMuxInputs()
                     let mux = try subtitles.plan.command(to: partial, tools: tools,
-                        preparedMKV: execution.preparation == nil ? nil : checkpoint.prepared.map { URL(fileURLWithPath: $0.path) },
-                        chapters: chapters.map { URL(fileURLWithPath: $0.path) }, writingApplication: execution.writingApplication,
+                        preparedMKV: execution.preparation == nil ? nil : checkpoint.prepared.map(\.url),
+                        chapters: chapters.map(\.url), writingApplication: execution.writingApplication,
                         writeColorRecord: execution.writeColorRecord,
                         mkvTimestampScale: try execution.mkvTimestampScale?.forMuxing(subtitles.plan, runner: runner))
                     try RemuxMux.run(mux, tools: tools, runner: runner, job: plan.output, stage: LogStage.mux, source: plan.output, log: log)
@@ -249,7 +249,7 @@ public final class RemuxJob: Sendable {
             throw DoviRemuxerError(localized("Completed output changed or was removed: \(plan.output.path)"))
         }
         if let saved = checkpoint.prepared {
-            let prepared = URL(fileURLWithPath: saved.path)
+            let prepared = saved.url
             if (try? FileStamp(prepared)) == saved { try FileManager.default.removeItem(at: prepared) }
             checkpoint.prepared = nil
             try save()
@@ -285,7 +285,7 @@ public final class RemuxJob: Sendable {
         emit(localized("Job"), .success, localized("Ready: \(plan.output.path)"))
         try checkInputs()
         let files = [published] + plan.subtitles.compactMap { checkpoint.copies[$0.destination.path] }
-        guard try files.allSatisfy({ try FileStamp(URL(fileURLWithPath: $0.path)) == $0 }) else {
+        guard try files.allSatisfy({ try FileStamp($0.url) == $0 }) else {
             throw DoviRemuxerError(localized("Completed output changed or was removed: \(plan.output.path)"))
         }
         return (plan, files)

@@ -32,20 +32,14 @@ struct RemuxPreview: View {
             DisclosureSection(localized("Output files"), isExpanded: $filesExpanded) {
                 entries(commands: false, snapshot: snapshot)
             }
-            DisclosureGroup(isExpanded: $commandsExpanded) {
-                // Match the native disclosure label's trailing inset.
-                if commandsExpanded { entries(commands: true, snapshot: snapshot).padding(.trailing, 4) }
-            } label: {
-                HStack(spacing: 8) {
-                    Button(localized("Commands")) { commandsExpanded.toggle() }.buttonStyle(.plain).textHover()
-                    InfoTip(text: localized("Plans for selected files, in queue order. Fix RPU first analyses metadata. Commands under ‘Only if RPU is unchanged’ bypass injection; changed RPU requires additional video stages, resolved at runtime. Completed stages are reused when resuming."))
-                    Spacer(minLength: 0).contentShape(Rectangle()).onTapGesture { commandsExpanded.toggle() }
-                    Button { Task { await copyCommands() } } label: { Image(systemName: "doc.on.doc") }
-                        .buttonStyle(.plain).iconHover()
-                        .controlSize(.small).steadyDisabled(!canCopyCommands)
-                        .help(localized("Copy commands for valid selected files."))
-                        .accessibilityLabel(localized("Copy all Remux commands"))
-                }
+            DisclosureSection(localized("Commands"), help: localized("Plans for selected files, in queue order. Fix RPU first analyses metadata. Commands under ‘Only if RPU is unchanged’ bypass injection; changed RPU requires additional video stages, resolved at runtime. Completed stages are reused when resuming."), isExpanded: $commandsExpanded) {
+                Button { Task { await copyCommands() } } label: { Image(systemName: "doc.on.doc") }
+                    .buttonStyle(.plain).iconHover()
+                    .controlSize(.small).steadyDisabled(!canCopyCommands)
+                    .help(localized("Copy commands for valid selected files."))
+                    .accessibilityLabel(localized("Copy all Remux commands"))
+            } content: {
+                entries(commands: true, snapshot: snapshot)
             }
         }
         .task(id: CommandIdentity(requests: requests, tools: model.tools?.paths)) {

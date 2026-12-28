@@ -122,6 +122,7 @@ struct AnalysisSourceField: View {
 struct RemoveSourceButton: View {
     let url: URL
     var color: Color = .primary
+    /// Centers the visible X with an adjacent badge.
     var yOffset: CGFloat = 0
     let action: () -> Void
 

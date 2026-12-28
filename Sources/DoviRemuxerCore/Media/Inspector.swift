@@ -17,6 +17,8 @@ public struct FileStamp: Codable, Hashable, Sendable {
         let volume = try? url.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
         identity = (values[.systemFileNumber] as? NSNumber).map { "\(volume ?? "unknown"):\($0)" }
     }
+    package var url: URL { URL(fileURLWithPath: path) }
+    package var isCurrent: Bool { (try? FileStamp(url)) == self }
     func matchesMovedFile(_ original: FileStamp) -> Bool {
         // exFAT gives an empty file a new number when it is renamed.
         (identity == original.identity || size == 0) && size == original.size && modified == original.modified

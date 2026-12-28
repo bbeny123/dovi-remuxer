@@ -142,7 +142,7 @@ public struct GeneratePlan: Sendable {
         if source.pathExtension.lowercased() == "hevc" { return .hevc }
         let video = asset?.tracks.video
         let p7 = options.transferLevels && video?.dvProfile == 7 && !options.fix.convertP7.converts(video)
-        return !p7 && !tracks.contains(where: { $0.selected && ($0.lossless || $0.bitmap) }) && !([asset, donorAsset].compactMap { $0 }.contains { $0.attachments.contains(where: \.selected) }) ? .mp4 : .mkv
+        return !p7 && RemuxRequest.mp4Problems(tracks: tracks, assets: [asset, donorAsset].compactMap { $0 }).isEmpty ? .mp4 : .mkv
     }
     /// The final RPU is Profile 8, so video output needs only the base layer.
     public var outputsBL: Bool {
@@ -164,10 +164,7 @@ public struct GeneratePlan: Sendable {
     }
     public func outputURL() throws -> URL {
         let remux = options.remux
-        var directory = remux.outputDirectory
-        if remux.createSubfolder {
-            directory.appendPathComponent(try MediaName(source).subfolder(title: remux.title, keepYear: remux.keepYear), isDirectory: true)
-        }
+        let directory = try remux.destinationDirectory(for: source)
         let suffix = resolvedOutput == .rpu ? "bin" : resolvedOutput.rawValue.lowercased()
         let filename = [.mkv, .mp4].contains(resolvedOutput) ? remux.filename : source.lastPathComponent + ".Generated"
         let result = directory.appendingPathComponent(try MediaName.safeComponent(filename) + "." + suffix)
@@ -176,7 +173,7 @@ public struct GeneratePlan: Sendable {
     }
     public func inputFiles() throws -> [URL] {
         var files = [source] + [donor].compactMap { $0 }
-        if options.newProResID == nil, let selected = options.prores { files.append(URL(fileURLWithPath: selected.path)) }
+        if options.newProResID == nil, let selected = options.prores { files.append(selected.url) }
         if let cuts = options.cuts.url { files.append(cuts) }
         for fix in [options.fix] + (options.separateAnalysisL5 ? [options.analysisL5] : []) {
             if fix.l5Mode == .file, let file = fix.l5File { files.append(file) }
@@ -211,7 +208,7 @@ public struct GeneratePlan: Sendable {
         // A resumed job may bypass analysis. Reserve the XML without promising it as a result.
         var reserved = try outputFiles()
         if configuration.generateXMLInOutput { reserved.append(try xmlOutput()) }
-        return try JobTask(kind: "Generate", input: source, sources: inputFiles() + sidecars.map { URL(fileURLWithPath: $0.path) }, outputs: reserved, temp: options.remux.tempDirectory, duration: asset?.duration,
+        return try JobTask(kind: "Generate", input: source, sources: inputFiles() + sidecars.map(\.url), outputs: reserved, temp: options.remux.tempDirectory, duration: asset?.duration,
                     commands: [localized("ProRes → cm_analyze (L5 ranges) → XML → RPU → ") + resolvedOutput.rawValue,
                                localized("ProRes is kept as a checkpoint for resuming. Each stage logs its exact commands.")],
                     acceptingChanges: { before, after in acceptsRepair(before, after) }) { runner, log in
@@ -230,13 +227,13 @@ public struct GeneratePlan: Sendable {
     }
     func validateProResSelection() throws {
         if options.newProResID == nil, let movie = options.prores {
-            guard try FileStamp(URL(fileURLWithPath: movie.path)) == movie else { throw DoviRemuxerError(localized("Selected ProRes changed. Reload it.")) }
+            guard try FileStamp(movie.url) == movie else { throw DoviRemuxerError(localized("Selected ProRes changed. Reload it.")) }
         }
     }
     func validateSources() throws {
         try validateProResSelection()
         for stamp in Set(((asset?.tracks ?? []) + (donorAsset?.tracks ?? []) + tracks).compactMap(\.sourceStamp)) {
-            let current = try FileStamp(URL(fileURLWithPath: stamp.path))
+            let current = try FileStamp(stamp.url)
             guard current == stamp || acceptsRepair(stamp, current) else { throw DoviRemuxerError(localized("Input changed since metadata was read.")) }
         }
     }
@@ -295,14 +292,14 @@ public struct GeneratePlan: Sendable {
             if raw || dv8Matroska {
                 let file = try FileStamp(source)
                 // dovi_tool identifies the format by the case-sensitive extension.
-                if URL(fileURLWithPath: file.path).pathExtension == ext, raw || service.tools.readsMatroskaRPU(source) {
+                if file.url.pathExtension == ext, raw || service.tools.readsMatroskaRPU(source) {
                     directInput = file
                 }
             }
         }
         let full = try service.extractedFile(source, outputDirectory: directory, allowExtraction: allowExtraction,
                                              directInput: directInput, runner: runner, log: log)
-        return try checkedProfile(URL(fileURLWithPath: full.path))
+        return try checkedProfile(full.url)
     }
     package func preview(service: RPUService, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> GeneratePrepared {
         try analyze(service: service, allowExtraction: false, movie: nil, decodedFrames: nil, runner: runner, log: log)
@@ -380,17 +377,18 @@ public struct GeneratePlan: Sendable {
         guard var outputL5 = outputResolution.configuration else { throw DoviRemuxerError(localized("Generate requires an explicit output L5.")) }
         let analysisResolution = try options.separateAnalysisL5 ? service.resolveL5(base: nil, donor: nil, video: source,
             options: options.analysisL5, analysis: true, runner: runner, log: log) : nil
-        let needsShift = donorTimingRequired(usesDonorL5: outputResolution.usesDonor && outputL5.isVariable)
+        let usesVariableDonorL5 = outputResolution.usesDonor && outputL5.isVariable
+        let needsShift = donorTimingRequired(usesDonorL5: usesVariableDonorL5)
         var shiftWarning: String?
         if needsShift, shift == nil {
-            guard options.donorSync == .auto else { throw DonorShiftRequired(usesDonorMetadata: outputResolution.usesDonor && outputL5.isVariable) }
-            guard let rpu, let donor, let donorRPU else { throw DonorShiftRequired(usesDonorMetadata: outputResolution.usesDonor && outputL5.isVariable) }
+            guard options.donorSync == .auto else { throw DonorShiftRequired(usesDonorMetadata: usesVariableDonorL5) }
+            guard let rpu, let donor, let donorRPU else { throw DonorShiftRequired(usesDonorMetadata: usesVariableDonorL5) }
             do {
                 let result = try service.alignment(baseCuts(rpu), donor: donorRPU, of: donor, runner: runner, log: log)
                 shift = result.shift; shiftWarning = result.warning
             }
             catch is CancellationError { throw CancellationError() }
-            catch { throw DonorShiftRequired(reason: error.localizedDescription, usesDonorMetadata: outputResolution.usesDonor && outputL5.isVariable) }
+            catch { throw DonorShiftRequired(reason: error.localizedDescription, usesDonorMetadata: usesVariableDonorL5) }
         }
         let rawCuts: SceneCuts
         switch options.cuts {

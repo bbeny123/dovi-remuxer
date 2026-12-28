@@ -33,7 +33,7 @@ extension DoviRemuxerAppChecks {
         window.contentView = NSHostingView(rootView: InfoView(info: info, context: local, queue: queue, openSubtitles: { _ in false })
             .frame(width: 1200, height: 650).background(Color(nsColor: .windowBackgroundColor)))
         window.makeKeyAndOrderFront(nil)
-        try await waitUntil { window.isKeyWindow && !info.inputs.isEmpty }
+        try await waitUntil { window.isKeyWindow && !info.comparisonSources.isEmpty }
         for (tab, title) in [(InfoTab.cuts, "Read scene cuts"), (.plots, "Plot RPU metadata"), (.cuts, "Read scene cuts")] {
             info.tab = tab
             try await waitUntil {

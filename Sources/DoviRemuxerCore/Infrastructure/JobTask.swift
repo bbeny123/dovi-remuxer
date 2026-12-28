@@ -24,7 +24,7 @@ public struct JobTask: Sendable {
         self.kind = kind; self.input = input; self.sources = sources; self.outputs = outputs
         self.temp = temp; self.commands = commands; self.export = export; remux = nil; remuxDraft = nil; error = nil
         run = { runner, log in
-            let leases = try stamps.map { try TemporarySourceLease(input: URL(fileURLWithPath: $0.path), root: temp, createDirectory: false) }
+            let leases = try stamps.map { try TemporarySourceLease(input: $0.url, root: temp, createDirectory: false) }
             defer { withExtendedLifetime(leases) {} }
             try Self.validate(stamps, acceptingChanges: acceptingChanges)
             return try operation(runner, log)
@@ -63,7 +63,7 @@ public struct JobTask: Sendable {
     }
     private static func validate(_ stamps: [FileStamp], acceptingChanges: (FileStamp, FileStamp) -> Bool = { _, _ in false }) throws {
         guard try stamps.allSatisfy({ stamp in
-            let current = try FileStamp(URL(fileURLWithPath: stamp.path))
+            let current = try FileStamp(stamp.url)
             return current == stamp || acceptingChanges(stamp, current)
         }) else {
             throw DoviRemuxerError(localized("Input files changed since the job was added. Reload them and add a new job."))

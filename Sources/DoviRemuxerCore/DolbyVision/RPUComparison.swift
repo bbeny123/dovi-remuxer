@@ -49,7 +49,7 @@ public struct RPUComparisonItem: Sendable, Identifiable {
     public var isCurrent: Bool {
         (try? FileStamp(source)) == sourceStamp && (try? FileStamp(original)) == originalStamp
             && (try? FileStamp(normalized)) == normalizedStamp
-            && baseDependencies.allSatisfy { (try? FileStamp(URL(fileURLWithPath: $0.path))) == $0 }
+            && baseDependencies.allSatisfy(\.isCurrent)
     }
     public let shift: Int
     public let frames: Int
@@ -65,9 +65,9 @@ extension RPUService {
         defer { withExtendedLifetime(leases) {} }
         let sources = try inputs.map(FileStamp.init)
         let result = try zip(inputs, sources).map { source, sourceStamp in
-            let stamp = try extractedFile(source, sampleSeconds: sampleSeconds, fps: fps, outputDirectory: outputDirectory,
+            let stamp = try extractedFile(source, sample: RPUSample(seconds: sampleSeconds, fps: fps), outputDirectory: outputDirectory,
                                           allowExtraction: false, runner: runner, log: log)
-            let file = URL(fileURLWithPath: stamp.path)
+            let file = stamp.url
             let frames = try summary(file, runner: runner, log: log).frames
             let checksum = try checksum(file, runner: runner)
             guard try FileStamp(file) == stamp, try FileStamp(source) == sourceStamp else { throw DoviRemuxerError(localized("RPU changed during comparison.")) }
@@ -89,9 +89,9 @@ extension RPUService {
         var result: [RPUComparisonItem] = [], baseCuts: SceneCuts?
         let sources = try inputs.map { try FileStamp($0.url) }
         let files = try inputs.map { input in
-            let stamp = try extractedFile(input.url, sampleSeconds: sampleSeconds, fps: fps, outputDirectory: outputDirectory,
+            let stamp = try extractedFile(input.url, sample: RPUSample(seconds: sampleSeconds, fps: fps), outputDirectory: outputDirectory,
                                           allowExtraction: allowExtraction, runner: runner, log: log)
-            return (URL(fileURLWithPath: stamp.path), stamp)
+            return (stamp.url, stamp)
         }
         for (index, input) in inputs.enumerated() {
             try runner.checkCancellation()

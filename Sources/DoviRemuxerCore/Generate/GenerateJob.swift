@@ -11,7 +11,7 @@ public struct GenerateJob: Sendable {
         self.plan = plan; self.tools = tools; self.service = service; self.configuration = configuration; self.runner = runner; self.log = log
     }
     private func resume(_ snapshot: GenerateSnapshot) throws -> [FileStamp]? {
-        let outputs = try plan.outputFiles(), inputs = snapshot.inputs.map { URL(fileURLWithPath: $0.path) }
+        let outputs = try plan.outputFiles(), inputs = snapshot.inputs.map(\.url)
         let workspace = try TaskWorkspace(input: plan.source, kind: "generate", root: plan.options.remux.tempDirectory, runner: runner, log: log,
             additionalInputs: snapshot.inputs)
         let settings = try finalSettings()
@@ -106,7 +106,7 @@ public struct GenerateJob: Sendable {
         try plan.validateSources()
         // Repair only a ProRes that belongs to this Base, then bind the job to its new stamp.
         if plan.options.newProResID == nil, let selected = plan.options.prores {
-            let movie = URL(fileURLWithPath: selected.path)
+            let movie = selected.url
             if needsMinimumRepair(movie), try plan.availableProRes(service: service, runner: runner, log: log).contains(where: { $0.stamp == selected }),
                try repairMinimum(movie) { return try run() }
         }
@@ -123,7 +123,7 @@ public struct GenerateJob: Sendable {
         let renderInputs = snapshot.inputs.filter { $0.path == plan.source.resolvingSymlinksInPath().path || $0 == plan.options.prores }
         let workspace = try TaskWorkspace(input: plan.source, kind: "generate", root: plan.options.remux.tempDirectory, runner: runner, log: log,
             additionalInputs: renderInputs)
-        let inputs = snapshot.inputs.map { URL(fileURLWithPath: $0.path) }, outputs = try plan.outputFiles()
+        let inputs = snapshot.inputs.map(\.url), outputs = try plan.outputFiles()
         let settings = try finalSettings()
         try workspace.delegatedStage("Generate output", inputs: inputs, settings: settings, outputs: outputs,
             removing: { try temporaryLayers(workspace: workspace) }) { files in

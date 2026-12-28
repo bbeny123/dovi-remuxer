@@ -277,7 +277,7 @@ public struct ExportPlan: Equatable, Sendable {
     public static func filenameTime(_ seconds: Double) -> String { String(format: "%09.3f", seconds).replacingOccurrences(of: ".", with: "-") }
 
     public func task(tools: Tools, service: RPUService) throws -> JobTask {
-        let originals = originalRPULookup(configuration: service.configuration).inputs.map { URL(fileURLWithPath: $0.path) }
+        let originals = originalRPULookup(configuration: service.configuration).inputs.map(\.url)
         return try JobTask(kind: "Export", input: input, sources: [input] + originals, outputs: outputs, temp: options.tempDirectory,
                     commands: commands(tools: tools), export: self) { runner, log in
             try ExportJob(plan: self, tools: tools, service: service, runner: runner, log: log).run()

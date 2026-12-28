@@ -13,7 +13,7 @@ extension GenerateJob {
         let layers = try store.candidates(.felLayers, recipe: plan.felLayerRecipe())
             + store.candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(losesEL: true))
             + store.candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(losesEL: false))
-        return Array(Set(layers.flatMap { $0.files.map { URL(fileURLWithPath: $0.path) } })).filter { workspace.owns($0) }
+        return Array(Set(layers.flatMap { $0.files.map(\.url) })).filter { workspace.owns($0) }
     }
     func donorShiftForMux(cached: Int?) throws -> Int? {
         // With flexible frame counts the prepared shift can be specific to the ProRes.
@@ -35,7 +35,7 @@ extension GenerateJob {
     }
 
     func finishGenerated(_ stamp: FileStamp, metadata: WorkingFileMetadata, outputs: [URL], workspace: TaskWorkspace, recipe: String, baseHEVC: FileStamp? = nil) throws -> [FileStamp] {
-        let rpu = URL(fileURLWithPath: stamp.path)
+        let rpu = stamp.url
         var fix = plan.options.fix
         if fix.l5Mode != .keep, let area = metadata.l5 {
             let data = try area.data(), l5 = workspace.artifact("Output L5", settings: String(decoding: data, as: UTF8.self), extension: "json")

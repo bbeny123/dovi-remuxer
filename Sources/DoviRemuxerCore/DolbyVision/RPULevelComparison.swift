@@ -13,7 +13,7 @@ package struct RPUComparisonLevel: Equatable, Sendable {
         return digest == other.digest ? .same : .different
     }
 
-    package var isCurrent: Bool { (try? FileStamp(URL(fileURLWithPath: file.path))) == file }
+    package var isCurrent: Bool { file.isCurrent }
     package func text() throws -> String {
         try Task.checkCancellation()
         let value = try String(contentsOfFile: file.path, encoding: .utf8)
@@ -222,7 +222,7 @@ extension RPUService {
         var result: [Int: RPUComparisonLevel] = [:]
         for (number, file) in zip(levels, files) {
             try runner.checkCancellation()
-            let digest = try checksum(URL(fileURLWithPath: file.path), runner: runner)
+            let digest = try checksum(file.url, runner: runner)
             result[number] = RPUComparisonLevel(file: file, digest: digest)
         }
         return result

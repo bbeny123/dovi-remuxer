@@ -22,7 +22,7 @@ extension RemuxModel {
         let inputs = remux.items.filter {
             (source == $0.url || source == nil && $0.selected && !$0.customRules.contains(.l5)) && $0.canDetectL5(rules: rules)
         }.compactMap { item in
-            item.tracks.first(where: { $0.kind == .video && $0.selected }).map { (source: item.url, track: $0) }
+            item.selectedVideo.map { (source: item.url, track: $0) }
         }
         guard !inputs.isEmpty else { return }
         if source == nil { remux.useDetectedL5 = true }
@@ -52,7 +52,7 @@ extension RemuxModel {
         let temp = try remux.directories.workingDirectory
         for (source, track) in inputs {
             try runner.checkCancellation()
-            guard let item = remux.items.first(where: { $0.url == source }), item.tracks.first(where: { $0.kind == .video && $0.selected })?.id == track.id else { continue }
+            guard let item = remux.items.first(where: { $0.url == source }), item.selectedVideo?.id == track.id else { continue }
             let video = track.source, before = try? FileStamp(track.source)
             status = localized("Detecting L5: \(source.lastPathComponent)")
             let result = await Task.detached { [weak self] in

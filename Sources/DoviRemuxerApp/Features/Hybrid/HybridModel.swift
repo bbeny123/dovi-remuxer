@@ -199,8 +199,7 @@ private extension HybridOptions {
     var status = localized("Choose Base and optional Donor")
     var prepared: HybridPreview?
     @ObservationIgnored var runner: ToolRunner?
-    private var displayRevision = 0
-    @ObservationIgnored private var sharedDisplay: DisplayPlanning?
+    private let display = UpdateCache<DisplayPlanning>()
     @ObservationIgnored private var appliedShift: Int?
     @ObservationIgnored private var deferredInheritance = false
     var generation = 0
@@ -276,18 +275,7 @@ private extension HybridOptions {
         let validationError: String?
     }
     /// Builds the plan once for everything shown in a single update.
-    var displayPlanning: DisplayPlanning {
-        // The tab and the footer read this separately. Both depend on the revision, also when they share the value.
-        _ = displayRevision
-        if let sharedDisplay { return sharedDisplay }
-        let display = withObservationTracking { currentPlanning() } onChange: { [weak self] in
-            MainActor.assumeIsolated { self?.sharedDisplay = nil; self?.displayRevision += 1 }
-        }
-        sharedDisplay = display
-        // Files can change without the model, so share the value only within one update.
-        Task { sharedDisplay = nil }
-        return display
-    }
+    var displayPlanning: DisplayPlanning { display.value(currentPlanning) }
     /// Checks the files again. Views share `displayPlanning` instead.
     func currentPlanning() -> DisplayPlanning {
         let files: Result<[URL], Error>, allocations: [DiskAllocation]?

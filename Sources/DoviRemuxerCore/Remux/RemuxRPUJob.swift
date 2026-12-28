@@ -31,7 +31,7 @@ struct RemuxRPUJob {
                     else { plan.fixesRPU ? "Fix RPU remux" : "Restore MKV Dolby Vision" }
         let files = try workspace.delegatedStage(stage, inputs: plan.inputFiles, settings: settings, outputs: outputs, removing: { temporary }) { _ in
             for stamp in Set((request.asset.tracks + request.chosen).compactMap(\.sourceStamp)) {
-                guard try FileStamp(URL(fileURLWithPath: stamp.path)) == stamp else { throw DoviRemuxerError(localized("Input files changed since the job was added. Reload them and add a new job.")) }
+                guard try FileStamp(stamp.url) == stamp else { throw DoviRemuxerError(localized("Input files changed since the job was added. Reload them and add a new job.")) }
             }
             var video = request.chosen.video!
             if let pair = video.dualTrackDV7 {
@@ -84,8 +84,8 @@ struct RemuxRPUJob {
                     let files = try videoAndTimestamps(video, raw: raw, timestamps: timing, timeline: timeline, filter: filter, workspace: workspace)
                     prepared = PreparedVideo(video: files[0], timestamps: files[1], offset: 0, temporary: [raw, timing])
                 }
-                let replacementURL = URL(fileURLWithPath: prepared.video.path)
-                child.options.videoTimestamps = prepared.timestamps.map { URL(fileURLWithPath: $0.path) }
+                let replacementURL = prepared.video.url
+                child.options.videoTimestamps = prepared.timestamps.map(\.url)
                 child.options.replacementVideoOffset = prepared.offset
                 if timeline.sourceOffset != 0 { child.options.replacementSourceOffset = timeline.sourceOffset }
                 child.options.replacementVideoMetadata = metadata
@@ -112,15 +112,15 @@ struct RemuxRPUJob {
             }
             let result = try RemuxJob(tools: tools, runner: runner, service: service).run(child, recovery: recovery.requiring(childInputs), log: log)
             try workspace.requireInputs(result.files)
-            var files = result.files.filter { !inputs.contains(URL(fileURLWithPath: $0.path)) }
+            var files = result.files.filter { !inputs.contains($0.url) }
             if let output = plan.rpuOutput, let correction {
                 // Stream-copy sample boundaries depend on keyframes and B-frame order. Only the small
                 // sample is reread so its sidecar matches the actual result; full films reuse prepared RPU.
                 let savedRPU = try request.options.sampleSeconds == nil ? correction.fixed.file
                     : service.extractedFile(plan.output, persistIntermediate: false, embeddedOnly: true, runner: runner, log: log)
                 files += try workspace.withInputs([savedRPU]) {
-                    try workspace.stage("Save fixed RPU", inputs: [URL(fileURLWithPath: savedRPU.path)], outputs: [output]) { files in
-                        try FileManager.default.copyItem(at: URL(fileURLWithPath: savedRPU.path), to: files[0])
+                    try workspace.stage("Save fixed RPU", inputs: [savedRPU.url], outputs: [output]) { files in
+                        try FileManager.default.copyItem(at: savedRPU.url, to: files[0])
                         try recovery.record(FileStamp(files[0]), destination: output)
                     }
                 }
@@ -161,7 +161,7 @@ struct RemuxRPUJob {
         }
         let output = plan.output.deletingLastPathComponent()
         func readSample(_ seconds: Double, videoRate: String? = nil, missingRPU: String) throws -> FileStamp {
-            do { return try service.extractedFile(video.source, sampleSeconds: seconds, sampleVideoRate: videoRate, runner: runner, log: log) }
+            do { return try service.extractedFile(video.source, sample: RPUSample(seconds: seconds, videoRate: videoRate), runner: runner, log: log) }
             catch is NoRPUMetadata {
                 throw DoviRemuxerError(missingRPU)
             }
@@ -183,7 +183,7 @@ struct RemuxRPUJob {
             rpuFile = try service.extractedFile(video.source, outputDirectory: output, expectedProfile: video.dvProfile,
                                                 embeddedOnly: true, runner: runner, log: log)
         }
-        let rpu = URL(fileURLWithPath: rpuFile.path)
+        let rpu = rpuFile.url
         try workspace.requireInputs([rpuFile])
         let options = request.options.appliedRPU
         var prepared = rpu
@@ -387,7 +387,7 @@ struct RemuxRPUJob {
             }
             workingTimestamps.append(timestamps)
         }
-        let timingFile = URL(fileURLWithPath: timing.path)
+        let timingFile = timing.url
         let start = try workspace.withInputs([timing]) { try muxStart(in: timingFile) }
         if plan.format == .mp4 {
             let videoFiles: [FileStamp]
@@ -509,9 +509,9 @@ struct RemuxRPUJob {
         args += stream + VideoTimestamps.presentationOnly + [timestamps.path]
         var frames: Int?
         if let (service, output) = extractingRPU {
-            let rpu = try service.extractOriginalWhileCopyingVideo(video.source, outputDirectory: output, ffmpegCopy: args,
-                                                                   expectedProfile: video.dvProfile, embeddedOnly: true, runner: runner, log: log)
-            frames = try service.summary(URL(fileURLWithPath: rpu.path), runner: runner, log: log).frames
+            let rpu = try service.extractedFile(video.source, outputDirectory: output, expectedProfile: video.dvProfile, ffmpegCopy: args,
+                                                embeddedOnly: true, runner: runner, log: log)
+            frames = try service.summary(rpu.url, runner: runner, log: log).frames
         }
         // Another job may have extracted the RPU meanwhile, in which case the shared command did not run.
         if extractingRPU == nil || !FileManager.default.fileExists(atPath: timestamps.path) {

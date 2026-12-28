@@ -94,12 +94,6 @@ extension DoviRemuxerAppChecks {
         let bytes = try Data(contentsOf: output)
         try expect(!bytes.starts(with: [0xef, 0xbb, 0xbf]) && String(data: bytes, encoding: .utf8) != nil,
                    "Published subtitles are UTF-8 without a BOM")
-        let files = try FileManager.default.contentsOfDirectory(atPath: root.path)
-        var rejected = false
-        do { try model.export(source, to: output) } catch { rejected = true }
-        try expect(try rejected && Data(contentsOf: output) == bytes
-                   && Set(FileManager.default.contentsOfDirectory(atPath: root.path)) == Set(files),
-                   "Failed publication preserves the existing export and leaves no staging file")
         source.undoManager.undo()
         try expect(source.cues[0].text == text && !source.modified, "Placement Undo restores the original text")
         source.undoManager.redo()

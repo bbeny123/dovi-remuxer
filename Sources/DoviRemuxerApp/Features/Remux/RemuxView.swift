@@ -87,12 +87,12 @@ struct RemuxSourcesView: View {
         .disabled(model.waitingForTools)
         .sheet(isPresented: Binding(get: { reviewSource != nil }, set: { if !$0 { reviewSource = nil } })) {
             if let source = remux.items.first(where: { $0.url == reviewSource }),
-               let video = source.tracks.first(where: { $0.kind == .video && $0.selected }),
+               let video = source.selectedVideo,
                let working = try? remux.directories.workingDirectory {
                 L5InspectionView(inspection: L5Inspection(video: video.source, temp: working,
                     result: source.l5Detection, detectionStamp: source.l5DetectionStamp), context: model) { area in
                     if let i = remux.items.firstIndex(where: { $0.id == source.id }),
-                       remux.items[i].tracks.first(where: { $0.kind == .video && $0.selected })?.source == video.source {
+                       remux.items[i].selectedVideo?.source == video.source {
                         remux.items[i].useConstantL5(area)
                     }
                     reviewSource = nil

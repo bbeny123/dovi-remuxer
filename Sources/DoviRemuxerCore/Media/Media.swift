@@ -50,6 +50,7 @@ public struct Track: Identifiable, Codable, Hashable, Sendable {
     package var dualTrackDV7: DualTrackDV7?
     public var dvUncertain = false
     public var dvSignalled = false
+    public var mayHaveDV: Bool { codec == "hevc" && (dvProfile != nil || dvUncertain) }
     // Container signalling can be absent even when MediaInfo or an RPU sample identifies DV.
     var hasDVConfiguration = false
     /// "FEL" or "MEL" when MediaInfo reports it.

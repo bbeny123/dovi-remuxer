@@ -96,10 +96,7 @@ struct RemuxSourceCard: View {
                 if source.status == .failed {
                     SourceAnalysisBadge(source: source.url, action: detectMetadata).disabled(busy)
                 }
-                Button(action: remove) {
-                    Image(systemName: "xmark").frame(width: 20, height: 20).contentShape(Rectangle())
-                }.buttonStyle(.plain).iconHover(.secondary)
-                    .help(localized("Remove source")).accessibilityLabel(localized("Remove \(source.url.lastPathComponent)"))
+                RemoveSourceButton(url: source.url, color: .secondary, action: remove)
             }.frame(minHeight: 22)
             if let error = source.error { Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
             if preview == nil, source.error == nil {
@@ -167,8 +164,7 @@ struct RemuxSourceCard: View {
                     }
                 }
             }
-            if let video = request.chosen.video,
-               video.codec == "hevc", video.dualTrackDV7 == nil, video.dvProfile != nil || video.dvUncertain {
+            if let video = request.chosen.video, video.mayHaveDV, video.dualTrackDV7 == nil {
                 Divider()
                 RemuxSourceRPUView(source: $source, rules: rules, detectingL5: detectingL5, busy: busy, detect: detectL5, chooseJSON: chooseL5, saveExample: saveL5Example, inspect: inspectL5)
             }

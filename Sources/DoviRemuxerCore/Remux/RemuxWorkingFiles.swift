@@ -18,9 +18,7 @@ struct WorkingFileReceipt: Codable {
     }
 
     private func filesAreCurrent(_ files: [FileStamp]) -> Bool {
-        !files.isEmpty && (inputs + files).allSatisfy {
-            (try? FileStamp(URL(fileURLWithPath: $0.path))) == $0
-        }
+        !files.isEmpty && (inputs + files).allSatisfy(\.isCurrent)
     }
 }
 

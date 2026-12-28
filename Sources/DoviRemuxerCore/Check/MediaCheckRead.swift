@@ -31,7 +31,7 @@ extension CheckReport {
                 if cachedRPUOnly {
                     if let existing = service.cachedExtractionFile(source, outputDirectory: outputDirectory, expectedProfile: facts.dvProfile) {
                         rpuStamp = existing
-                        try facts.readCachedRPUMetadata(URL(fileURLWithPath: existing.path), service: service, options: options, runner: runner)
+                        try facts.readCachedRPUMetadata(existing.url, service: service, options: options, runner: runner)
                     } else {
                         let codec = facts.asset?.tracks.video?.codec
                         noRPU = service.hasNoRPU(source) || (codec != nil && codec != "hevc")
@@ -60,7 +60,7 @@ extension CheckReport {
                 video = ["smpte2084", "arib-std-b67"].contains(facts.videoDetails?.transfer ?? "") ? "HDR" : "SDR"
             }
             guard try FileStamp(source) == stamp else { throw DoviRemuxerError(localized("Source changed during checks. Run Check again.")) }
-            if let rpuStamp, try FileStamp(URL(fileURLWithPath: rpuStamp.path)) != rpuStamp {
+            if let rpuStamp, try FileStamp(rpuStamp.url) != rpuStamp {
                 throw DoviRemuxerError(localized("RPU changed during checks. Run Check again."))
             }
             if let subtitleStamps, try Subtitles.discover(beside: source).map({ CheckSubtitleInput($0.source, readContents: options.checksExternalSubtitleContents) }) != subtitleStamps {

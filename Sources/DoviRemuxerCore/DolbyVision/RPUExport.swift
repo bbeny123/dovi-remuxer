@@ -52,7 +52,7 @@ extension RPUService {
 
     private func readExport<Value: Sendable>(_ rpu: URL, type: RPUExport, input: FileStamp, stamp: FileStamp, runner: ToolRunner) throws -> Value {
         try runner.checkCancellation()
-        let file = URL(fileURLWithPath: stamp.path)
+        let file = stamp.url
         guard try FileStamp(rpu) == input, try FileStamp(file) == stamp else { throw DoviRemuxerError(localized("RPU export changed while reading metadata.")) }
         if let cached: Value = cachedExport(stamp: stamp) { return cached }
         let value = try type.read(file) as! Value
@@ -66,7 +66,7 @@ extension RPUService {
     public func exportMetadata(_ rpu: URL, types: [RPUExport], runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> [RPUExport: URL] {
         // Automatic views can request the same metadata together; publish one workspace at a time.
         return try Self.withOperationLock(Self.exportLock, runner: runner) {
-            try exportMetadataLocked(rpu, types: types, runner: runner, log: log).mapValues { URL(fileURLWithPath: $0.path) }
+            try exportMetadataLocked(rpu, types: types, runner: runner, log: log).mapValues { $0.url }
         }
     }
 

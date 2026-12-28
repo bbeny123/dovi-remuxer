@@ -29,7 +29,7 @@ extension GenerateJob {
         if parts.count == 1 {
             analysis = parts[0]
         } else {
-            let partFiles = parts.map { URL(fileURLWithPath: $0.path) }
+            let partFiles = parts.map(\.url)
             let xml = workspace.artifact("Analysis complete", settings: analysisKey, extension: "xml")
             analysis = try workspace.withInputs(parts) {
                 try workspace.stage("Merge XML", inputs: partFiles, outputs: [xml]) { staging in
@@ -37,7 +37,7 @@ extension GenerateJob {
                 }[0]
             }
         }
-        let analysisXML = URL(fileURLWithPath: analysis.path)
+        let analysisXML = analysis.url
         let rpuKey = parts.count == 1 ? analysisKey + "|direct-xml" : analysisKey
         let xmlRPU = workspace.artifact("XML RPU", settings: rpuKey, extension: "bin")
         let generated = try workspace.withInputs([analysis]) {
@@ -69,7 +69,7 @@ extension GenerateJob {
         }
         let store = try plan.workingStore()
         let output = try store.path(.generatedRPU, recipe: recipe)
-        let sourceRPU = URL(fileURLWithPath: analysisRPU.path)
+        let sourceRPU = analysisRPU.url
         let stamps = try workspace.withInputs([analysisRPU]) {
             try workspace.stage("Generated RPU", inputs: [sourceRPU], settings: recipe, outputs: [output]) { try FileManager.default.copyItem(at: sourceRPU, to: $0[0]) }
         }

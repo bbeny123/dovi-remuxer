@@ -55,12 +55,7 @@ struct InfoSourcesView: View {
                 if context.analysis.reads[source]?.status == .reading { ActivityIndicator(active: true) }
                 HybridDonorBadge(source: source, session: session)
                 RPUAvailabilityBadge(state: availability[source], sampleSeconds: info.sampleSeconds, extract: { extract(source) })
-                Button { info.removeComparisonInput(source, session: session) } label: {
-                    // Center the visible X with the adjacent badge.
-                    Image(systemName: "xmark").offset(y: -1).frame(width: 20, height: 20).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).iconHover(.secondary).help(localized("Remove source"))
-                .accessibilityLabel(localized("Remove \(source.lastPathComponent)"))
+                RemoveSourceButton(url: source, color: .secondary, yOffset: -1) { info.removeComparisonInput(source, session: session) }
             }
             if let issue = context.analysis.issue(source) {
                 HStack(spacing: 8) {

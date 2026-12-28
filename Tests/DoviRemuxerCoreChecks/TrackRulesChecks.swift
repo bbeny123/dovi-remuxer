@@ -82,6 +82,11 @@ func checkTransportAudioRemux(_ root: URL) throws {
             var automatic = request; automatic.options.format = .auto
             automatic.tracks[0].dvProfile = 8
             try expect(automatic.resolvedFormat == .mkv && automatic.mp4Problems == ["LATM audio"], "Auto avoids MP4 for LATM: \(automatic.mp4Problems)")
+            var asset = automatic.asset; asset.tracks = automatic.tracks
+            let hybrid = try HybridPlan(base: source, asset: asset, tracks: automatic.tracks, options: HybridOptions(input: source, configuration: config))
+            var generation = GenerateOptions(input: source, configuration: config); generation.output = .auto
+            let generate = try GeneratePlan(source: source, asset: asset, tracks: automatic.tracks, options: generation)
+            try expect(hybrid.outputFiles().map(\.pathExtension) == ["mkv"] && generate.outputFiles().map(\.pathExtension) == ["mkv"], "Hybrid and Generate Auto avoid MP4 for LATM")
         }
         let output = try RemuxJob(tools: tools, runner: runner).run(request).output
         let audio = try Inspector(tools: tools, temp: config.tempURL).inspect(output, runner: runner).tracks.first { $0.kind == .audio }

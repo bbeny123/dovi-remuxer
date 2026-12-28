@@ -25,7 +25,7 @@ public struct HybridJob: Sendable {
         let knowsTiming = plan.options.useDonorRPU || plan.options.fps.isEmpty || plan.base.pathExtension.lowercased() == "hevc"
         let muxDonorTracks = muxesContainer ? plan.donorAsset?.tracks ?? [] : []
         for stamp in Set(((plan.asset?.tracks ?? []) + muxDonorTracks + plan.tracks).compactMap(\.sourceStamp)) {
-            guard try FileStamp(URL(fileURLWithPath: stamp.path)) == stamp else { throw DoviRemuxerError(localized("Input changed since metadata was read. Reload it before Hybrid.")) }
+            guard try FileStamp(stamp.url) == stamp else { throw DoviRemuxerError(localized("Input changed since metadata was read. Reload it before Hybrid.")) }
         }
         let allInputs = try plan.inputFiles()
         let originalRPUs = try generation == nil ? plan.originalRPUInputs(configuration: service.configuration) : []
@@ -119,7 +119,7 @@ public struct HybridJob: Sendable {
                metadata.profile == 5 || plan.options.remux.sampleSeconds == nil {
                 if metadata.profile == 5, plan.options.remux.sampleSeconds != nil {
                     let sampled = try copyProfile5Sample(metadata: metadata, store: store, recipe: recipe, workspace: workspace)
-                    let result = try finish(video: URL(fileURLWithPath: sampled.file.path), isMKV: sampled.isMKV, metadata: metadata, outputs: files,
+                    let result = try finish(video: sampled.file.url, isMKV: sampled.isMKV, metadata: metadata, outputs: files,
                                             store: store, recipe: recipe, workspace: workspace, expected: [sampled.file])
                     temporary = result.temporary.filter(workspace.owns)
                     return result.files
@@ -146,7 +146,7 @@ public struct HybridJob: Sendable {
             let losesEL = metadata.baseProfile == 7 && metadata.profile != 7
             let (rawStamp, hdr) = try rawHEVC(metadata: metadata, losesEL: losesEL, reusedBL: baseHEVC, store: store, recipe: recipe,
                                               workspace: workspace, preserveTiming: preserveTiming)
-            let raw = URL(fileURLWithPath: rawStamp.path)
+            let raw = rawStamp.url
             let injectionInputs = Set([plan.base, rpu, raw]).sorted { $0.path < $1.path }
             let videoStamps = try workspace.withInputs([rpuStamp, rawStamp]) {
                 try workspace.stage("HEVC inject", inputs: injectionInputs, settings: recipe, outputs: [video]) { destination in

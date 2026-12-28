@@ -84,7 +84,7 @@ public enum AppDataStorage {
         while owner.path != "/" {
             if let data = try? Data(contentsOf: owner.appendingPathComponent("source.json")),
                let source = try? JSONDecoder().decode(FileStamp.self, from: data) {
-                return try directory(source: URL(fileURLWithPath: source.path), kind: "stages|" + folder.standardizedFileURL.path, recovery: true, create: create)
+                return try directory(source: source.url, kind: "stages|" + folder.standardizedFileURL.path, recovery: true, create: create)
                     .appendingPathComponent("stages.json")
             }
             owner.deleteLastPathComponent()

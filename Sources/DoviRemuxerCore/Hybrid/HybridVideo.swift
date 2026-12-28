@@ -155,7 +155,7 @@ extension HybridJob {
                 guard let donor = plan.donor, donor.resolvingSymlinksInPath() != plan.base.resolvingSymlinksInPath() else { return nil }
                 // Select BL or combined HEVC using the actual Donor RPU, including when it comes from a sidecar.
                 let stamp = try service.extractedFile(donor, outputDirectory: store.output, runner: runner, log: log)
-                let summary = try service.summary(URL(fileURLWithPath: stamp.path), runner: runner, log: log)
+                let summary = try service.summary(stamp.url, runner: runner, log: log)
                 let profile = convertP7.converts(profile: summary.profile, layer: summary.enhancementLayer) ? 8 : summary.profile
                 guard profile == 8 || profile == 7 && baseProfile == 7 && plan.resolvedOutput != .mp4 else { return nil }
                 outputProfile = profile
@@ -217,7 +217,7 @@ extension HybridJob {
         }
         if let existing = plan.exportedBaseHEVC(losesEL: losesEL) {
             if originalProfile != nil { throw BaseCopyDeferred() }
-            let raw = URL(fileURLWithPath: existing.path)
+            let raw = existing.url
             workspace.emit(localized("Base HEVC"), .reused, localized("Existing HEVC from Export: ") + raw.path)
             return (existing, nil)
         }
@@ -274,11 +274,10 @@ extension HybridJob {
         if let originalProfile {
             guard let raw else { throw BaseCopyDeferred() }
             do {
-                let original = try service.extractOriginalWhileCopyingVideo(plan.base, outputDirectory: outputDirectory, ffmpegCopy: args,
-                                                                            runner: runner, log: log)
+                let original = try service.extractedFile(plan.base, outputDirectory: outputDirectory, ffmpegCopy: args, runner: runner, log: log)
                 // Extraction may have found an existing sidecar instead of running the shared pass.
                 guard FileManager.default.fileExists(atPath: raw.path) else { throw BaseCopyDeferred() }
-                let summary = try service.summary(URL(fileURLWithPath: original.path), runner: runner, log: log)
+                let summary = try service.summary(original.url, runner: runner, log: log)
                 guard summary.profile == originalProfile else { throw BaseCopyDeferred() }
                 frameCount = summary.frames
             } catch is NoRPUMetadata { throw BaseCopyDeferred() }
@@ -376,7 +375,7 @@ extension HybridJob {
         var muxVideo = video, muxInputs = expected
         if let hdr, metadata.bitstreamHDR != hdr,
            let normalized = try workspace.withInputs(expected, work: { try normalizeMKVInput(video, to: hdr, store: store, recipe: recipe, workspace: workspace) }) {
-            muxVideo = URL(fileURLWithPath: normalized.path)
+            muxVideo = normalized.url
             muxInputs = [normalized]
         }
         var firstPTS = preserveTiming ? metadata.baseVideoStart ?? 0 : timeline?.videoStart ?? 0
@@ -386,7 +385,7 @@ extension HybridJob {
             timestamps = try workspace.stage("Base HEVC", logStage: localized("Base timestamps"), inputs: [plan.base], outputs: [timing]) { staging in
                 if let captured = GenerateJob.cachedBaseFrameCRC(plan.base, root: plan.options.remux.tempDirectory) {
                     try workspace.withInputs([captured]) {
-                        try VideoTimestamps.convertFrameCRC(URL(fileURLWithPath: captured.path), to: staging[0],
+                        try VideoTimestamps.convertFrameCRC(captured.url, to: staging[0],
                                                            expectedFrames: metadata.frames, offset: timeline.extractionOrigin)
                     }
                 } else {
@@ -396,7 +395,7 @@ extension HybridJob {
         }
         if needsWrapper {
             muxVideo = try store.path(.muxMKV, recipe: recipe, component: isMKV ? "WithBase" : nil)
-            let timing = timestamps.map { URL(fileURLWithPath: $0.path) }
+            let timing = timestamps.map(\.url)
             let inputs = expected + [timestamps].compactMap { $0 }
             muxInputs = try workspace.withInputs(inputs) {
                 if let timing { firstPTS = try VideoTimestamps.first(in: timing) }
@@ -442,14 +441,14 @@ extension HybridJob {
         if let timeline, let stamp = timestamps, timeline.muxOrigin != 0 {
             let origin = String(timeline.muxOrigin)
             let shifted = workspace.artifact("Mux timestamps", settings: stamp.key + "|" + origin, extension: "txt")
-            let input = URL(fileURLWithPath: stamp.path)
+            let input = stamp.url
             timestamps = try workspace.withInputs([stamp]) {
                 try workspace.stage("Mux timestamps", inputs: [input], settings: origin, outputs: [shifted]) { staging in
                     try VideoTimestamps.shift(input, by: -timeline.muxOrigin, to: staging[0])
                 }[0]
             }
         }
-        request.options.videoTimestamps = timestamps.map { URL(fileURLWithPath: $0.path) }
+        request.options.videoTimestamps = timestamps.map(\.url)
         if let timeline {
             request.options.replacementSourceOffset = timeline.sourceOffset
             if isMP4 {

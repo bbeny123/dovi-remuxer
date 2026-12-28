@@ -66,8 +66,7 @@ struct CheckView: View {
                     CheckStatusBadge(status: status)
                 }
                 rpuBadge(source, state: state)
-                Button { info.removeComparisonInput(source, session: context.session) } label: { Image(systemName: "xmark").offset(y: -1).frame(width: 20, height: 20).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).iconHover(.secondary).help(localized("Remove source")).accessibilityLabel(localized("Remove \(source.lastPathComponent)"))
+                RemoveSourceButton(url: source, color: .secondary, yOffset: -1) { info.removeComparisonInput(source, session: context.session) }
             }
             if case .report(let report) = outcome(source) {
                 let duration = report.duration.map { Duration.seconds($0).formatted(.time(pattern: .hourMinuteSecond)) } ?? ""

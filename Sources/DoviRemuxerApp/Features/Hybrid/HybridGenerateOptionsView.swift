@@ -140,7 +140,7 @@ struct HybridGenerateOptionsView: View {
         return files
     }
     private func proresLabel(_ stamp: FileStamp) -> String {
-        let url = URL(fileURLWithPath: stamp.path), name = url.lastPathComponent
+        let url = stamp.url, name = url.lastPathComponent
         let repeated = proresChoices.contains { $0 != stamp && URL(fileURLWithPath: $0.path).lastPathComponent == name }
         return repeated ? name + " — " + url.deletingLastPathComponent().lastPathComponent : name
     }

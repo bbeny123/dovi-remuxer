@@ -145,7 +145,7 @@ public struct WorkingFileStore: Sendable {
             if !FileManager.default.fileExists(atPath: file.path) { try data.write(to: file, options: .atomic) }
             l5 = try FileStamp(file); metadata.l5 = nil
         }
-        guard files.allSatisfy({ (try? FileStamp(URL(fileURLWithPath: $0.path))) == $0 }) else {
+        guard files.allSatisfy(\.isCurrent) else {
             throw DoviRemuxerError(localized("Working file changed before reuse."))
         }
         let record = try Record(source: FileStamp(source), kind: kind, recipe: recipe, files: files, owned: owned, metadata: metadata, l5: l5)
@@ -163,11 +163,11 @@ public struct WorkingFileStore: Sendable {
             guard record.kind == kind, record.files.count == (kind == .felLayers ? 2 : 1) else { continue }
             known.formUnion(record.files.map(\.path))
             guard record.source == stamp, record.recipe == recipe,
-                  record.files.allSatisfy({ (try? FileStamp(URL(fileURLWithPath: $0.path))) == $0 }) else { continue }
+                  record.files.allSatisfy(\.isCurrent) else { continue }
             var metadata = record.metadata
             if !loadL5 { metadata.l5 = nil }
-            else if let l5 = record.l5, (try? FileStamp(URL(fileURLWithPath: l5.path))) == l5,
-               let value = try? L5Configuration(data: Data(contentsOf: URL(fileURLWithPath: l5.path))) {
+            else if let l5 = record.l5, l5.isCurrent,
+               let value = try? L5Configuration(data: Data(contentsOf: l5.url)) {
                 metadata.l5 = value
             }
             found.append(WorkingFileCandidate(kind: kind, files: record.files, verified: true, owned: record.owned, metadata: metadata))
@@ -233,7 +233,7 @@ extension RPUService {
                 _ = try summary(candidate.url, runner: runner, log: log)
             case .baseHEVC, .felLayers:
                 for file in candidate.files {
-                    guard try videoDetails(URL(fileURLWithPath: file.path), runner: runner, log: log).codec == "hevc" else { return false }
+                    guard try videoDetails(file.url, runner: runner, log: log).codec == "hevc" else { return false }
                 }
             case .hybridHEVC, .muxMKV:
                 let video = try videoDetails(candidate.url, runner: runner, log: log)

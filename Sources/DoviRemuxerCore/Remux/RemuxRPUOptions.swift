@@ -54,7 +54,7 @@ public struct RemuxRPUOptions: Hashable, Codable, Sendable {
     private var fixes: Bool { (offset ?? 0) != 0 || l5 != .keep || fixL6 || firstCut || edgeCuts || lastCut }
     public var active: Bool { enabled && (fixes || convertP7 != .off) }
     public func applies(to track: Track) -> Bool {
-        enabled && track.codec == "hevc" && track.dualTrackDV7 == nil && (track.dvProfile != nil || track.dvUncertain)
+        enabled && track.mayHaveDV && track.dualTrackDV7 == nil
             && (fixes || convertP7.mayConvert(track))
     }
     /// Whether the known metadata already guarantees Profile 8.1 output.

@@ -224,12 +224,7 @@ struct RPUComparisonView: View {
                         .accessibilityValue(isBase ? localized("Selected") : localized("Not selected"))
                         .help(isBase ? localized("Working Base for synchronization and injection. Pinned at the top of this list.")
                               : localized("Set as Base for synchronization and injection. Saved manual shifts for this Base are restored; other shifts use Auto. The comparison reference and right preview stay selected."))
-                        Button { info.removeComparisonInput(source, session: context.session) } label: {
-                            // Center the visible X with the adjacent badge.
-                            Image(systemName: "xmark").offset(y: -1).frame(width: 20, height: 20).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).iconHover(.secondary).help(localized("Remove source"))
-                        .accessibilityLabel(localized("Remove \(source.lastPathComponent)"))
+                        RemoveSourceButton(url: source, color: .secondary, yOffset: -1) { info.removeComparisonInput(source, session: context.session) }
                     }
                 }.fixedSize()
             }

@@ -101,7 +101,7 @@ enum RemuxMux {
     /// Returns whether the container declares its length.
     @discardableResult
     static func checkContainerLength(_ file: FileStamp) throws -> Bool {
-        let source = URL(fileURLWithPath: file.path), type = source.pathExtension.lowercased()
+        let source = file.url, type = source.pathExtension.lowercased()
         guard ["mkv", "mp4"].contains(type) else { return false }
         let handle = try FileHandle(forReadingFrom: source)
         defer { try? handle.close() }

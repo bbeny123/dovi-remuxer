@@ -90,8 +90,8 @@ public struct HybridPlan: Sendable {
         if base.pathExtension.lowercased() == "hevc" { return .hevc }
         let video = asset?.tracks.video
         let profile = options.fix.convertP7.converts(video) ? 8 : video?.dvProfile
-        let attachments = [asset, donorAsset].compactMap { $0 }.contains { $0.attachments.contains(where: \.selected) }
-        return !options.wholeRPU && [5, 8].contains(profile ?? 0) && !tracks.contains(where: { $0.selected && ($0.lossless || $0.bitmap) }) && !attachments ? .mp4 : .mkv
+        let problems = RemuxRequest.mp4Problems(tracks: tracks, assets: [asset, donorAsset].compactMap { $0 })
+        return !options.wholeRPU && [5, 8].contains(profile ?? 0) && problems.isEmpty ? .mp4 : .mkv
     }
     var donorTimingForMux: Bool {
         guard let donor, [.mkv, .mp4].contains(resolvedOutput) else { return false }
@@ -102,10 +102,7 @@ public struct HybridPlan: Sendable {
         Array(Set([base, donor, generatedRPU, options.fix.l5Mode == .file ? options.fix.l5File : nil, options.fix.editorFile].compactMap { $0 } + tracks.filter(\.selected).map(\.source))).sorted { $0.path < $1.path }
     }
     public func outputURL() throws -> URL {
-        var directory = options.remux.outputDirectory
-        if options.remux.createSubfolder {
-            directory.appendPathComponent(try MediaName(base).subfolder(title: options.remux.title, keepYear: options.remux.keepYear), isDirectory: true)
-        }
+        let directory = try options.remux.destinationDirectory(for: base)
         let filename = [.mkv, .mp4].contains(resolvedOutput) ? options.remux.filename : base.lastPathComponent + ".Hybrid"
         let output = try destination ?? directory.appendingPathComponent(MediaName.safeComponent(filename) + (options.remux.sampleSeconds == nil ? "" : ".sample") + "." + (resolvedOutput == .rpu ? "bin" : resolvedOutput.rawValue.lowercased()))
         guard !sources.contains(where: { $0.resolvingSymlinksInPath() == output.resolvingSymlinksInPath() }) else { throw DoviRemuxerError(localized("Hybrid output would overwrite the source.")) }
@@ -113,7 +110,7 @@ public struct HybridPlan: Sendable {
     }
     public func task(tools: Tools, service: RPUService) throws -> JobTask {
         let sidecars = try originalRPUInputs(configuration: service.configuration)
-        return try JobTask(kind: "Hybrid", input: base, sources: inputFiles() + sidecars.map { URL(fileURLWithPath: $0.path) }, outputs: outputFiles(), temp: options.remux.tempDirectory, duration: asset?.duration,
+        return try JobTask(kind: "Hybrid", input: base, sources: inputFiles() + sidecars.map(\.url), outputs: outputFiles(), temp: options.remux.tempDirectory, duration: asset?.duration,
                            commands: [localized("RPU synchronization and fixes → \(resolvedOutput.title)"), localized("Exact dovi_tool and muxing commands appear in the log after preparing metadata.")]) { runner, log in
             try HybridJob(plan: self, tools: tools, service: service, runner: runner, log: log).run()
         }
@@ -259,7 +256,7 @@ extension HybridPlan {
         if let donor { try DualTrackDV7.requireSingleTrack(donor, asset: donorAsset, service: service, runner: runner, log: log) }
         if let decodedBaseFrames, decodedBaseFrames <= 0 { throw DoviRemuxerError(localized("Invalid decoded base frame count.")) }
         for stamp in Set(((asset?.tracks ?? []) + tracks).compactMap(\.sourceStamp)) {
-            guard try FileStamp(URL(fileURLWithPath: stamp.path)) == stamp else { throw DoviRemuxerError(localized("Input changed since metadata was read. Reload it.")) }
+            guard try FileStamp(stamp.url) == stamp else { throw DoviRemuxerError(localized("Input changed since metadata was read. Reload it.")) }
         }
         var l5 = try detectedL5 ?? detectSelectedL5(service: service, runner: runner, log: log)
         let frameRate = asset?.tracks.video?.frameRate
@@ -322,7 +319,7 @@ extension HybridPlan {
         var donorRPU: URL?, syncDonor = false
         var sync = Synchronization(shift: options.sync == .manual ? options.shift : automaticShift ?? 0, automaticShift: automaticShift)
         if let donor = metadataDonor {
-            let source = try extractedDonor.map { URL(fileURLWithPath: $0.path) }
+            let source = try extractedDonor.map(\.url)
                 ?? service.extract(donor, sample: prefix(donor, sampling.donor), outputDirectory: outputDirectory,
                                    allowExtraction: allowExtraction, runner: runner, log: log)
             let donorCount = try service.summary(source, runner: runner, log: log).frames

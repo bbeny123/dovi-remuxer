@@ -87,7 +87,7 @@ public final class TaskWorkspace {
         guard !outputs.isEmpty else { return }
         let matches = Self.relocatedExports(in: records, source: input, matching: outputs)
         if !matches.isEmpty { try requireInputs(Array(matches.values)) }
-        let besideSource = URL(fileURLWithPath: input.path).deletingLastPathComponent()
+        let besideSource = input.url.deletingLastPathComponent()
         var changed = false
         for checkpoint in outputs {
             let key = try Self.key(checkpoint.name, stamps: [input], settings: checkpoint.settings, outputs: [checkpoint.output])
@@ -118,7 +118,7 @@ public final class TaskWorkspace {
     private static func relocatedExports(in records: [String: Record], source: FileStamp,
                                          matching outputs: [ExportCheckpoint]) -> [URL: FileStamp] {
         guard !records.isEmpty, !outputs.isEmpty else { return [:] }
-        let besideSource = URL(fileURLWithPath: source.path).deletingLastPathComponent()
+        let besideSource = source.url.deletingLastPathComponent()
         var matches: [URL: FileStamp] = [:]
         for checkpoint in outputs {
             guard checkpoint.output.deletingLastPathComponent().resolvingSymlinksInPath().path == besideSource.path,
@@ -140,7 +140,7 @@ public final class TaskWorkspace {
     static func cachedRPUExports(from source: URL, in folder: URL) -> [FileStamp: Bool] {
         let records = cachedRecords(in: folder)
         guard !records.isEmpty, let source = try? FileStamp(source) else { return [:] }
-        let besideSource = URL(fileURLWithPath: source.path).deletingLastPathComponent()
+        let besideSource = source.url.deletingLastPathComponent()
         return records.values.reduce(into: [:]) { exports, record in
             guard let origin = record.rpuExport, origin.source == source,
                   record.destinations.count == 1, let output = record.destinations.first else { return }
@@ -153,7 +153,7 @@ public final class TaskWorkspace {
     }
 
     private static func resolvedPublishedFile(_ stamp: FileStamp, movedTo directory: URL?) -> FileStamp? {
-        let original = URL(fileURLWithPath: stamp.path)
+        let original = stamp.url
         let current = try? FileStamp(original)
         if current == stamp { return current }
         // A new file may occupy the old path. The original identity must have left it.
@@ -190,7 +190,7 @@ public final class TaskWorkspace {
         try encoder.encode(records).write(to: stateURL, options: .atomic)
     }
     public func checkInputs() throws {
-        guard try inputStamps.allSatisfy({ try FileStamp(URL(fileURLWithPath: $0.path)) == $0 }) else {
+        guard try inputStamps.allSatisfy({ try FileStamp($0.url) == $0 }) else {
             throw DoviRemuxerError(localized("Input file changed since the job started."))
         }
     }
@@ -233,7 +233,7 @@ public final class TaskWorkspace {
             } else if manager.fileExists(atPath: destination.path) {
                 throw DoviRemuxerError(localized("Output changed: \(destination.path)"))
             } else {
-                let staging = URL(fileURLWithPath: stamp.path)
+                let staging = stamp.url
                 if !record.published, (try? FileStamp(staging)) == stamp { moves.append((staging, destination)) }
                 else { missing = true }
             }
@@ -364,7 +364,7 @@ public final class TaskWorkspace {
             emit(name, .reused, localized("Reusing completed stage."))
             return try withInputs(files) { files }
         }
-        let sources = Set((inputs + [URL(fileURLWithPath: input.path)]).map { $0.resolvingSymlinksInPath() })
+        let sources = Set((inputs + [input.url]).map { $0.resolvingSymlinksInPath() })
         guard !outputs.isEmpty, Set(outputs.map { $0.resolvingSymlinksInPath() }).count == outputs.count,
               outputs.allSatisfy({ !sources.contains($0.resolvingSymlinksInPath()) }) else {
             throw DoviRemuxerError(localized("Invalid output files for stage \(name)."))
@@ -402,7 +402,7 @@ public final class TaskWorkspace {
         return try withInputs(files) { files }
     }
     private func canRemoveWorkingFile(_ stamp: FileStamp) -> Bool {
-        guard stamp.path != input.path, !["mov", "bin", "rpu"].contains(URL(fileURLWithPath: stamp.path).pathExtension.lowercased()) else { return false }
+        guard stamp.path != input.path, !["mov", "bin", "rpu"].contains(stamp.url.pathExtension.lowercased()) else { return false }
         // A final result stays retained when a later recipe reuses it as an intermediate.
         return !records.values.contains { $0.retained && $0.destinations.contains { $0.resolvingSymlinksInPath().path == stamp.path } }
     }
@@ -442,7 +442,7 @@ public final class TaskWorkspace {
         let key = try Self.key(name, inputs: inputs, settings: settings, outputs: outputs)
         guard let record = records[key], record.published else { return }
         for stamp in record.cleanup ?? [] {
-            let file = URL(fileURLWithPath: stamp.path)
+            let file = stamp.url
             guard (try? FileStamp(file)) == stamp else { continue }
             try removeTemporary(file)
         }
@@ -522,6 +522,6 @@ public final class TaskWorkspace {
         return files.compactMap { $0 }
     }
     public func emit(_ stage: String, _ level: LogLevel, _ message: String) {
-        log(LogEvent(job: URL(fileURLWithPath: input.path).lastPathComponent, stage: stage, source: URL(fileURLWithPath: input.path), level: level, message: message))
+        log(LogEvent(job: input.url.lastPathComponent, stage: stage, source: input.url, level: level, message: message))
     }
 }

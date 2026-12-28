@@ -65,6 +65,16 @@ import DoviRemuxerCore
         guard case .failure(let error) = reads[source]?.result else { return nil }
         return error is CancellationError ? localized("Analysis cancelled. Retry to read metadata.") : error.localizedDescription
     }
+    /// What a workspace's own copy of the source state must change to follow this read.
+    func change(_ source: URL, status: InputStatus, error: String?) -> (status: InputStatus, error: String?)? {
+        if status == .pending, let issue = issue(source) { return (.failed, issue) }
+        switch reads[source]?.status {
+        case .ready where status == .failed: return (.pending, nil)
+        case let shared? where (shared == .pending || shared == .reading) && status != .ready && (status != shared || error != nil):
+            return (shared, nil)
+        default: return nil
+        }
+    }
 
     func cachedMetadata(_ source: URL, tools: Tools) -> Metadata? {
         guard self.tools === tools, let result = reads[source]?.result else { return nil }

@@ -11,7 +11,7 @@ struct WatchedFile: Identifiable {
     var hiddenOrder: Int?
     var sampleRevision = 0
     var id: String { stamp.path }
-    var url: URL { URL(fileURLWithPath: stamp.path) }
+    var url: URL { stamp.url }
     var isVisible: Bool { hiddenOrder == nil }
     var hasOutcome: Bool { !active && (result != nil || error != nil) }
     var isReady: Bool { !active && error == nil && result?.complete == true }

@@ -25,15 +25,8 @@ extension RemuxModel {
         synchronizeRemuxInputs()
         for i in remux.items.indices {
             let source = remux.items[i]
-            if source.status != .ready,
-               let shared = analysis.reads[source.url]?.status, shared == .pending || shared == .reading,
-               source.status != shared || source.error != nil {
-                remux.items[i].status = shared; remux.items[i].error = nil
-            }
-            if source.status == .pending, let issue = analysis.issue(source.url) {
-                remux.items[i].status = .failed; remux.items[i].error = issue
-            } else if source.status == .failed, analysis.reads[source.url]?.status == .ready {
-                remux.items[i].status = .pending; remux.items[i].error = nil
+            if let change = analysis.change(source.url, status: source.status, error: source.error) {
+                (remux.items[i].status, remux.items[i].error) = change
             }
         }
         if expandSingle, remux.items.count == 1, remux.items[0].initialExpansionPending, remux.items[0].status == .ready {

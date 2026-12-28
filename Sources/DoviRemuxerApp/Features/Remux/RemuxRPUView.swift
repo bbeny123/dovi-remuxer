@@ -47,7 +47,7 @@ struct RemuxSourceRPUView: View {
         // The file can change in another app.
         _ = activation
         guard effective.l5 == .file, let file = effective.l5File else { return "" }
-        let video = source.tracks.first { $0.kind == .video && $0.selected }
+        let video = source.selectedVideo
         return ((try? FileStamp(file).key) ?? file.path) + "|\(video?.width ?? 0)x\(video?.height ?? 0)"
     }
     private var l5Selection: Binding<L5Selection> {
@@ -137,7 +137,7 @@ struct RemuxSourceRPUView: View {
                     Spacer(minLength: 0)
                 }
                 // The file has one known layer, so its rule is a plain yes or no.
-                if let video = source.tracks.first(where: { $0.kind == .video && $0.selected }), video.dvProfile == 7 {
+                if let video = source.selectedVideo, video.dvProfile == 7 {
                     HStack {
                         Toggle(RemuxRule.convertP7.title, isOn: Binding(get: { effective.converts(video) }, set: {
                             source.setRPU(.convertP7, \.convertP7, to: $0 ? .all : .off, rules: rules)
@@ -161,7 +161,7 @@ struct RemuxSourceRPUView: View {
             json = nil
             guard effective.l5 == .file, let file = effective.l5File else { return }
             let identity = jsonIdentity
-            let video = source.tracks.first { $0.kind == .video && $0.selected }
+            let video = source.selectedVideo
             let result = await Task.detached(priority: .utility) {
                 Result { try L5Configuration.read(file, width: video?.width, height: video?.height) }
             }.value

@@ -42,8 +42,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
     let isComparison: Bool
     let localSession: SourceSession
     nonisolated static let types: Set<String> = ["mkv", "mp4", "ts", "m2ts", "hevc", "bin", "rpu", "mov"]
-    var inputs: [URL] = []
-    private(set) var additional: [URL] = [] { didSet { if oldValue != additional { invalidateComparison() } } }
+    private(set) var comparisonSources: [URL] = []
     private(set) var comparisonBase: URL? {
         didSet { if oldValue != comparisonBase { comparisonShifts = [:]; if let comparisonBase { comparisonInject.remove(comparisonBase) }; invalidateComparison() } }
     }
@@ -165,7 +164,6 @@ struct InfoRPUAvailabilityRequest: Equatable {
     /// Skips reading file details; every refresh and read discards stale results first.
     func loadedComparisonItem(_ source: URL) -> RPUComparisonItem? { comparison.first { $0.source == source } }
     var comparedSource: URL? { didSet { if oldValue != comparedSource { clearAnalysis() } } }
-    var comparisonSources: [URL] { inputs + additional }
     var captured: CapturedFrame?
     var captureStamp: FileStamp?
     var captureDetected = false
@@ -288,11 +286,11 @@ struct InfoRPUAvailabilityRequest: Equatable {
         guard comparisonSources != urls else { return }
         let oldCount = comparisonSources.count
         let oldSources = Set(comparisonSources)
-        inputs = Array(urls.prefix(2)); additional = Array(urls.dropFirst(2))
+        comparisonSources = urls
         comparisonShifts = comparisonShifts.filter { urls.contains($0.key) }
         if isComparison { reconcileComparison() }
         reconcileAnalysis(preferPair: oldCount < 2)
-        invalidateRPU()
+        invalidateRPU(); clearAnalysis()
         if oldSources.isDisjoint(with: urls) { fps = "" }
         if isComparison, oldCount == 0 { status = localized("Sources added: \(urls.count)") }
     }
@@ -301,7 +299,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
             setInputs([url], session: session)
             if side == 0 { setAnalysisReference(url, session: session) }
             else { selectAnalysisSource(url.resolvingSymlinksInPath()) }
-        } else if inputs.indices.contains(side) { removeComparisonInput(inputs[side], session: session) }
+        } else if comparisonSources.indices.contains(side) { removeComparisonInput(comparisonSources[side], session: session) }
     }
     private func reconcileComparison() {
         let sources = comparisonSources
@@ -406,20 +404,20 @@ struct InfoRPUAvailabilityRequest: Equatable {
             analysisSelected = sources.first { $0 != analysisReference } ?? analysisReference
         }
         analysisShifts = analysisShifts.filter { sources.contains($0.key) && $0.key != analysisReference }
-        if sources.count <= 2, let reference = analysisReference, inputs.first != reference {
-            inputs = [reference] + sources.filter { $0 != reference }; additional = []
+        if sources.count <= 2, let reference = analysisReference, sources.first != reference {
+            comparisonSources = [reference] + sources.filter { $0 != reference }
         }
     }
     func swapInputs(_ session: SourceSession) {
         guard comparisonSources.count == 2 else { return }
-        let a = inputs[0], b = inputs[1], comparing = analysisInputs.count == 2
+        let a = comparisonSources[0], b = comparisonSources[1], comparing = analysisInputs.count == 2
         let manual = session.manualShift(a, b), detected = session.shift(a, b)
         if let value = manual ?? detected, value == Int.min { error = localized("Cannot invert a shift outside the integer range."); return }
         sourceSelectionRevision += 1
         // Also clears an older manual shift for the reversed pair.
         session.rememberManualShift(manual.map { -$0 }, a: b, b: a)
         if manual == nil, let detected { session.rememberShift(-detected, warning: session.shiftWarning(a, b), a: b, b: a) }
-        inputs.swapAt(0, 1); analysisReference = b; analysisSelected = comparing ? a : b
+        comparisonSources.swapAt(0, 1); analysisReference = b; analysisSelected = comparing ? a : b
         analysisShifts = [:]; restoreShifts(session); clearAnalysis(); session.makeReference(b); inherit(session)
     }
     func restoreShifts(_ session: SourceSession) {

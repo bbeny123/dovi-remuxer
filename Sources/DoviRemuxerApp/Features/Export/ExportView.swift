@@ -195,18 +195,14 @@ struct ExportView: View {
         let results = commandPreview.flatMap { $0.request == request ? $0.results : nil }
         return VStack(alignment: .leading, spacing: 16) {
             DisclosureSection(localized("Output files"), isExpanded: $showOutputs) { previewEntries(displayed, commands: false, settingsError: settingsError) }
-            DisclosureGroup(isExpanded: $showCommands) {
-                if showCommands { previewEntries(plans, commands: true, results: results, settingsError: settingsError).padding(.trailing, 4) }
-            } label: {
-                HStack(spacing: 8) {
-                    Button(localized("Commands")) { showCommands.toggle() }.buttonStyle(.plain).textHover()
-                    Spacer(minLength: 0).contentShape(Rectangle()).onTapGesture { showCommands.toggle() }
-                    Button { if let request { Task { await copyCommands(request) } } } label: { Image(systemName: "doc.on.doc") }
-                        .buttonStyle(.plain).iconHover().controlSize(.small)
-                        .disabled(request?.plans.contains(where: { !$0.items.isEmpty }) != true)
-                        .help(localized("Copy commands for valid selected files."))
-                        .accessibilityLabel(localized("Copy all Export commands"))
-                }
+            DisclosureSection(localized("Commands"), isExpanded: $showCommands) {
+                Button { if let request { Task { await copyCommands(request) } } } label: { Image(systemName: "doc.on.doc") }
+                    .buttonStyle(.plain).iconHover().controlSize(.small)
+                    .disabled(request?.plans.contains(where: { !$0.items.isEmpty }) != true)
+                    .help(localized("Copy commands for valid selected files."))
+                    .accessibilityLabel(localized("Copy all Export commands"))
+            } content: {
+                previewEntries(plans, commands: true, results: results, settingsError: settingsError)
             }
         }
         .task(id: showCommands ? request : nil) {

@@ -127,7 +127,7 @@ public enum TemporaryStorage {
         let owner = try sourceDirectory(input, root: root)
         if let data = try? Data(contentsOf: owner.appendingPathComponent("source.json")),
            let stamp = try? JSONDecoder().decode(FileStamp.self, from: data) {
-            return URL(fileURLWithPath: stamp.path).lastPathComponent
+            return stamp.url.lastPathComponent
         }
         return input.lastPathComponent
     }
@@ -235,7 +235,7 @@ public final class TemporarySourceLease: @unchecked Sendable {
         // A derived input can have recovery records of its own while sharing its working owner.
         var dataSources = [input]
         if let original, original.path != input.resolvingSymlinksInPath().path {
-            dataSources.append(URL(fileURLWithPath: original.path))
+            dataSources.append(original.url)
         }
         dataLeases = try dataSources.map(AppDataStorage.lease)
         if createDirectory {

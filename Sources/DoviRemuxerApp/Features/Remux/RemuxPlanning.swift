@@ -167,18 +167,7 @@ extension RemuxWorkspace {
 
     // Resolve the working directory once for the cards, rules, commands and footer.
     // Submission independently revalidates the inputs and filesystem.
-    var displayPlanning: DisplayPlanning {
-        // The tab and the footer read this separately. Both depend on the revision, also when they share the value.
-        _ = displayRevision
-        if let sharedDisplay { return sharedDisplay }
-        let display = withObservationTracking { makeDisplayPlanning() } onChange: { [weak self] in
-            MainActor.assumeIsolated { self?.sharedDisplay = nil; self?.displayRevision += 1 }
-        }
-        sharedDisplay = display
-        // Files can change without the model, so share the value only within one update.
-        Task { sharedDisplay = nil }
-        return display
-    }
+    var displayPlanning: DisplayPlanning { display.value(makeDisplayPlanning) }
     private func makeDisplayPlanning() -> DisplayPlanning {
         let working: URL
         do { working = try directories.workingDirectory }

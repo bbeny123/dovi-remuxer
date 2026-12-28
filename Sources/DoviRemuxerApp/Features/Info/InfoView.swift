@@ -40,7 +40,7 @@ struct InfoView: View {
         if info.tab == .check && !context.configuration.check.isEnabled { info.tab = .information }
     }
     private func topInputs(_ availability: [URL: RPUAvailability]) -> some View {
-        AnalysisSourcePair(swap: { info.swapInputs(context.session) }, canSwap: info.inputs.count == 2,
+        AnalysisSourcePair(swap: { info.swapInputs(context.session) }, canSwap: info.comparisonSources.count == 2,
                            swapLabel: localized("Swap inputs A and B"),
                            swapHelp: localized("Swap A / B and invert the shift. The left file is the reference.")) {
             sourceField(0, availability: availability)
@@ -54,7 +54,7 @@ struct InfoView: View {
         }
     }
     private func sourceField(_ side: Int, availability: [URL: RPUAvailability]) -> some View {
-        let source = info.inputs.indices.contains(side) ? info.inputs[side] : nil
+        let source = info.comparisonSources.indices.contains(side) ? info.comparisonSources[side] : nil
         return AnalysisSourceField(title: side == 0 ? "A" : "B", url: source,
             session: context.session, types: InfoModel.types, choose: { info.choose(side: side, context: context) },
             set: { info.setInput($0, side: side, session: context.session) }, showsRemoveButton: true,

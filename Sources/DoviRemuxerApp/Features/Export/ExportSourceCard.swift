@@ -44,10 +44,7 @@ struct ExportSourceCard: View {
                 if source.status == .failed {
                     SourceAnalysisBadge(source: source.url, action: detect).disabled(busy)
                 }
-                Button(action: remove) {
-                    Image(systemName: "xmark").frame(width: 20, height: 20).contentShape(Rectangle())
-                }.buttonStyle(.plain).iconHover(.secondary)
-                    .help(localized("Remove source")).accessibilityLabel(localized("Remove \(source.url.lastPathComponent)"))
+                RemoveSourceButton(url: source.url, color: .secondary, action: remove)
             }.frame(minHeight: 22)
             if let failure { Text(failure).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
             else {

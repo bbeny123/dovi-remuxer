@@ -16,7 +16,7 @@ extension RPUService {
 
     public func edit(_ rpu: URL, json: Data, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> URL {
         let file = try editedFile(rpu, json: json, runner: runner, log: log)
-        return URL(fileURLWithPath: file.path)
+        return file.url
     }
     func editedFile(_ rpu: URL, json: Data, runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> FileStamp {
         try Self.withOperationLock(Self.editLock, runner: runner) { try editLocked(rpu, json: json, runner: runner, log: log) }
@@ -38,7 +38,7 @@ extension RPUService {
             _ = try self.summary(files[0], runner: runner, log: log)
             edited = true
         }[0]
-        let result = URL(fileURLWithPath: produced.path)
+        let result = produced.url
         try workspace.withInputs([produced]) {
             if edited { _ = try summary(result, runner: runner, log: log) }
         }

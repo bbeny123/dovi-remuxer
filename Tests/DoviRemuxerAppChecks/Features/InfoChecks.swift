@@ -25,11 +25,11 @@ extension DoviRemuxerAppChecks {
         window.setContentSize(NSSize(width: 1050, height: 800))
         try await snapshot(window, name: "info-report-small")
         window.setContentSize(NSSize(width: 1200, height: 900))
-        let preserved = info.inputs
+        let preserved = info.comparisonSources
         try await select(.remux, window: window, navigation: navigation)
         context.session.add([b])
         try await select(.info, window: window, navigation: navigation)
-        try expect(info.inputs == preserved, "Switching modes does not overwrite an existing Info pair")
+        try expect(info.comparisonSources == preserved, "Switching modes does not overwrite an existing Info pair")
         if let movie = sample {
             let fallback = context.configuration.comparisonAutoShiftFallback
             defer { context.configuration.comparisonAutoShiftFallback = fallback }
@@ -271,10 +271,10 @@ extension DoviRemuxerAppChecks {
         info.setShift("4", session: context.session)
         info.removeComparisonInput(a, session: context.session)
         info.perform(.report, context: context, queue: queue, cachedOnly: true)
-        try expect(!info.usesSourceList && info.inputs == [c, b] && info.analysisReference == c && info.shift == "4"
+        try expect(!info.usesSourceList && info.comparisonSources == [c, b] && info.analysisReference == c && info.shift == "4"
                    && info.reports == [thirdReport, original[1]], "Returning to two sources keeps the reference on the left, its shift and reports")
         info.swapInputs(context.session); info.perform(.report, context: context, queue: queue, cachedOnly: true)
-        try expect(info.inputs == [b, c] && info.analysisReference == b && info.shift == "-4"
+        try expect(info.comparisonSources == [b, c] && info.analysisReference == b && info.shift == "-4"
                    && info.reports == [original[1], thirdReport], "Swap reverses both report orientation and the manual shift")
         info.selectAnalysisSource(b); info.swapInputs(context.session)
         try expect(info.analysisInputs == [c] && info.analysisReference == c, "Swapping a single-source preview keeps single preview of the new reference")

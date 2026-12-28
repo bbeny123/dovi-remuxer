@@ -37,7 +37,7 @@ extension GenerateJob {
 
     func prores(_ prepared: GeneratePrepared, rate: String, workspace: TaskWorkspace) throws -> (url: URL, frames: Int, stamp: FileStamp, baseHEVC: FileStamp?) {
         func removeLayers(_ expected: [FileStamp] = []) throws -> FileStamp? {
-            let layers = try expected.isEmpty ? layerFiles() : expected.map { URL(fileURLWithPath: $0.path) }
+            let layers = try expected.isEmpty ? layerFiles() : expected.map(\.url)
             let retained = try workspace.withInputs(keepsBL ? Array(expected.prefix(1)) : []) { () -> FileStamp? in
                 guard keepsBL, let bl = layers.first, FileManager.default.fileExists(atPath: bl.path) else { return nil }
                 let stamp = try expected.first ?? FileStamp(bl)
@@ -175,7 +175,7 @@ extension GenerateJob {
     func layerFiles() throws -> [URL] {
         let store = try plan.workingStore()
         if let pair = try service.reusableWorkingFile(.felLayers, recipe: plan.felLayerRecipe(), in: store, runner: runner, log: log) {
-            return pair.files.map { URL(fileURLWithPath: $0.path) }
+            return pair.files.map(\.url)
         }
         return try ["BL", "EL"].map { try store.path(.felLayers, recipe: plan.felLayerRecipe(), component: $0) }
     }

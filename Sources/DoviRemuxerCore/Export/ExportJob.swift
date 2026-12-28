@@ -11,7 +11,7 @@ struct ExportJob {
 
     func run() throws -> [URL] {
         for stamp in Set((plan.asset?.tracks ?? []).compactMap(\.sourceStamp)) {
-            guard try FileStamp(URL(fileURLWithPath: stamp.path)) == stamp else { throw DoviRemuxerError(localized("Input changed since metadata was read. Reload the file before exporting.")) }
+            guard try FileStamp(stamp.url) == stamp else { throw DoviRemuxerError(localized("Input changed since metadata was read. Reload the file before exporting.")) }
         }
         // PNG and samples do not need the end of the movie.
         if plan.items.contains(where: { $0.kind != .png && (plan.options.sampleSeconds == nil || !$0.kind.supportsSample) }) {
@@ -49,7 +49,7 @@ struct ExportJob {
             let hevc = try completedRPUVideo(sampleSeconds: seconds, workspace: workspace)
             let frameSample = seconds != nil && input.isRPU
             let fps = frameSample ? try MediaTime.fps(options.fps) : MediaTime.defaultFPS
-            let file = try service.extractedFile(input, sampleSeconds: seconds, fps: fps, outputDirectory: plan.outputDirectory,
+            let file = try service.extractedFile(input, sample: RPUSample(seconds: seconds, fps: fps), outputDirectory: plan.outputDirectory,
                                                  persistIntermediate: rpuItem == nil || rpuScope != scope,
                                                  expectedProfile: expectedRPUProfile, excludingOriginals: lookup.excludedExports,
                                                  directInput: hevc?.file, runner: runner, log: log)
@@ -67,7 +67,7 @@ struct ExportJob {
         func withMetadataRPU<Value>(_ work: (URL) throws -> Value) throws -> Value {
             let full = try rpu(sample: false)
             return try workspace.withInputs([full]) {
-                let file = URL(fileURLWithPath: full.path)
+                let file = full.url
                 if !prefetchedMetadata {
                     _ = try service.exportMetadata(file, types: Array(pendingMetadata), runner: runner, log: log)
                     prefetchedMetadata = true
@@ -134,7 +134,7 @@ struct ExportJob {
     }
     func copyRPU(_ source: FileStamp, to output: URL, workspace: TaskWorkspace) throws -> RPUSummary {
         try workspace.withInputs([source]) {
-            let file = URL(fileURLWithPath: source.path)
+            let file = source.url
             let summary = try service.summary(file, runner: runner, log: log)
             try FileManager.default.copyItem(at: file, to: output)
             return summary

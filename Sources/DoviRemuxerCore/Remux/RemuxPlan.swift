@@ -35,12 +35,19 @@ public struct RemuxOptions: Hashable, Sendable, Codable {
         self.title = title; self.filename = filename
         self.outputDirectory = outputDirectory; self.tempDirectory = tempDirectory
     }
+    /// Output settings that do not affect a Hybrid or Generate working file.
+    static let unrelatedToRecipe = RemuxOptions(title: "", filename: "", outputDirectory: URL(fileURLWithPath: "/"), tempDirectory: URL(fileURLWithPath: "/"))
     public init(input: URL, configuration: Configuration) {
         let name = MediaName(input).output(keepYear: configuration.keepYear)
         self.init(title: name.title, filename: name.filename, outputDirectory: input.deletingLastPathComponent(), tempDirectory: configuration.tempURL)
         createSubfolder = configuration.createSubfolder; keepYear = configuration.keepYear
         copyExternalSRT = configuration.copyExternalSRT
         workingFiles = configuration.workingFiles
+    }
+    /// The output directory, with the title subfolder when enabled.
+    func destinationDirectory(for source: URL) throws -> URL {
+        guard createSubfolder else { return outputDirectory }
+        return outputDirectory.appendingPathComponent(try MediaName(source).subfolder(title: title, keepYear: keepYear), isDirectory: true)
     }
 }
 
@@ -63,11 +70,15 @@ public struct RemuxRequest: Hashable, Sendable {
         return options.appliedRPU.converts(video) ? 8 : video.dvProfile
     }
     public var mp4Problems: [String] {
+        (outputDVProfile == 7 ? [localized("Dolby Vision Profile 7")] : []) + Self.mp4Problems(tracks: tracks, assets: assets)
+    }
+    /// Selected tracks and attachments that MP4 cannot hold.
+    static func mp4Problems(tracks: [Track], assets: [MediaAsset]) -> [String] {
+        let tracks = tracks.filter(\.selected)
         var problems: [String] = []
-        if outputDVProfile == 7 { problems.append(localized("Dolby Vision Profile 7")) }
-        if chosen.contains(where: { $0.kind == .audio && $0.lossless }) { problems.append(localized("lossless audio")) }
-        if chosen.contains(where: { $0.codec == "aac_latm" }) { problems.append(localized("LATM audio")) }
-        if chosen.contains(where: { $0.kind == .subtitles && $0.bitmap }) { problems.append(localized("bitmap subtitles")) }
+        if tracks.contains(where: { $0.kind == .audio && $0.lossless }) { problems.append(localized("lossless audio")) }
+        if tracks.contains(where: { $0.codec == "aac_latm" }) { problems.append(localized("LATM audio")) }
+        if tracks.contains(where: { $0.kind == .subtitles && $0.bitmap }) { problems.append(localized("bitmap subtitles")) }
         if assets.contains(where: { $0.attachments.contains(where: \.selected) }) { problems.append(localized("attachments")) }
         return problems
     }
@@ -128,10 +139,7 @@ public struct RemuxRequest: Hashable, Sendable {
         if resolvedFormat == .mp4, !mp4Problems.isEmpty { throw DoviRemuxerError(localized("MP4 unavailable: \(mp4Problems.joined(separator: ", "))")) }
         let filename = try MediaName.safeComponent(options.filename) + (options.sampleSeconds == nil ? "" : ".sample")
         // Keep the planned path stable before and after the output directory exists.
-        var directory = options.outputDirectory.standardized
-        if options.createSubfolder {
-            directory.appendPathComponent(try MediaName(asset.url).subfolder(title: options.title, keepYear: options.keepYear), isDirectory: true)
-        }
+        let directory = try options.destinationDirectory(for: asset.url).standardized
         let output = directory.appendingPathComponent(filename + "." + resolvedFormat.rawValue)
         let inputs = Set((assets.map(\.url) + tracks.map(\.source)).map { $0.resolvingSymlinksInPath() })
         guard !inputs.contains(output.resolvingSymlinksInPath()) else { throw RemuxConflict(destination: output) }

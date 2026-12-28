@@ -705,10 +705,10 @@ import DoviRemuxerCore
         panel.nameFieldStringValue = Subtitles.editedFilenameStem(for: source.url)
         panel.directoryURL = source.url.deletingLastPathComponent()
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try export(source, to: url, replacingExisting: true); error = nil; status = localized("Saved \(url.lastPathComponent)") }
+        do { try export(source, to: url); error = nil; status = localized("Saved \(url.lastPathComponent)") }
         catch { self.error = error.localizedDescription }
     }
-    func export(_ source: SubtitleSource, to url: URL, replacingExisting: Bool = false) throws {
+    func export(_ source: SubtitleSource, to url: URL) throws {
         guard !source.loading else { throw DoviRemuxerError(localized("Wait for subtitle reading to finish.")) }
         guard let document = source.document else { throw DoviRemuxerError(localized("Choose an SRT source to export.")) }
         let destination = url.resolvingSymlinksInPath()
@@ -720,17 +720,7 @@ import DoviRemuxerCore
         let shift = try Self.parseShift(source.shift)
         let prepared = try document.prepared(inputFPS: SRTDocument.frameRate(source.fps), targetFPS: SRTDocument.frameRate(targetFPS), shift: shift, normalization: normalization)
         guard !prepared.cues.isEmpty else { throw DoviRemuxerError(localized("No subtitles to export after applying the shift and edits.")) }
-        let output = Data(prepared.srt.utf8)
-        if replacingExisting {
-            try output.write(to: url, options: .atomic)
-            source.markSaved()
-            return
-        }
-        // Publish only a complete file; the sibling move also refuses an existing destination.
-        let staging = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).srt")
-        defer { try? FileManager.default.removeItem(at: staging) }
-        try output.write(to: staging, options: .withoutOverwriting)
-        try FileManager.default.moveItem(at: staging, to: url)
+        try Data(prepared.srt.utf8).write(to: url, options: .atomic)
         source.markSaved()
     }
 }

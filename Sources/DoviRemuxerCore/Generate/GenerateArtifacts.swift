@@ -39,10 +39,7 @@ extension GeneratePlan {
 
     func workingRecipe(originalRPUs: [FileStamp]) throws -> String {
         var value = options
-        value.remux = RemuxOptions(input: source, configuration: Configuration())
-        value.remux.title = ""; value.remux.filename = ""; value.remux.outputDirectory = URL(fileURLWithPath: "/")
-        value.remux.tempDirectory = URL(fileURLWithPath: "/"); value.remux.createSubfolder = false; value.remux.keepYear = false
-        value.output = .rpu; value.donorSources = []
+        value.remux = .unrelatedToRecipe; value.output = .rpu; value.donorSources = []
         if value.fix.l5Mode != .file { value.fix.l5File = nil }
         if !value.separateAnalysisL5 { value.analysisL5 = RPUFixOptions() }
         if value.analysisL5.l5Mode != .file { value.analysisL5.l5File = nil }
