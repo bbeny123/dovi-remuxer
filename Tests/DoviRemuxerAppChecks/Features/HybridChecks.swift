@@ -40,6 +40,12 @@ extension DoviRemuxerAppChecks {
         try await snapshot(window, name: "hybrid-p7")
         hybrid.options.fix.convertP7 = .off
         try await waitUntil { !hybrid.analyzing && hybrid.prepared?.convertsP7 == false }
+        hybrid.options.fix.convertP7 = .all
+        try await waitUntil { hybrid.analyzing }
+        hybrid.load(base: source, donor: rpu, context: context)
+        try await waitUntil { !hybrid.busy && !hybrid.analyzing && hybrid.prepared?.convertsP7 == true }
+        hybrid.options.fix.convertP7 = .off
+        try await waitUntil { !hybrid.analyzing && hybrid.prepared?.convertsP7 == false }
         let previous = queue.jobs.count
         hybrid.analyzing = true
         let clicks = (0..<2).map { _ in Task { await hybrid.submitWhenReady(context: context, queue: queue) } }
@@ -57,9 +63,9 @@ extension DoviRemuxerAppChecks {
         try expect(hybrid.base == source && hybrid.options.fix.l5Mode == .manual, "Mode changes preserve independently edited Hybrid form")
         context.session.register(rpu)
         hybrid.load(base: source, donor: rpu, context: context)
-        try expect(hybrid.options.levels == HybridOptions.standardLevels, "Adding a generated donor preserves the explicit transfer preset")
+        try expect(try hybrid.plan.get().options.levels == HybridOptions.standardLevels, "Adding a generated donor preserves the explicit transfer preset")
         hybrid.setLevelPreset(.generated)
-        try expect(hybrid.options.levels == HybridOptions.generatedLevels, "Generated RPU preset explicitly includes L1/L2")
+        try expect(try hybrid.plan.get().options.levels == HybridOptions.generatedLevels, "Generated RPU preset explicitly includes L1/L2")
     }
     @MainActor static func checkIndividualRPUExtraction(context: RemuxModel, root: URL, movie: URL, rpu: URL) async throws {
         let base = root.appendingPathComponent("extraction-base.mkv"), donor = root.appendingPathComponent("extraction-donor.mkv")

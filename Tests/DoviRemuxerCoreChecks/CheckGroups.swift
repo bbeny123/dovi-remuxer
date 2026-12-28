@@ -42,6 +42,7 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkGenerateDestinations(folder, source: source, donorRPU: rpu, tools: tools)
         try checkGenerateCutSources(folder, source: source, rpu: rpu, tools: tools)
         try checkGenerateL5Sources(folder, source: source, rpu: rpu, tools: tools)
+        try checkGenerateDonorLength(folder, source: source, tools: tools)
         try checkTruncatedVideoInputs(folder, source: source, cuts: cuts, rpu: rpu, tools: tools)
     }),
     ("remux-rpu-timing", false, { folder, _ in try checkRemuxRPUTiming(folder) }),

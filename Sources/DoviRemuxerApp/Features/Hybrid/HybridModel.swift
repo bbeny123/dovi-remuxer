@@ -502,9 +502,7 @@ private extension HybridOptions {
         self.base = base; self.donor = donor
         sourceIssues = sourceIssues.filter { $0.key == base || $0.key == donor }
         invalidate(); detectedShift = nil
-        if levelPreset != .custom, let levels = levelPreset.levels {
-            options.levels = levels; levelsText = levels.map(String.init).joined(separator: ", ")
-        }
+        setLevelPreset(levelPreset)
         restoreShift(context.session, force: true)
         if changedDonor { donorAsset = nil; donorRPUState = .unknown }
         if changedBase {
@@ -568,6 +566,7 @@ private extension HybridOptions {
     }
     private func readMetadata(_ base: URL, context: RemuxModel, completion: (() -> Void)? = nil) {
         guard let tools = context.tools else { return }
+        if analyzing { stopAnalysis() }
         deferredInheritance = false
         let id = UUID(), runner = ToolRunner(), donor = donor
         let inclusion = context.session.sourceInclusion(base)

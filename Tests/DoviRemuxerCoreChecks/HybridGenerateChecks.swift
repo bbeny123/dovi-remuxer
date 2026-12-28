@@ -205,7 +205,7 @@ private func checkDonorChapterRequirements(_ root: URL, raw: URL, rpu: URL, tool
         let plan = try HybridPlan(base: source, donor: donor, asset: asset, options: options, donorAsset: donorAsset)
         if donorAsset.chapterCount == 0 {
             let prepared = try plan.prepare(service: service, runner: runner)
-            try expect(prepared.baseFrames == 12 && prepared.automaticShift == nil,
+            try expect(prepared.automaticShift == nil,
                        "Absent Donor chapters do not require Donor RPU or alignment")
         } else {
             let container = root.appendingPathComponent("Chapter base.mkv")

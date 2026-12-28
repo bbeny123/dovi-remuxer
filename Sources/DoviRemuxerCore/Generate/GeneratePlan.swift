@@ -406,9 +406,14 @@ public struct GeneratePlan: Sendable {
         }
         guard !rawCuts.frames.isEmpty else { throw DoviRemuxerError(localized("Cuts are empty.")) }
         let cuts = try SceneCuts(Set(rawCuts.frames + [0]).sorted())
-        if outputResolution.usesDonor, outputL5.isVariable, let donorRPU, let shift, frames > 0 {
+        if outputResolution.usesDonor, let donorRPU {
             let count = try service.summary(donorRPU, runner: runner, log: log).frames
-            outputL5 = try outputL5.aligned(sourceFrames: count, frames: frames, shift: shift)
+            if !outputL5.isVariable {
+                // The exported range ends at the Donor length. A constant applies to the whole Base.
+                outputL5 = L5Configuration(area: try outputL5.segments(frames: count)[0].area)
+            } else if let shift, frames > 0 {
+                outputL5 = try outputL5.aligned(sourceFrames: count, frames: frames, shift: shift)
+            }
         }
         let analysisL5 = analysisResolution?.configuration ?? outputL5
         for config in [outputL5, analysisL5] { try config.validate(width: video.width, height: video.height) }

@@ -141,9 +141,9 @@ public struct GenerateJob: Sendable {
             }
             let movie = try prores(prepared, rate: rate, workspace: workspace)
             try workspace.requireInputs(snapshot.inputs)
-            let donorL5NeedsFrames = prepared.frames == 0 && prepared.usesDonorL5 && prepared.outputL5.isVariable
+            let donorNeedsFrames = prepared.frames == 0 && (plan.options.cuts == .donor || prepared.usesDonorL5 && prepared.outputL5.isVariable)
             let rpuNeedsResizing = !plan.options.validateRPUFrames && prepared.summary.map({ $0.frames != movie.frames }) == true
-            if donorL5NeedsFrames || rpuNeedsResizing {
+            if donorNeedsFrames || rpuNeedsResizing {
                 prepared = try plan.prepare(service: service, movie: prepared.prores, decodedFrames: movie.frames, runner: runner, log: log)
             }
             prepared = try prepared.forAnalysis(frames: movie.frames, validateRPUFrames: plan.options.validateRPUFrames)

@@ -64,7 +64,7 @@ extension GenerateJob {
                service.cachedSummary(generatedRPU)?.text.split(separator: "\n").contains("L5 offsets: top=0, bottom=0, left=0, right=0") == true {
                 return generated[0]
             }
-            let area = try JSONSerialization.jsonObject(with: prepared.analysisL5.data())
+            let area = try JSONSerialization.jsonObject(with: L5Configuration.editorData(for: segments))
             return try service.editedFile(generatedRPU, json: JSONSerialization.data(withJSONObject: ["active_area": area]), runner: runner, log: log)
         }
         let store = try plan.workingStore()

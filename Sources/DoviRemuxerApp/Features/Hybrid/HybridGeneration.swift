@@ -104,7 +104,7 @@ extension HybridModel {
         }
         baseRPUState = state(base, asset: asset, useGenerateProbe: operation.generates)
         donorRPUState = state(donor, asset: donorAsset)
-        if operation == .generateTransfer, baseRPUState == .absent { setOperation(.generateInject) }
+        if baseRPUState == .absent, operation.method == .transfer { setMethod(.replace) }
     }
     func rpuAvailability(_ request: RPUExtractionRequest, context: RemuxModel, queue: JobQueue) -> RPUAvailability? {
         displayed(request.availability(context: context, queue: queue), for: request)
@@ -178,7 +178,7 @@ extension HybridModel {
     }
     func setLevelPreset(_ preset: HybridLevelPreset) {
         levelPreset = preset
-        if let levels = preset.levels { options.levels = levels; levelsText = levels.map(String.init).joined(separator: ", ") }
+        if let levels = preset.levels { levelsText = levels.map(String.init).joined(separator: ", ") }
     }
     func setOperation(_ operation: HybridOperation) {
         self.operation = operation

@@ -364,7 +364,7 @@ private func checkHybridDonorSample(_ root: URL, base: URL, asset: MediaAsset, r
             try expect(preview.frames == 4 && preview.automaticShift == 1, "Auto preview reuses the extracted sample with the known shift")
         }
         let prepared = try plan.prepare(service: service, runner: runner)
-        try expect(prepared.summary.frames == 4 && prepared.padded == 0 && prepared.shift == 1,
+        try expect(prepared.summary.frames == 4 && prepared.shift == 1,
                    "The Donor window covers the requested Base frames and the shift regardless of Donor FPS")
         try expect(try service.cuts(prepared.fixed.rpu, runner: runner).frames == [3],
                    "Hybrid Sample keeps the shifted Donor cut instead of padding from an early timestamp cut")

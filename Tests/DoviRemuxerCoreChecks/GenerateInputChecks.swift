@@ -200,6 +200,44 @@ func checkGenerateL5Sources(_ root: URL, source: URL, rpu: URL, tools: Tools) th
     print("✓ Generate resolves every L5 source and independent analysis without exporting unused Base L5.")
 }
 
+/// Donor often has a different length, and a Base without RPU gives its frame count only after the ProRes render.
+func checkGenerateDonorLength(_ root: URL, source: URL, tools: Tools) throws {
+    let directory = root.appendingPathComponent("generate-donor-length"), runner = ToolRunner(timeout: 45)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let service = RPUService(tools: tools, temp: directory), area = ActiveArea(top: 12, bottom: 12)
+    func generate(_ name: String, donor: URL?, edit: (inout GenerateOptions) -> Void) throws -> URL {
+        var configuration = Configuration(); configuration.tempDirectory = directory.path
+        var options = GenerateOptions(input: source, configuration: configuration)
+        options.mastering = .p3_1000; options.output = .rpu; options.fix.fixL6 = false
+        options.remux.outputDirectory = directory.appendingPathComponent(name)
+        edit(&options)
+        return try GeneratePlan(source: source, options: options, donor: donor)
+            .task(tools: tools, service: service, configuration: configuration).run(runner, verboseLog)[0]
+    }
+    func check(_ result: URL, cuts: [Int], _ name: String) throws {
+        let segments = try service.activeArea(result, runner: runner).segments(frames: 12)
+        try expect(try service.summary(result, runner: runner).frames == 12 && segments.map(\.area) == [area]
+                   && service.cuts(result, runner: runner).frames == cuts, "Generate covers the whole Base with \(name)")
+    }
+    // The longer Donor comes first, while no finished ProRes gives the frame count.
+    for (frames, expected) in [(16, [0, 4, 8]), (8, [0, 4])] {
+        let full = try service.sync(RPUFixtures.file("profile8.bin"), baseFrames: frames, shift: 0, runner: runner)
+        let cuts = Dictionary(uniqueKeysWithValues: (0..<frames).map { ("\($0)-\($0)", $0.isMultiple(of: 4)) })
+        let donor = try service.edit(full, json: JSONSerialization.data(withJSONObject: ["scene_cuts": cuts,
+            "active_area": JSONSerialization.jsonObject(with: L5Configuration(area: area).data())]), runner: runner)
+        try check(generate("donor-\(frames)", donor: donor) {
+            $0.cuts = .donor; $0.donorSync = .manual; $0.donorShift = 0; $0.fix.l5Mode = .donor
+        }, cuts: expected, "constant L5 and cuts from a \(frames)-frame Donor")
+    }
+    let cuts = directory.appendingPathComponent("cuts.txt"), json = directory.appendingPathComponent("L5.json")
+    try "0\n4\n12\n".write(to: cuts, atomically: true, encoding: .utf8)
+    try Data(#"{"presets":[{"id":0,"top":12,"bottom":12,"left":0,"right":0}],"edits":{"0-99":0}}"#.utf8).write(to: json)
+    try check(generate("json", donor: nil) {
+        $0.cuts = .file(cuts); $0.fix.l5Mode = .file; $0.fix.l5File = json
+    }, cuts: [0, 4], "an L5 JSON range that passes its end")
+    print("✓ Generate accepts constant L5 and cuts from a longer or shorter Donor and L5 JSON past the end.")
+}
+
 func checkGenerateDestinations(_ root: URL, source: URL, donorRPU: URL, tools: Tools) throws {
     let fm = FileManager.default, directory = root.appendingPathComponent("generate-destinations")
     try fm.createDirectory(at: directory, withIntermediateDirectories: true)

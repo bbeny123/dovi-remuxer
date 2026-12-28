@@ -76,6 +76,9 @@ extension DoviRemuxerAppChecks {
         }
         hybrid.setDonor(nil, context: context)
         try await waitUntil { !hybrid.busy && !hybrid.analyzing && !context.analysis.busy }
+        hybrid.setOperation(.transfer); hybrid.updateCapabilities(context)
+        try expect(hybrid.operation == .donor, "A Base without RPU replaces an unavailable level transfer")
+        hybrid.setOperation(.generateInject)
         try expect(l5Picker()?.selectedItem?.isEnabled == false,
                    "An App Settings Detection default remains visible but cannot be selected manually")
         try await pressControl("Inspect L5", in: window)

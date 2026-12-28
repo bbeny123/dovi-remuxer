@@ -171,9 +171,6 @@ public struct HybridPrepared: Sendable {
     public let shift: Int
     public let matches: Int?
     public let automaticShift: Int?
-    public let padded: Int
-    public let trimmed: Int
-    public let baseFrames: Int
     public let baseProfile: Int?
     public let unchangedBaseRPU: Bool
 }
@@ -498,7 +495,7 @@ extension HybridPlan {
             if resolvedOutput == .mp4, summary.profile == 7 { throw DoviRemuxerError(localized("DV Profile 7 requires MKV.")) }
         }
         let result = HybridPrepared(fixed: fixed, summary: summary, shift: generatedRPU == nil ? shift : options.shift, matches: input.sync.matches, automaticShift: input.sync.automaticShift,
-                                    padded: input.sync.padded, trimmed: input.sync.trimmed, baseFrames: frameCount, baseProfile: originalBaseSummary?.profile,
+                                    baseProfile: originalBaseSummary?.profile,
                                     unchangedBaseRPU: unchangedBaseRPU)
         log(LogEvent(job: base.lastPathComponent, stage: "Hybrid RPU", source: base, level: .success, message: localized("\(summary.profileName) · shift \(shift) · RPU trimmed \(input.sync.trimmed) · RPU added \(input.sync.padded)")))
         log(LogEvent(job: base.lastPathComponent, stage: "L5", source: base, level: fixed.l5Warning ? .warning : .success, message: fixed.l5Source))
