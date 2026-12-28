@@ -171,18 +171,21 @@ private func checkTimedDonorL6(_ root: URL, base: URL, raw: URL, rpu: URL, asset
                != plan(1, tracks: true, name: "Auto one", automatic: true).workingRecipe(),
                "Known Auto timing participates in synchronized Donor L6 recovery")
 
-    func generate(_ shift: Int, name: String) throws -> GeneratePlan {
+    func generate(_ shift: Int, name: String, donorCuts: Bool = false, tracks: Bool = true) throws -> GeneratePlan {
         var options = GenerateOptions(input: base, configuration: configuration)
         options.output = .mkv; options.encoder = .software; options.profile = 0; options.fps = "24"
         options.mastering = .p3_1000; options.donorSync = .manual; options.donorShift = shift
-        let timed = try plan(shift, tracks: true, name: name)
+        if donorCuts { options.cuts = .donor }
+        let timed = try plan(shift, tracks: tracks, name: name)
         options.fix = timed.options.fix; options.fix.l5Mode = .manual
         options.donorSources = timed.options.donorSources; options.remux = timed.options.remux
         return try GeneratePlan(source: base, asset: asset, tracks: timed.tracks, options: options, donor: donor)
     }
     let generated = try generate(0, name: "Generated peak")
     let shifted = try generate(1, name: "Generated trimmed peak")
-    for (request, cll) in [(generated, 3000), (shifted, 1000)] {
+    let cutsOnly = try generate(1, name: "Donor cuts only", donorCuts: true, tracks: false)
+    let cutsAndTracks = try generate(1, name: "Donor cuts and subtitles", donorCuts: true)
+    for (request, cll) in [(generated, 3000), (shifted, 1000), (cutsOnly, 1000), (cutsAndTracks, 1000)] {
         let output = try request.task(tools: tools, service: service, configuration: configuration).run(runner, { _ in })[0]
         let result = try service.level6(service.extract(output, runner: runner), runner: runner)
         try expect(result.value.max_content_light_level == cll,

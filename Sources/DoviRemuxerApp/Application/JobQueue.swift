@@ -114,11 +114,14 @@ fileprivate struct JobLeases: Sendable {
             }
         }?.status
     }
-    /// A finished job no longer blocks its output, even before the next plan shows it.
-    func releasedOutput(_ error: Error) -> Bool {
-        guard let conflict = error as? RemuxConflict, conflict.reserved else { return false }
-        let destination = conflict.destination.resolvingSymlinksInPath()
-        return !reservedPaths.contains { $0.resolvingSymlinksInPath() == destination }
+    /// Keep the previous preview usable while the new plan catches up with the queue.
+    func restoreReleasedOutputs<Plan>(in previews: inout [URL: Result<Plan, Error>], plans: [URL: Plan]) {
+        lazy var reserved = Set(reservedPaths.map { $0.resolvingSymlinksInPath() })
+        for (source, preview) in previews {
+            guard case .failure(let error) = preview, let conflict = error as? RemuxConflict, conflict.reserved,
+                  let plan = plans[source], !reserved.contains(conflict.destination.resolvingSymlinksInPath()) else { continue }
+            previews[source] = .success(plan)
+        }
     }
     var waitingCount: Int { jobs.filter { $0.status == .waiting }.count }
     var completedCount: Int { jobs.lazy.filter { $0.status == .done }.count }

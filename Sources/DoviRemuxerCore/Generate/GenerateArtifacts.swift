@@ -2,7 +2,11 @@ import Foundation
 
 extension GeneratePlan {
     var donorL6TimingVersion: String {
-        options.fix.fixL6 && [.auto, .donor].contains(options.fix.l6Mode) && donorTimingForMux ? "timed-donor-l6|" : ""
+        guard donor != nil, options.fix.fixL6, [.auto, .donor].contains(options.fix.l6Mode) else { return "" }
+        if options.cuts == .donor { return "donor-cuts-l6|" }
+        if donorTimingForMux { return "timed-donor-l6|" }
+        // Whether L5 actually needs alignment is known only after reading the RPUs.
+        return [.auto, .donor].contains(options.fix.l5Mode) ? "donor-l5-l6|" : ""
     }
 
     public func felLayerRecipe() throws -> String {

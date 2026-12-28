@@ -47,7 +47,8 @@ extension GenerateJob {
             // L5 is already resolved; load Donor RPU only if L6 reaches that fallback.
             return try workspace.withInputs([stamp]) {
                 let fixed = try service.fixed(rpu, base: nil, donor: nil, baseVideo: plan.source, donorVideo: plan.donor,
-                    outputDirectory: plan.outputURL().deletingLastPathComponent(), options: fix, runner: runner, log: log)
+                    outputDirectory: plan.outputURL().deletingLastPathComponent(), options: fix,
+                    donorL6Shift: metadata.generatedDonorShift, runner: runner, log: log)
                 let stamps = try workspace.withInputs([fixed.file]) {
                     try workspace.stage("Generate RPU", inputs: [fixed.rpu], outputs: outputs) { try FileManager.default.copyItem(at: fixed.rpu, to: $0[0]) }
                 }
@@ -61,8 +62,9 @@ extension GenerateJob {
             var options = preview.options
             options.remux.outputDirectory = outputs[0].deletingLastPathComponent(); options.remux.createSubfolder = false
             options.remux.filename = outputs[0].deletingPathExtension().lastPathComponent
-            let hybrid = try HybridPlan(base: preview.base, donor: preview.donor, asset: preview.asset, tracks: preview.tracks, options: options,
+            var hybrid = try HybridPlan(base: preview.base, donor: preview.donor, asset: preview.asset, tracks: preview.tracks, options: options,
                 donorAsset: preview.donorAsset, generatedRPU: preview.generatedRPU, destination: plan.outputURL())
+            hybrid.generatedDonorShift = metadata.generatedDonorShift
             let store = try plan.workingStore()
             let bl = try baseHEVC ?? (keepsBL ? reusableBaseLayer(store: store) : nil)
             return try HybridJob(plan: hybrid, tools: tools, service: service, runner: runner, log: log).run(outputs: outputs, decodedBaseFrames: metadata.frames,

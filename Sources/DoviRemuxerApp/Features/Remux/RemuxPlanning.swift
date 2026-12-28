@@ -197,10 +197,8 @@ extension RemuxWorkspace {
         }
         display.statuses = outputJobStatuses(display.result)
         display.previews = presentedPreviews(display.result, statuses: display.statuses)
-        if !display.commandsReady, let queue {
-            for (source, preview) in display.previews {
-                if case .failure(let error) = preview, let plan = display.result?.plans[source], queue.releasedOutput(error) { display.previews[source] = .success(plan) }
-            }
+        if !display.commandsReady, let result = display.result {
+            queue?.restoreReleasedOutputs(in: &display.previews, plans: result.plans)
         }
         return display
     }

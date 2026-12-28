@@ -64,6 +64,8 @@ public struct WorkingFileMetadata: Codable, Sendable {
     public var profile: Int?
     public var frames: Int?
     public var automaticShift: Int?
+    // Timing actually used by Generate, including manual zero. It is not proof of Auto sync.
+    var generatedDonorShift: Int?
     public var baseProfile: Int?
     public var l5: L5Configuration?
     public var fps: String?

@@ -23,10 +23,8 @@ struct ExportView: View {
         for source in statuses.keys {
             if let plan = planning?.plans[source] { previews[source] = .success(plan) }
         }
-        if export.currentPlanning == nil, let queue = export.queue {
-            for (source, preview) in previews {
-                if case .failure(let error) = preview, let plan = planning?.plans[source], queue.releasedOutput(error) { previews[source] = .success(plan) }
-            }
+        if export.currentPlanning == nil, let planning {
+            export.queue?.restoreReleasedOutputs(in: &previews, plans: planning.plans)
         }
         return VStack(spacing: 0) {
             RememberingHSplitView(size: context.rulesColumnSize, limits: 340...480, otherMinimum: 610, trailingPane: true) {

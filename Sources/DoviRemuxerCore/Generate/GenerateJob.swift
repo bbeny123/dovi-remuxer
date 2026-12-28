@@ -33,8 +33,9 @@ public struct GenerateJob: Sendable {
                 let preparation = try GeneratePlan(source: plan.source, asset: plan.asset, tracks: plan.tracks, options: options, donor: plan.donor, donorAsset: plan.donorAsset)
                 let prepared = try preparation.prepare(service: service, decodedFrames: summary.frames, runner: runner, log: log)
                 let automaticShift = (plan.options.donorSync == .auto ? prepared.donorShift : nil) ?? candidate.metadata.automaticShift
-                let metadata = WorkingFileMetadata(profile: summary.profile, frames: summary.frames, automaticShift: automaticShift,
+                var metadata = WorkingFileMetadata(profile: summary.profile, frames: summary.frames, automaticShift: automaticShift,
                     baseProfile: prepared.summary?.profile, l5: prepared.outputL5, fps: try frameRate(prepared))
+                metadata.generatedDonorShift = prepared.donorShift
                 if !candidate.verified { workspace.emit(localized("Generated RPU"), .warning, localized("Run accepted a matching working file without provenance: ") + candidate.url.path) }
                 try workspace.checkInputs()
                 try store.remember(.generatedRPU, recipe: recipe, files: candidate.files, owned: candidate.owned, metadata: metadata)
@@ -149,8 +150,9 @@ public struct GenerateJob: Sendable {
             prepared = try prepared.forAnalysis(frames: movie.frames, validateRPUFrames: plan.options.validateRPUFrames)
             try plan.options.fix.validate(frames: movie.frames)
             if let warning = prepared.frameCountWarning { workspace.emit(localized("Frame count"), .warning, warning) }
-            let metadata = WorkingFileMetadata(profile: 8, frames: prepared.frames, automaticShift: plan.options.donorSync == .auto ? prepared.donorShift : nil,
+            var metadata = WorkingFileMetadata(profile: 8, frames: prepared.frames, automaticShift: plan.options.donorSync == .auto ? prepared.donorShift : nil,
                                                baseProfile: prepared.summary?.profile, l5: prepared.outputL5, fps: rate)
+            metadata.generatedDonorShift = prepared.donorShift
             let raw = try workspace.withInputs([movie.stamp]) {
                 try analyze(prepared, movie: movie.url, rate: rate, metadata: metadata, workspace: workspace, recipe: snapshot.recipe)
             }

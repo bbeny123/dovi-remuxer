@@ -49,6 +49,7 @@ public struct HybridPlan: Sendable {
     public let base: URL
     public let donor: URL?
     public let generatedRPU: URL?
+    var generatedDonorShift: Int?
     public let donorAsset: MediaAsset?
     private var metadataDonor: URL? { generatedRPU ?? (options.useDonorRPU ? donor : nil) }
     public let asset: MediaAsset?
@@ -461,7 +462,7 @@ extension HybridPlan {
         // retains the full aligned Donor, so trim its variable L6 lazily.
         let donorForFix = generatedRPU == nil ? (options.wholeRPU ? prepared : fixDonor) : nil
         let l6Shift: Int?
-        if generatedRPU != nil { l6Shift = donorTimingForMux ? options.shift : nil }
+        if generatedRPU != nil { l6Shift = donorTimingForMux ? options.shift : generatedDonorShift }
         else { l6Shift = trim != nil && !options.wholeRPU ? 0 : nil }
         let fixed = try service.fixed(prepared, base: fixBase, donor: donorForFix,
                                       baseVideo: l5Video, donorVideo: donor, outputDirectory: outputDirectory,

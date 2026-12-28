@@ -35,6 +35,7 @@ extension DoviRemuxerAppChecks {
         model.remux.items[0].filename = "Captured-two"; model.remux.outputPath = root.appendingPathComponent("controlled-two").path
         try await queue.enqueue(model.submissions(), tools: tools, temp: configuration.tempURL, service: service)
         let second = queue.jobs.last!
+        let secondConflict = try await model.submissions(queue: queue)
         model.remux.items[0].filename = "Removed-waiting"; model.remux.outputPath = root.appendingPathComponent("controlled-three").path
         try await queue.enqueue(model.submissions(), tools: tools, temp: configuration.tempURL, service: service)
         let third = queue.jobs.last!
@@ -95,6 +96,16 @@ extension DoviRemuxerAppChecks {
         queue.stop(first)
         try expect(first.status == .stopping && queue.jobs.contains { $0.id == first.id }, "Stopping retains the job and waits for process exit")
         try await waitUntil { first.status == .stopped && queue.active?.id == second.id }
+        let running = second.value!
+        var previews: [URL: Result<RemuxPlan, Error>] = [
+            a: conflicting[0].plan,
+            other: secondConflict[0].plan,
+            priorOutput: .failure(RemuxConflict(destination: priorOutput))
+        ]
+        queue.restoreReleasedOutputs(in: &previews, plans: [a: original, other: running, priorOutput: prior.value!])
+        guard case .success = previews[a], case .failure = previews[other], case .failure = previews[priorOutput] else {
+            throw DoviRemuxerError("Only released reservations should clear while refreshing the preview")
+        }
         try await waitUntil { ((try? String(contentsOf: trace, encoding: .utf8)) ?? "").components(separatedBy: "start ").count == 3 }
         try await checkPinnedLog()
         let lifecycle = try String(contentsOf: trace, encoding: .utf8).split(separator: "\n")
