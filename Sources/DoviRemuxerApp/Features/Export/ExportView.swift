@@ -149,7 +149,7 @@ struct ExportView: View {
             Spacer(minLength: 0)
             if images.wrappedValue {
                 Text(localized("Max Y"))
-                TextField("600", value: $export.options.maximumY, format: .number).frame(width: 60)
+                TextField("600", value: $export.options.maximumY, format: .number.grouping(.never)).frame(width: 60)
                     .accessibilityLabel(localized("PGS Max Y"))
                 trailingTip(localized("Y is measured in pixels from the top of the frame: smaller values are higher. Select images with Y ≤ this threshold."))
             }

@@ -146,7 +146,7 @@ struct SubtitleDiffView<Leading: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             if let cue, let source {
                 HStack {
-                    Text("\(cue.id + 1)").foregroundStyle(.tertiary)
+                    Text(verbatim: "\(cue.id + 1)").foregroundStyle(.tertiary)
                     if difference.comparesOriginal { Text(cue.timeLabel).foregroundStyle(.secondary) }
                     else { SubtitleTimestampButton(model: model, source: source, cue: cue) }
                     Spacer(minLength: 0)

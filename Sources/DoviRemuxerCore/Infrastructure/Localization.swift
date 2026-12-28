@@ -10,7 +10,10 @@ let applicationResources: Bundle = {
     return bundle
 }()
 
+private let plainNumbers = Locale(identifier: "en_US_POSIX")
+
 /// Uses the shared resource bundle for GUI, logs and errors, including native interpolation.
+/// Numbers never get thousands separators, as in the tools' own reports.
 public func localized(_ value: String.LocalizationValue) -> String {
-    String(localized: value, bundle: applicationResources)
+    String(localized: value, bundle: applicationResources, locale: plainNumbers)
 }

@@ -33,8 +33,6 @@
 "%lld%%" = "%lld%%";
 "%lld%% similar to %@, ignoring timing and formatting tags." = "%lld%% similar to %@, ignoring timing and formatting tags.";
 "%lld." = "%lld.";
-"%lld/%lld" = "%lld/%lld";
-"%lld–%lld / %lld" = "%lld–%lld / %lld";
 "(%@)" = "(%@)";
 "+ L4" = "+ L4";
 "+ counts added lines, − counts removed lines. A modified line counts as +1 and −1." = "+ counts added lines, − counts removed lines. A modified line counts as +1 and −1.";
@@ -419,7 +417,7 @@
 "Copy report" = "Copy report";
 "Copy target text" = "Copy target text";
 "Copy text %@" = "Copy text %@";
-"Copy visible log (up to %@ entries)" = "Copy visible log (up to %@ entries)";
+"Copy visible log (up to %lld entries)" = "Copy visible log (up to %lld entries)";
 "Copy: %@" = "Copy: %@";
 "Corner zoom" = "Corner zoom";
 "Corners" = "Corners";
@@ -1620,7 +1618,6 @@
 "Switch plot A / B" = "Switch plot A / B";
 "Synchronization did not produce the required RPU frame count." = "Synchronization did not produce the required RPU frame count.";
 "T %@ · B %@ · L %@ · R %@" = "T %@ · B %@ · L %@ · R %@";
-"T %lld · B %lld · L %lld · R %lld" = "T %lld · B %lld · L %lld · R %lld";
 "T 888 · B 888 · L 0 · R 0" = "T 888 · B 888 · L 0 · R 0";
 "TXT / EDL" = "TXT / EDL";
 "TXT · original frame numbers" = "TXT · original frame numbers";

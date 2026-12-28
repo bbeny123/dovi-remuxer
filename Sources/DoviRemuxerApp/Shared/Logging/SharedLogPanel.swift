@@ -141,7 +141,7 @@ struct SharedLogPanel: View {
                         NSPasteboard.copy(LogLayout.text(logs))
                     } label: { Image(systemName: "doc.on.doc").frame(width: 24, height: 24).contentShape(Rectangle()) }
                         .iconHover().disabled(logs.isEmpty).accessibilityLabel(localized("Copy log"))
-                        .help(localized("Copy visible log (up to \(LogTail.limit.formatted()) entries)"))
+                        .help(localized("Copy visible log (up to \(LogTail.limit) entries)"))
                     Button { followMode = followMode == .following ? .off : .following } label: {
                         Image(systemName: "arrow.down.to.line").frame(width: 24, height: 24).contentShape(Rectangle())
                     }

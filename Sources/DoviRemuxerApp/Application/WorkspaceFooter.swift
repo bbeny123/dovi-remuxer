@@ -73,7 +73,7 @@ struct WorkspaceFooter: View {
                 .frame(width: 44, height: 36)
                 .overlay(alignment: .topTrailing) {
                     if !queue.jobs.isEmpty {
-                        Text("\(queue.completedCount)/\(queue.jobs.count)")
+                        Text(verbatim: "\(queue.completedCount)/\(queue.jobs.count)")
                             .font(.system(size: 9, weight: .semibold)).monospacedDigit()
                             .lineLimit(1).minimumScaleFactor(0.75)
                             .padding(.horizontal, 4).padding(.vertical, 1)

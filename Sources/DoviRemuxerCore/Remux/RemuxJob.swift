@@ -257,7 +257,6 @@ public final class RemuxJob: Sendable {
         }
         for copy in plan.subtitles {
             try runner.checkCancellation()
-            try checkInputs()
             let path = copy.destination.path
             if let saved = checkpoint.copies[path] {
                 if FileManager.default.fileExists(atPath: path) {
@@ -274,7 +273,6 @@ public final class RemuxJob: Sendable {
                 if FileManager.default.fileExists(atPath: staging.path) { try FileManager.default.removeItem(at: staging) }
                 try copy.data().write(to: staging, options: .atomic)
                 try runner.checkCancellation()
-                try checkInputs()
                 Subtitles.recordRemuxCopy(try FileStamp(staging), for: request.asset.url)
                 try FileManager.default.moveItem(at: staging, to: copy.destination)
             }

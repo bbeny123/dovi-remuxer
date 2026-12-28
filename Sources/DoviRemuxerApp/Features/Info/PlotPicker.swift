@@ -50,7 +50,7 @@ struct PlotPicker: NSViewRepresentable {
         item.state = info.plotType == plot && (plot == .l1 || info.plotTarget == item.tag) ? .on : .off
     }
     private func targetTitle(_ target: Int) -> String {
-        let value = target == 10_000 ? "10k" : target.formatted(.number.locale(Locale(identifier: "en_US")))
+        let value = target == 10_000 ? "10k" : String(target)
         return localized("\(value) nits")
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {

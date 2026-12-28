@@ -27,8 +27,8 @@ assert entries["Ready"] == "Ready" and entries["Beside source"] == "Beside sourc
 
 binary = build / "build/debug/DoviRemuxerCoreChecks"
 assert subprocess.check_output([str(binary), "--application-identity"], text=True).splitlines() == ["Dovi Remuxer", "dovi_remuxer", "dovi_remuxer v" + release]
-expected = ["Ready", "Frames: 3", "Beside source", "Beside source", "Missing input: Zażółć.mkv", "50% complete"]
-assert subprocess.check_output([str(binary), "--localization-probe"], text=True).splitlines() == expected
+expected = ["Ready", "Frames: 1234", "Beside source", "Beside source", "Missing input: Zażółć.mkv", "50% complete"]
+assert subprocess.check_output([str(binary), "--localization-probe", "-AppleLocale", "en_US"], text=True).splitlines() == expected
 
 with tempfile.TemporaryDirectory(prefix="localization-check-", dir=build) as temp:
     contents = Path(temp) / "Fixture.app/Contents"
@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory(prefix="localization-check-", dir=build) as tem
     quote = lambda value: json.dumps(value, ensure_ascii=False)
     (bundled / "en.lproj/Localizable.strings").write_text("\n".join(f"{quote(k)} = {quote(v)};" for k, v in translations.items()))
     output = subprocess.check_output([str(contents / "MacOS/DoviRemuxerCoreChecks"), "--localization-probe"], text=True)
-    assert output.splitlines() == ["Resource loaded", "Resource frame count: 3", "Next to input", "Beside source", "Input from resources: Zażółć.mkv", "50% complete"], output
+    assert output.splitlines() == ["Resource loaded", "Resource frame count: 1234", "Next to input", "Beside source", "Input from resources: Zażółć.mkv", "50% complete"], output
 
     # A future locale must be selected by macOS without a custom language switch.
     french = bundled / "fr.lproj"
@@ -64,6 +64,6 @@ with tempfile.TemporaryDirectory(prefix="localization-check-", dir=build) as tem
     with (contents / "Info.plist").open("wb") as file:
         plistlib.dump(info, file)
     output = subprocess.check_output([str(contents / "MacOS/DoviRemuxerCoreChecks"), "--localization-probe", "-AppleLanguages", "(fr)"], text=True)
-    assert output.splitlines()[:4] == ["Prêt", "Trames : 3", "À côté de la source", "Beside source"], output
+    assert output.splitlines()[:4] == ["Prêt", "Trames : 1234", "À côté de la source", "Beside source"], output
 
 print("Localization checks passed: packaged resources, native language selection, interpolation, source names and stable configuration values")

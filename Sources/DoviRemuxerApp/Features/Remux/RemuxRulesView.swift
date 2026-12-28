@@ -248,7 +248,7 @@ private struct RemuxDetectionBadge: View {
                         ForEach(rows.indices, id: \.self) { i in
                             GridRow {
                                 Text(rows[i].status)
-                                Text("\(rows[i].count)/\(analysed.count)").monospacedDigit().gridColumnAlignment(.trailing)
+                                Text(verbatim: "\(rows[i].count)/\(analysed.count)").monospacedDigit().gridColumnAlignment(.trailing)
                                 Text(rows[i].detail)
                             }
                         }

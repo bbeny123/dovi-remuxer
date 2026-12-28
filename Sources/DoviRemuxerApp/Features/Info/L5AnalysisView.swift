@@ -78,7 +78,7 @@ struct L5AnalysisView: View {
                         ZStack(alignment: .leading) {
                             Text("T 888 · B 888 · L 0 · R 0").hidden().accessibilityHidden(true)
                             if let area = sample.area {
-                                Text("T \(area.top) · B \(area.bottom) · L \(area.left) · R \(area.right)")
+                                Text(verbatim: "T \(area.top) · B \(area.bottom) · L \(area.left) · R \(area.right)")
                             } else { Text(localized("Inconclusive")).foregroundStyle(.orange) }
                         }.font(.caption).foregroundStyle(.secondary)
                     }

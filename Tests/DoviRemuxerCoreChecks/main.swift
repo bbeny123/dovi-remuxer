@@ -8,7 +8,7 @@ if CommandLine.arguments.dropFirst().first == "--application-identity" {
 }
 
 if CommandLine.arguments.dropFirst().first == "--localization-probe" {
-    let frames = 3, filename = "Zażółć.mkv"
+    let frames = 1234, filename = "Zażółć.mkv"
     print(localized("Ready"))
     print(localized("Frames: \(frames)"))
     print(ArtifactLocation.source.title)

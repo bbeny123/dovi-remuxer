@@ -156,7 +156,7 @@ private struct LevelPages: View {
         HStack(spacing: 6) {
             if !filtered { changedPageButton(forward: false) }
             pageButton(localized("Previous page"), symbol: "chevron.left") { start -= size }.disabled(start == 0)
-            Text("\(start + 1)–\(end) / \(count)").monospacedDigit()
+            Text(verbatim: "\(start + 1)–\(end) / \(count)").monospacedDigit()
             pageButton(localized("Next page"), symbol: "chevron.right") { start += size }.disabled(end == count)
             if !filtered { changedPageButton(forward: true) }
         }

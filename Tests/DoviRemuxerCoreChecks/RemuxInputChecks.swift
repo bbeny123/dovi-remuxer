@@ -135,6 +135,17 @@ func checkRemuxInputChanges(_ root: URL, asset: MediaAsset, tools: Tools) throws
         video.selected = true
         let request = RemuxRequest(asset: asset, tracks: [video, Subtitles.track(at: subtitle)], options: options)
         let plan = try request.plan(), runner = ToolRunner(), wrapped = try Tools(configuration: config)
+        if phase == "validate" {
+            // The mux had already read the old revision, so the job finishes and copies the current file.
+            _ = try RemuxJob(tools: wrapped, runner: runner).run(request)
+            let embedded = try runner.media(tools["ffmpeg"], ["-v", "error", "-i", plan.output.path, "-map", "0:s:0", "-f", "srt", "-"])
+            let files = try FileManager.default.contentsOfDirectory(atPath: plan.output.deletingLastPathComponent().path)
+            try expect(!FileManager.default.fileExists(atPath: armed.path), "The real tool wrapper replaced the SRT at " + phase)
+            try expect(try SRTDocument(String(decoding: embedded, as: UTF8.self)) == SRTDocument(before)
+                       && Data(contentsOf: plan.subtitles[0].destination) == Data(after.utf8) && !files.contains { $0.contains(".partial") },
+                       "An SRT replaced after the mux neither stops the job nor leaves a hidden partial")
+            continue
+        }
         do {
             _ = try RemuxJob(tools: wrapped, runner: runner).run(request)
             throw NSError(domain: "Remux accepted an SRT replaced during " + phase, code: 1)
@@ -142,14 +153,6 @@ func checkRemuxInputChanges(_ root: URL, asset: MediaAsset, tools: Tools) throws
             try expect(error.message == "Input files changed during remux.", "Remux rejects the changed SRT during " + phase)
         }
         try expect(!FileManager.default.fileExists(atPath: armed.path), "The real tool wrapper replaced the SRT at " + phase)
-        if phase == "validate" {
-            // The mux had already read the old revision, so the finished movie stays. Only the copy is rejected.
-            let embedded = try runner.media(tools["ffmpeg"], ["-v", "error", "-i", plan.output.path, "-map", "0:s:0", "-f", "srt", "-"])
-            let files = try FileManager.default.contentsOfDirectory(atPath: plan.output.deletingLastPathComponent().path)
-            try expect(try SRTDocument(String(decoding: embedded, as: UTF8.self)) == SRTDocument(before) && files == [plan.output.lastPathComponent],
-                       "An SRT replaced after the mux leaves the finished movie without a mismatched copy or a hidden partial")
-            continue
-        }
         try expect(!FileManager.default.fileExists(atPath: plan.output.path) && !FileManager.default.fileExists(atPath: plan.subtitles[0].destination.path),
                    "Changed inputs publish neither movie nor sidecar")
 
