@@ -62,11 +62,11 @@ struct L6OptionsView: View {
         }
     }
     private var help: String {
-        localized("RPU Source leaves L6 unchanged. Auto tries Base L6, Donor L6, Base HDR metadata, then Donor HDR metadata; missing values use L1 as a fallback. Variable L6 uses the highest MaxCLL and MaxFALL independently. Modified L6 is constant.")
+        localized("RPU source leaves L6 unchanged. Auto tries Base L6, Donor L6, Base HDR metadata, then Donor HDR metadata; missing values use L1 as a fallback. Variable L6 uses the highest MaxCLL and MaxFALL independently. Modified L6 is constant.")
     }
     private var picker: some View {
         PopUpPicker(title: localized("L6 source"), selection: source,
-                    labels: { $0?.title ?? localized("RPU Source") }, values: [nil] + L6Mode.allCases.map(Optional.some),
+                    labels: { $0?.title ?? localized("RPU source") }, values: [nil] + L6Mode.allCases.map(Optional.some),
                     disabled: (baseRPUAvailable ? [] : [.base]) + (donorRPUAvailable ? [] : [.donor]))
             .frame(maxWidth: .infinity).frame(height: 24)
     }

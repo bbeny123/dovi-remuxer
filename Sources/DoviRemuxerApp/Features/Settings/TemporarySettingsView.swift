@@ -13,10 +13,6 @@ struct TemporarySettingsView: View {
     @State private var activeDirectory: URL?
     @State private var checkingDirectory = true
     @State private var revision = 0
-    private var activePath: String {
-        if checkingDirectory { return localized("Checking…") }
-        return activeDirectory?.path ?? localized("No directory available")
-    }
 
     var body: some View {
         let request = DirectoryRequest(path: model.directories.working.path, defaults: model.directories.workingDefaults, revision: revision)
@@ -29,7 +25,7 @@ struct TemporarySettingsView: View {
                 SettingsCard(localized("Working files")) { workingFiles }
             }
         }.task(id: request) {
-            activeDirectory = nil; checkingDirectory = true
+            checkingDirectory = true
             let directory = await selectedTempDirectory(request.path, defaults: request.defaults)
             guard !Task.isCancelled else { return }
             activeDirectory = directory
@@ -39,9 +35,7 @@ struct TemporarySettingsView: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in refreshDirectory() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshDirectory() }
     }
-    private func refreshDirectory() {
-        activeDirectory = nil; checkingDirectory = true; revision += 1
-    }
+    private func refreshDirectory() { revision += 1 }
     private var directories: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(localized("Default working directories — first available and writable")).foregroundStyle(.secondary)
@@ -49,15 +43,18 @@ struct TemporarySettingsView: View {
                 .foregroundStyle(.secondary)
             locations($model.configuration.tempDirectories, placeholder: localized("Working directory path"), allowEmpty: true)
             HStack {
-                Text(localized("Active: \(activePath)"))
-                    .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                    .lineLimit(1).truncationMode(.middle).help(activePath)
+                DelayedActivity(active: checkingDirectory) { checking in
+                    let path = checking ? localized("Checking…") : activeDirectory?.path ?? (checkingDirectory ? "" : localized("No directory available"))
+                    Text(localized("Active: \(path)"))
+                        .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                        .lineLimit(1).truncationMode(.middle).help(path)
+                }
                 Spacer()
                 if !checkingDirectory && activeDirectory == nil && (!model.directories.working.path.isEmpty || !model.directories.workingDefaults.isEmpty) {
                     Button(localized("Retry"), action: refreshDirectory)
                 }
                 Button(model.cleaningTemp ? localized("Cleaning…") : localized("Clean working files"), action: cleanTemp)
-                    .disabled(model.cleaningTemp || activeDirectory == nil)
+                    .disabled(model.cleaningTemp || !checkingDirectory && activeDirectory == nil)
             }
             SettingsToggle(localized("Clean working files when quitting"), isOn: $model.configuration.cleanTempOnExit,
                 help: localized("Removes application-owned files from the shared session Working directory, including ProRes/MOV checkpoints. App data is cleaned separately. Files stored beside the source or in the output directory remain unchanged."))
@@ -70,7 +67,7 @@ struct TemporarySettingsView: View {
                 TextField(localized("Beside each source"), text: $model.configuration.storage.outputDirectory)
                     .accessibilityLabel(localized("Default shared base directory"))
                 Button { chooseDirectory { model.configuration.storage.outputDirectory = $0 } } label: { Image(systemName: "folder") }.buttonStyle(.plain).iconHover()
-                    .accessibilityLabel(localized("Choose default shared base directory"))
+                    .accessibilityLabel(localized("Choose default shared base directory")).help(localized("Choose directory"))
             }
             sharingRow(localized("Remux"), settings: $model.configuration.storage.remux)
             sharingRow(localized("Export"), settings: $model.configuration.storage.export)

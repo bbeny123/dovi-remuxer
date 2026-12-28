@@ -124,8 +124,7 @@ struct RemuxSourceCard: View {
                         Text(source.status == .reading ? localized("Analyzing…") : localized("Read metadata to edit tracks and output settings."))
                             .font(.callout).foregroundStyle(.secondary)
                         Spacer(minLength: 0)
-                        if source.status == .failed { Button(localized("Retry"), action: detectMetadata).disabled(busy) }
-                        else { ActivityIndicator(active: source.status == .reading) }
+                        ActivityIndicator(active: source.status == .reading)
                     }
                 }
             }

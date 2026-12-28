@@ -88,7 +88,7 @@ extension View {
     func textToolbarStyle() -> some View {
         buttonStyle(.plain)
             .padding(.horizontal, 8).frame(height: 28)
-            .background(Color(nsColor: .textBackgroundColor).opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
+            .analysisSourceBackground()
             .fixedSize()
     }
 }

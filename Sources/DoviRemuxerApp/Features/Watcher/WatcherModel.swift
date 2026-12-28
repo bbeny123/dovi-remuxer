@@ -87,11 +87,16 @@ struct WatchedFile: Identifiable {
     }
     func refresh() {
         for i in files.indices where files[i].isVisible { files[i].resetSample() }
+        explainRefresh()
     }
     func refresh(_ id: String) {
         if let index = files.firstIndex(where: { $0.id == id && $0.isVisible && $0.canRetry }) {
             files[index].resetSample()
+            explainRefresh()
         }
+    }
+    private func explainRefresh() {
+        if !running { status = localized("Start Watcher to recheck the waiting files") }
     }
     func hideReady() { hide { $0.isReady } }
     func hideAll() { hide { $0.hasOutcome } }

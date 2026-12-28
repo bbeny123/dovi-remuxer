@@ -247,12 +247,30 @@ extension HybridJob {
         return (video, hdr)
     }
 
+    /// Edits the RPU while copying Base and its timestamps, without a raw copy on disk. Returns nil when the raw video exists or needs inject-rpu.
+    func convertBase(edits: Data, output: URL, metadata: WorkingFileMetadata, losesEL: Bool, store: WorkingFileStore, recipe: String,
+                     workspace: TaskWorkspace) throws -> (file: FileStamp, hdr: DolbyVisionHDR?)? {
+        guard let video = plan.asset?.tracks.video, plan.exportedBaseHEVC(losesEL: losesEL) == nil,
+              try store.candidates(.baseHEVC, recipe: plan.baseHEVCRecipe(recipe, losesEL: losesEL)).isEmpty,
+              try service.startsWithDelimiter(video, runner: runner, log: log) else { return nil }
+        let (filter, hdr) = try plan.baseHEVCFilter(profile: metadata.profile, tools: tools, runner: runner, log: log)
+        let config = workspace.artifact("editor", settings: recipe, extension: "json")
+        // The frame count of the timestamps also proves that every frame had an RPU.
+        let files = try workspace.stageFiles("Base HEVC", logStage: "HEVC inject", inputs: [plan.base], settings: ["", recipe],
+                                             outputs: [baseTimingFile(workspace), output]) { indices, staging in
+            let pending = Dictionary(uniqueKeysWithValues: zip(indices, staging))
+            try extractBase(raw: pending[1], timing: pending[0], losesEL: losesEL, frames: metadata.frames, hdrFilter: filter,
+                            edits: (edits, config), outputDirectory: store.output, workspace: workspace)
+        }
+        return (files[1], hdr)
+    }
+
     private func baseTimingFile(_ workspace: TaskWorkspace) -> URL {
         workspace.artifact("Base timestamps", settings: "hybrid-video-mux-v2", extension: "txt")
     }
 
     private func extractBase(raw: URL?, timing: URL?, losesEL: Bool, frames: Int?, hdrFilter: String? = nil,
-                             originalProfile: Int? = nil, outputDirectory: URL, workspace: TaskWorkspace) throws {
+                             originalProfile: Int? = nil, edits: (data: Data, config: URL)? = nil, outputDirectory: URL, workspace: TaskWorkspace) throws {
         let timeline = try timing == nil ? nil : plan.baseTimeline(tools: tools, runner: runner, log: log)
         var args: [String] = []
         if timeline?.copyTimestamps == true { args.append("-copyts") }
@@ -262,16 +280,18 @@ extension HybridJob {
             if plan.options.remux.sampleSeconds != nil, let frames { args += ["-frames:v", String(frames)] }
             if losesEL {
                 workspace.emit("HEVC", .warning, localized("Output uses BL without EL; the FEL/MEL layer will be lost."))
-                args += ["-bsf:v", HybridPlan.baseLayerFilter(after: hdrFilter)]
-            } else if let hdrFilter {
-                args += ["-bsf:v", hdrFilter]
             }
-            args += ["-c:v", "copy", "-f", "hevc", raw.path]
+            // dovi_tool needs the RPU and removes EL itself.
+            if let filter = losesEL && edits == nil ? HybridPlan.baseLayerFilter(after: hdrFilter) : hdrFilter { args += ["-bsf:v", filter] }
+            args += ["-c:v", "copy", "-f", "hevc", edits == nil ? raw.path : "pipe:1"]
         }
         if let timing { args += VideoTimestamps.frameCRCArguments(timing) }
         let stage = raw == nil ? localized("Base timestamps") : losesEL ? "HEVC BL" : localized("Base HEVC")
         var frameCount = frames
-        if let originalProfile {
+        if let edits, let raw {
+            try service.convert(ffmpeg: ["-v", "error", "-nostdin", "-stats"] + args, edits: edits.data, output: raw, source: plan.base,
+                                discardingEL: losesEL, config: edits.config, runner: runner, log: log)
+        } else if let originalProfile {
             guard let raw else { throw BaseCopyDeferred() }
             do {
                 let original = try service.extractedFile(plan.base, outputDirectory: outputDirectory, ffmpegCopy: args, runner: runner, log: log)

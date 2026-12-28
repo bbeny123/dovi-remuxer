@@ -76,7 +76,7 @@ struct SubtitleSourceCard: View {
         }
         .padding(.horizontal, targetSlot == nil ? 10 : 12).padding(.vertical, targetSlot == nil ? 8 : 7)
         .frame(maxWidth: .infinity, minHeight: targetSlot == nil ? nil : AnalysisSourceField.standardHeight, alignment: .leading)
-        .background(selected ? Color.accentColor.opacity(0.13) : Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .analysisSourceBackground(selected: selected)
         .overlay(alignment: .leading) {
             if source.group != nil {
                 RoundedRectangle(cornerRadius: 2).fill(groupColor.opacity(0.65)).frame(width: 3).padding(.vertical, 9)
@@ -159,7 +159,7 @@ struct SubtitleSourceCard: View {
 
     @ViewBuilder private var encoding: some View {
         if source.isTopSubs {
-            Text("PGS").foregroundStyle(Color.cyan.opacity(0.8)).frame(width: encodingWidth, alignment: .trailing)
+            Text("PGS").foregroundStyle(Color.cyan.opacity(0.8)).padding(.trailing, 3).frame(width: encodingWidth, alignment: .trailing)
         } else {
             let displayed = source.detectedEncoding ?? source.encoding
             Menu {

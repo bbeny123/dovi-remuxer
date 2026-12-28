@@ -71,6 +71,7 @@ public struct HybridJob: Sendable {
             }
             if plan.options.useDonorRPU { try checkBasePreroll() }
             var metadata: WorkingFileMetadata
+            var convertEdits: Data?
             let rpu: URL
             let rpuStamp: FileStamp
             if let cached = try service.reusableWorkingFile(.finalRPU, recipe: recipe, in: store, runner: runner, log: log) {
@@ -87,6 +88,7 @@ public struct HybridJob: Sendable {
                     let prepared = try plan.prepare(service: service, decodedBaseFrames: decodedBaseFrames, validateRPUFrames: validateRPUFrames,
                                                     videoSampleFrames: sampleVideoFrames(), baseHasNoEmbeddedRPU: baseHasNoEmbeddedRPU,
                                                     extractedDonor: extractedDonor, detectedL5: detectedL5, runner: runner, log: log)
+                    convertEdits = prepared.convertEdits
                     let detected = automaticShift ?? prepared.automaticShift
                     var metadata = WorkingFileMetadata(profile: prepared.summary.profile, frames: prepared.summary.frames,
                                                        automaticShift: detected, baseProfile: prepared.baseProfile,
@@ -144,19 +146,28 @@ public struct HybridJob: Sendable {
             if !plan.options.useDonorRPU { try checkBasePreroll() }
             let video = plan.resolvedOutput == .hevc ? files[0] : try store.path(.hybridHEVC, recipe: recipe)
             let losesEL = metadata.baseProfile == 7 && metadata.profile != 7
-            let (rawStamp, hdr) = try rawHEVC(metadata: metadata, losesEL: losesEL, reusedBL: baseHEVC, store: store, recipe: recipe,
-                                              workspace: workspace, preserveTiming: preserveTiming)
-            let raw = rawStamp.url
-            let injectionInputs = Set([plan.base, rpu, raw]).sorted { $0.path < $1.path }
-            let videoStamps = try workspace.withInputs([rpuStamp, rawStamp]) {
-                try workspace.stage("HEVC inject", inputs: injectionInputs, settings: recipe, outputs: [video]) { destination in
-                    try service.inject(rpu, into: raw, output: destination[0], source: plan.base, runner: runner, log: log)
+            let videoStamps: [FileStamp]
+            var rawToRemove: URL?
+            if preserveTiming, let convertEdits, let converted = try convertBase(edits: convertEdits, output: video, metadata: metadata, losesEL: losesEL,
+                                                                                 store: store, recipe: recipe, workspace: workspace) {
+                videoStamps = [converted.file]
+                metadata.bitstreamHDR = converted.hdr
+            } else {
+                let (rawStamp, hdr) = try rawHEVC(metadata: metadata, losesEL: losesEL, reusedBL: baseHEVC, store: store, recipe: recipe,
+                                                  workspace: workspace, preserveTiming: preserveTiming)
+                let raw = rawStamp.url
+                let injectionInputs = Set([plan.base, rpu, raw]).sorted { $0.path < $1.path }
+                videoStamps = try workspace.withInputs([rpuStamp, rawStamp]) {
+                    try workspace.stage("HEVC inject", inputs: injectionInputs, settings: recipe, outputs: [video]) { destination in
+                        try service.inject(rpu, into: raw, output: destination[0], source: plan.base, runner: runner, log: log)
+                    }
                 }
+                metadata.bitstreamHDR = hdr
+                rawToRemove = raw
             }
-            metadata.bitstreamHDR = hdr
             metadata.appliedHEVCColorFilter = plan.outputHEVCColorFilter
             try store.remember(.hybridHEVC, recipe: recipe, files: videoStamps, owned: true, metadata: metadata)
-            if workspace.owns(raw) { try workspace.removeTemporary(raw) }
+            if let rawToRemove, workspace.owns(rawToRemove) { try workspace.removeTemporary(rawToRemove) }
             if plan.resolvedOutput == .hevc { return videoStamps }
             let result = try finish(video: video, isMKV: false, metadata: metadata, outputs: files, store: store, recipe: recipe,
                                     workspace: workspace, expected: videoStamps, preserveTiming: preserveTiming)

@@ -27,9 +27,10 @@ struct WorkspaceFooter: View {
         var currentFeedback = feedback(validationError)
         // A repeated preview clears its error and often reports it again.
         currentFeedback.error = heldError(currentFeedback.error, for: "\(section) \(activeInfo.tab) \(dismissals)")
+        let busy = !actions.isEmpty || section == .settings && model.checkingTools
         return HStack(spacing: 12) {
-            DelayedActivity(active: !actions.isEmpty) { visible in
-                let status = settled(currentFeedback.status, for: "\(section) \(activeInfo.tab)", busy: !actions.isEmpty && !visible && queue.operations.isEmpty)
+            DelayedActivity(active: busy) { visible in
+                let status = settled(currentFeedback.status, for: "\(section) \(activeInfo.tab)", busy: busy && !visible && queue.operations.isEmpty)
                 HStack(spacing: 12) {
                     // Jobs can be stopped from the start. Short reads would only move the text.
                     if visible || !queue.operations.isEmpty { CancellationControls(actions: actions) }

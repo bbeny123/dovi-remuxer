@@ -87,6 +87,7 @@ struct SettingsView: View {
                         }
                     }.textFieldStyle(.roundedBorder).padding(20).frame(maxWidth: 1400, alignment: .leading).frame(maxWidth: .infinity, alignment: .topLeading)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(section) // Each section opens at its top.
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             footer
@@ -333,7 +334,7 @@ struct SettingsView: View {
                 Button(localized("Reload settings")) {
                     NSApp.keyWindow?.makeFirstResponder(nil)
                     Task { await model.reloadSettings() }
-                }.disabled(model.checkingTools)
+                }.steadyDisabled(model.checkingTools)
                 Text(Configuration.defaultURL.path).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     .help(Configuration.defaultURL.path).textSelection(.enabled)
                 Spacer(minLength: 0)

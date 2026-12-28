@@ -170,6 +170,8 @@ public struct HybridPrepared: Sendable {
     public let automaticShift: Int?
     public let baseProfile: Int?
     public let unchangedBaseRPU: Bool
+    /// The only change to the RPU inside Base, when dovi_tool can also make it while copying the video.
+    let convertEdits: Data?
 }
 
 extension HybridPlan {
@@ -491,9 +493,11 @@ extension HybridPlan {
             }
             if resolvedOutput == .mp4, summary.profile == 7 { throw DoviRemuxerError(localized("DV Profile 7 requires MKV.")) }
         }
+        let editsOnlyBase = !options.useDonorRPU && generatedRPU == nil && sampleLimit == nil && prepared == input.originalBase
+        let convertEdits = try editsOnlyBase && service.isFullExtraction(FileStamp(prepared), from: base) ? fixed.convertEdits : nil
         let result = HybridPrepared(fixed: fixed, summary: summary, shift: generatedRPU == nil ? shift : options.shift, matches: input.sync.matches, automaticShift: input.sync.automaticShift,
                                     baseProfile: originalBaseSummary?.profile,
-                                    unchangedBaseRPU: unchangedBaseRPU)
+                                    unchangedBaseRPU: unchangedBaseRPU, convertEdits: convertEdits)
         log(LogEvent(job: base.lastPathComponent, stage: "Hybrid RPU", source: base, level: .success, message: localized("\(summary.profileName) · shift \(shift) · RPU trimmed \(input.sync.trimmed) · RPU added \(input.sync.padded)")))
         log(LogEvent(job: base.lastPathComponent, stage: "L5", source: base, level: fixed.l5Warning ? .warning : .success, message: fixed.l5Source))
         if let l6 = fixed.l6 { log(LogEvent(job: base.lastPathComponent, stage: "L6", source: base, level: .success, message: l6.text + " · " + fixed.l6Source)) }

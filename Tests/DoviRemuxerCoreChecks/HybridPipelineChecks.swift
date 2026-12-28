@@ -80,6 +80,40 @@ func checkHybridProfile7Copy(_ root: URL, base: URL, donor: URL, tools: Tools, e
         try FileManager.default.removeItem(at: conversion.remux.outputDirectory)
     }
 
+    for convertP7 in [false, true] {
+        var results: [(video: Data, rpu: Data, times: [Double])] = []
+        // Raw HEVC output still injects the RPU, so it is the reference for the direct route.
+        for output in [HybridOutput.mkv, .hevc] {
+            commands.removeAll()
+            let name = "DV7 rules \(convertP7) \(output.rawValue)"
+            config.tempDirectory = root.appendingPathComponent(name + " work").path
+            let editor = RPUService(tools: tools, temp: config.tempURL, configuration: config)
+            _ = try editor.extract(base, runner: runner)
+            var rules = options
+            rules.output = output; rules.useDonorRPU = false; rules.wholeRPU = false
+            rules.fix.convertP7 = convertP7 ? .all : .off
+            rules.fix.l5Mode = .manual; rules.fix.area = ActiveArea(top: 20, bottom: 20)
+            rules.remux.tempDirectory = config.tempURL
+            rules.remux.outputDirectory = root.appendingPathComponent(name)
+            let plan = try HybridPlan(base: base, asset: asset, options: rules)
+            var result = try HybridJob(plan: plan, tools: tools, service: editor, runner: runner, log: record).run()[0]
+            if output == .mkv {
+                try expect(commands.values.count == 1 && commands.values[0].contains(" convert "),
+                           "Base RPU rules are applied while the video is copied: \(commands.values)")
+                try expect(try !FileManager.default.subpathsOfDirectory(atPath: config.tempURL.path).contains { $0.hasSuffix(".hevc") },
+                           "The direct route leaves no raw video behind")
+            } else {
+                let muxed = result.deletingPathExtension().appendingPathExtension("mkv")
+                try runner.media(tools["mkvmerge"], ["-o", muxed.path, "--default-duration", "0:24000/1001fps", "=" + result.path])
+                result = muxed
+            }
+            results.append((try runner.media(tools["ffmpeg"], ["-v", "error", "-i", result.path, "-map", "0:V:0", "-c:v", "copy", "-f", "hevc", "-"]),
+                            try Data(contentsOf: editor.extract(result, runner: runner)), try presentationTimes(result, tools, runner)))
+        }
+        try expect(!results[0].video.isEmpty && results[0].video == results[1].video && results[0].rpu == results[1].rpu
+                   && results[0].times == originalPTS, "The direct route produces the same video, RPU and timestamps (8.1: \(convertP7))")
+    }
+
     let melHEVC = root.appendingPathComponent("DV7 MEL.hevc"), mel = root.appendingPathComponent("DV7 MEL.mkv")
     _ = try runner.pipeline([
         ToolCommand(tools["ffmpeg"], ["-v", "error", "-i", base.path, "-map", "0:V:0", "-c:v", "copy", "-f", "hevc", "pipe:1"]),
@@ -116,6 +150,43 @@ func checkHybridProfile7Copy(_ root: URL, base: URL, donor: URL, tools: Tools, e
                    "\(name) preserves the original timeline and produces the expected Dolby Vision profile")
     }
     print("✓ DV7 Hybrid and Generate share Base reads and preserve the original timestamps.")
+}
+
+/// VideoToolbox drops the frames that follow damaged video, while software decoding keeps them.
+func checkGenerateDamagedVideo(_ root: URL, source: URL, tools: Tools) throws {
+    let runner = ToolRunner(timeout: 45), damaged = root.appendingPathComponent("Damaged video.mkv")
+    try runner.media(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-map", "0:V:0", "-c:v", "copy", damaged.path])
+    let frames = try presentationTimes(damaged, tools, runner).count
+    let file = try FileHandle(forUpdating: damaged)
+    try file.seek(toOffset: try file.seekToEnd() / 5)
+    try file.write(contentsOf: Data(repeating: 7, count: 40)); try file.close()
+    for encoder in [ProResEncoder.software, .videotoolbox] {
+        var configuration = Configuration()
+        configuration.tempDirectory = root.appendingPathComponent("Damaged work " + encoder.rawValue).path
+        let service = RPUService(tools: tools, temp: configuration.tempURL, configuration: configuration)
+        var options = GenerateOptions(input: damaged, configuration: configuration)
+        options.encoder = encoder; options.output = .mkv; options.reconstructFEL = false; options.mastering = .p3_1000
+        options.newProResID = UUID()
+        options.remux.outputDirectory = root.appendingPathComponent("Damaged output " + encoder.rawValue)
+        let asset = try Inspector(tools: tools, temp: configuration.tempURL).inspect(damaged, runner: runner)
+        let plan = try GeneratePlan(source: damaged, asset: asset, tracks: asset.tracks, options: options)
+        let stopping = ToolRunner(timeout: 45), renders = Recorder<String>(), warnings = Recorder<String>()
+        do {
+            _ = try plan.task(tools: tools, service: service, configuration: configuration).run(stopping) { event in
+                if event.level == .command, event.message.contains("-c:v " + encoder.codec) { renders.append(event.message) }
+                if event.level == .warning { warnings.append(event.message) }
+                if event.stage.hasPrefix("cm_analyze"), event.level == .stage { stopping.cancel() }
+            }
+            throw DoviRemuxerError("Generate should stop before the analysis")
+        } catch is CancellationError {}
+        try expect(renders.values.count == 2 && renders.values[0].contains("-hwaccel") && !renders.values[1].contains("-hwaccel")
+                   && warnings.values.contains(localized("Hardware decoding failed. Rendering again with software decoding; check the source for damage.")),
+                   "Damaged video is rendered again with software decoding (\(encoder.rawValue)): \(renders.values)")
+        let movies = try plan.availableProRes(service: service, runner: runner)
+        try expect(movies.contains { $0.encoder == encoder } && movies.allSatisfy { $0.frames == frames },
+                   "Only the complete ProRes remains (\(encoder.rawValue))")
+    }
+    print("✓ Damaged video falls back to software decoding without losing frames.")
 }
 
 func checkHybridProfile8Copy(_ root: URL, raw: URL, tools: Tools) throws {

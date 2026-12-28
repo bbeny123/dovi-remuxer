@@ -59,10 +59,11 @@ enum CheckOutcome: Sendable {
             outcomes.removeAll(); outcomeKeys.removeAll(); staleOutcomes.removeAll()
             return nil
         }
-        outcomes = outcomes.filter { source, _ in
-            outcomeKeys[source]?.identity.matchesContext(identityInputs(source, context: context)) == true
+        for (source, outcome) in outcomes where outcomeKeys[source]?.identity.matchesContext(identityInputs(source, context: context)) != true {
+            // Without tools, nothing will replace the old result.
+            staleOutcomes[source] = context.tools == nil ? nil : outcome
+            outcomes[source] = nil; outcomeKeys[source] = nil
         }
-        outcomeKeys = outcomeKeys.filter { outcomes[$0.key] != nil }
         let reports = outcomes, publications = outcomeKeys
         enqueueAutomatic(context: context, enabled: automatic)
         guard !reports.isEmpty else { return nil }
@@ -159,8 +160,7 @@ enum CheckOutcome: Sendable {
         startWorker(context: context)
     }
     func needsRPUCheck(_ source: URL) -> Bool {
-        guard let outcome = outcomes[source] else { return true }
-        return outcome.rpuUnchecked
+        (outcomes[source] ?? staleOutcomes[source])?.rpuUnchecked ?? true
     }
     func checkingRPU(_ source: URL) -> Bool {
         busy && worker?.isCancelled == false && activeSource == source && activeWork.allowsRPU

@@ -81,7 +81,7 @@ struct InfoSourcesView: View {
             }
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading).help(source.path)
-        .background(selected ? Color.accentColor.opacity(0.13) : Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .analysisSourceBackground(selected: selected)
         .contentShape(Rectangle()).onTapGesture(perform: select)
     }
 }

@@ -181,7 +181,7 @@ struct SubtitleTimingView: View {
                 else { model.visibleTargetCues = visible }
             }
         }.id(source.id).frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .textBackgroundColor).opacity(0.65)).clipShape(RoundedRectangle(cornerRadius: 8))
+            .analysisSourceBackground().clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
     private func cueTagButton(_ label: String, title: String, active: Bool, action: @escaping () -> Void) -> some View {

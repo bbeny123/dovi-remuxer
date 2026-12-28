@@ -257,7 +257,7 @@ struct RPUComparisonView: View {
             }
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-        .background(source == info.comparedSource ? Color.accentColor.opacity(0.13) : Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .analysisSourceBackground(selected: source == info.comparedSource)
         .overlay(alignment: .leading) {
             if let status {
                 RoundedRectangle(cornerRadius: 2).fill(status.color).frame(width: 3).padding(.vertical, 6)

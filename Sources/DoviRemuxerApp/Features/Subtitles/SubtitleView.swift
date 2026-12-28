@@ -150,7 +150,7 @@ struct SubtitleView: View {
                                  help: localized("Treat an ellipsis and three periods as equivalent."))
                 }
                 .padding(.horizontal, 4)
-                .background(Color(nsColor: .textBackgroundColor).opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
+                .analysisSourceBackground()
                 .fixedSize()
             }
         }.buttonStyle(.hoverBordered)

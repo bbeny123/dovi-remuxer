@@ -6,7 +6,7 @@ public enum RemuxL5Mode: String, CaseIterable, Codable, Hashable, Sendable {
         switch self {
         case .keep: localized("Keep")
         case .constant: localized("Constant")
-        case .file: localized("JSON file")
+        case .file: localized("Variable")
         }
     }
 }

@@ -12,6 +12,7 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
     ("fel-sources", true, { folder, sample in
         try TemporaryStorage.prepare(folder)
         try checkGenerateFELSources(folder, source: sample!, service: sampleService(folder))
+        try checkGenerateDamagedVideo(folder, source: sample!, tools: Tools(configuration: Configuration()))
     }),
     ("remux-rpu-files", false, { try checkRemuxRPUWorkingFiles($0, felMovie: $1) }),
     ("hybrid-timelines", false, { folder, _ in try checkHybridTimelines(folder) }),

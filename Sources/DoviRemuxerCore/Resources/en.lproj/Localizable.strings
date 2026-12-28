@@ -58,7 +58,7 @@
 "About Dovi Remuxer" = "About Dovi Remuxer";
 "Absent from both RPUs" = "Absent from both RPUs";
 "Active and queued jobs are protected." = "Active and queued jobs are protected.";
-"Active area (black bars). Keep leaves L5 unchanged. Constant uses fixed margins. JSON file sets L5 per frame range. Detect analyses this source." = "Active area (black bars). Keep leaves L5 unchanged. Constant uses fixed margins. JSON file sets L5 per frame range. Detect analyses this source.";
+"Active area (black bars). Keep leaves L5 unchanged. Constant uses fixed margins. Variable sets L5 per frame range. Detect analyses this source." = "Active area (black bars). Keep leaves L5 unchanged. Constant uses fixed margins. Variable sets L5 per frame range. Detect analyses this source.";
 "Active area (black bars). Keep leaves L5 unchanged. Constant uses the same margins for every source. Detect analyses each source separately." = "Active area (black bars). Keep leaves L5 unchanged. Constant uses the same margins for every source. Detect analyses each source separately.";
 "Active: %@" = "Active: %@";
 "Add / drop HEVC…" = "Add / drop HEVC…";
@@ -471,7 +471,6 @@
 "Default working directories — first available and writable" = "Default working directories — first available and writable";
 "Default working directory" = "Default working directory";
 "Default working file locations cannot use Custom." = "Default working file locations cannot use Custom.";
-"Default: %@" = "Default: %@";
 "Defaults apply at launch. The Watcher tab can override them for the current session." = "Defaults apply at launch. The Watcher tab can override them for the current session.";
 "Defaults for the next launch. View toggles apply only to the current session." = "Defaults for the next launch. View toggles apply only to the current session.";
 "Deselect this synchronization anchor" = "Deselect this synchronization anchor";
@@ -716,6 +715,7 @@
 "HEVC samples are unavailable for dual-track Dolby Vision" = "HEVC samples are unavailable for dual-track Dolby Vision";
 "HEVC skipped: no output variants selected." = "HEVC skipped: no output variants selected.";
 "HEVC: input has no HEVC video." = "HEVC: input has no HEVC video.";
+"Hardware decoding failed. Rendering again with software decoding; check the source for damage." = "Hardware decoding failed. Rendering again with software decoding; check the source for damage.";
 "Height of the expanded log at launch." = "Height of the expanded log at launch.";
 "Hide all results" = "Hide all results";
 "Hide and restore results" = "Hide and restore results";
@@ -855,7 +855,6 @@
 "Italic" = "Italic";
 "Italics" = "Italics";
 "Italics <i>" = "Italics <i>";
-"JSON file" = "JSON file";
 "JSON must be an object." = "JSON must be an object.";
 "Japanese" = "Japanese";
 "Job" = "Job";
@@ -1274,8 +1273,6 @@
 "RPU Compare tab" = "RPU Compare tab";
 "RPU Compare — normalization" = "RPU Compare — normalization";
 "RPU SHA-256" = "RPU SHA-256";
-"RPU Source" = "RPU Source";
-"RPU Source leaves L6 unchanged. Auto tries Base L6, Donor L6, Base HDR metadata, then Donor HDR metadata; missing values use L1 as a fallback. Variable L6 uses the highest MaxCLL and MaxFALL independently. Modified L6 is constant." = "RPU Source leaves L6 unchanged. Auto tries Base L6, Donor L6, Base HDR metadata, then Donor HDR metadata; missing values use L1 as a fallback. Variable L6 uses the highest MaxCLL and MaxFALL independently. Modified L6 is constant.";
 "RPU already matches the rules; preparing video to restore the Matroska Dolby Vision record." = "RPU already matches the rules; preparing video to restore the Matroska Dolby Vision record.";
 "RPU already matches the rules; skipping video extraction and injection." = "RPU already matches the rules; skipping video extraction and injection.";
 "RPU available" = "RPU available";
@@ -1303,6 +1300,7 @@
 "RPU reports, frames, plots and cuts cover only the sample. MediaInfo reads container metadata." = "RPU reports, frames, plots and cuts cover only the sample. MediaInfo reads container metadata.";
 "RPU sample: %@ s. " = "RPU sample: %@ s. ";
 "RPU source" = "RPU source";
+"RPU source leaves L6 unchanged. Auto tries Base L6, Donor L6, Base HDR metadata, then Donor HDR metadata; missing values use L1 as a fallback. Variable L6 uses the highest MaxCLL and MaxFALL independently. Modified L6 is constant." = "RPU source leaves L6 unchanged. Auto tries Base L6, Donor L6, Base HDR metadata, then Donor HDR metadata; missing values use L1 as a fallback. Variable L6 uses the highest MaxCLL and MaxFALL independently. Modified L6 is constant.";
 "RPU synchronization and fixes → %@" = "RPU synchronization and fixes → %@";
 "RPU unchecked" = "RPU unchecked";
 "RPU: %lld frames · ProRes: %lld frames. Frame count validation skipped; analysis covers the entire ProRes. %@ in the intermediate file." = "RPU: %lld frames · ProRes: %lld frames. Frame count validation skipped; analysis covers the entire ProRes. %@ in the intermediate file.";
@@ -1360,6 +1358,7 @@
 "Remove %@" = "Remove %@";
 "Remove file" = "Remove file";
 "Remove from queue / history" = "Remove from queue / history";
+"Remove from queue / history and delete its completed stages" = "Remove from queue / history and delete its completed stages";
 "Remove italics" = "Remove italics";
 "Remove last frame scene cut" = "Remove last frame scene cut";
 "Remove location" = "Remove location";
@@ -1469,7 +1468,6 @@
 "Saved %@" = "Saved %@";
 "Scan interval" = "Scan interval";
 "Scan interval (s)" = "Scan interval (s)";
-"Scene cut on the first frame" = "Scene cut on the first frame";
 "Scene cut range exceeds output RPU." = "Scene cut range exceeds output RPU.";
 "Scene cuts (TXT or EDL)" = "Scene cuts (TXT or EDL)";
 "Scene cuts and editor JSON" = "Scene cuts and editor JSON";
@@ -1569,6 +1567,7 @@
 "Standalone RPU can only produce RPU output." = "Standalone RPU can only produce RPU output.";
 "Standalone RPU contains no video. Choose a video for the L5 preview." = "Standalone RPU contains no video. Choose a video for the L5 preview.";
 "Start" = "Start";
+"Start Watcher to recheck the waiting files" = "Start Watcher to recheck the waiting files";
 "Start a job in Remux, Export or Hybrid. You can add more jobs while it runs." = "Start a job in Remux, Export or Hybrid. You can add more jobs while it runs.";
 "Start with log collapsed" = "Start with log collapsed";
 "Starting %@." = "Starting %@.";
@@ -1583,6 +1582,7 @@
 "Stop" = "Stop";
 "Stop / cancel" = "Stop / cancel";
 "Stop RPU processing" = "Stop RPU processing";
+"Stop Watcher to change these settings." = "Stop Watcher to change these settings.";
 "Stop all" = "Stop all";
 "Stop and quit" = "Stop and quit";
 "Stop extraction" = "Stop extraction";
@@ -1612,7 +1612,7 @@
 "Subtitles: %lld" = "Subtitles: %lld";
 "Supported levels are 1, 2, 3, 4, 8, 9, 10, 11, 254 and 255." = "Supported levels are 1, 2, 3, 4, 8, 9, 10, 11, 254 and 255.";
 "Swap A / B and invert the shift. The left file is the reference." = "Swap A / B and invert the shift. The left file is the reference.";
-"Swap input and donor" = "Swap input and donor";
+"Swap Base and Donor" = "Swap Base and Donor";
 "Swap inputs A and B" = "Swap inputs A and B";
 "Swap left/right click actions" = "Swap left/right click actions";
 "Swap target and reference" = "Swap target and reference";

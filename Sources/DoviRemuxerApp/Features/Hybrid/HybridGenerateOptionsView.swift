@@ -50,7 +50,7 @@ struct HybridGenerateOptionsView: View {
                         PopUpPicker(title: localized("Profile"), selection: $hybrid.generationOptions.profile,
                                     labels: { profile in
                                         if let movie { return movie.needsReview ? localized("Unverified") : movie.profile.map { ProResEncoder.profiles[$0] } ?? localized("Unknown") }
-                                        return profile.map { ProResEncoder.profiles[$0] } ?? localized("Default: \(ProResEncoder.profiles[hybrid.generationOptions.encoder.defaultProfile])")
+                                        return profile.map { ProResEncoder.profiles[$0] } ?? localized("Auto: \(ProResEncoder.profiles[hybrid.generationOptions.encoder.defaultProfile])")
                                     }, values: movie == nil ? [nil] + ProResEncoder.profiles.indices.map(Optional.some) : [hybrid.generationOptions.profile])
                     }
                 }.disabled(hybrid.selectedProRes != nil)

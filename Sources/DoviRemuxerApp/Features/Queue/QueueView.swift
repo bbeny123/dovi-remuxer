@@ -82,7 +82,8 @@ struct QueueView: View {
                     Label(localized("Remove from queue / history"), systemImage: "trash").labelStyle(.iconOnly).frame(width: 14, height: 17)
                 }
                 .disabled(job.status.active)
-                .help(localized("Remove from queue / history"))
+                .help(job.value == nil || job.status == .done ? localized("Remove from queue / history")
+                      : localized("Remove from queue / history and delete its completed stages"))
             }
             if isExpanded { QueueJobDetails(job: job) }
         }

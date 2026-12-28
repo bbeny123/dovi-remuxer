@@ -29,7 +29,7 @@ struct HybridView: View {
                 VStack(spacing: 8) {
                     Button { hybrid.swap(context) } label: { Image(systemName: "arrow.left.arrow.right").frame(width: 24, height: 20) }
                         .iconHover().disabled(!hybrid.canSwap)
-                        .accessibilityLabel(localized("Swap input and donor"))
+                        .accessibilityLabel(localized("Swap Base and Donor")).help(localized("Swap Base and Donor"))
                     Button { hybrid.extractRPU(context: context, queue: queue) } label: { Image(systemName: "tray.and.arrow.down").frame(width: 24, height: 20) }
                         .iconHover().disabled(!states.values.contains(.missing)).steadyDisabled(hybrid.busy)
                         .accessibilityLabel(localized("Extract RPUs"))

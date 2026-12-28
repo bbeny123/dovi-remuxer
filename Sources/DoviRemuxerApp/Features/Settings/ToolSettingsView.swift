@@ -44,7 +44,7 @@ struct ToolSettingsView: View {
                 Button {
                     let panel = NSOpenPanel(); panel.message = name; panel.canChooseDirectories = false
                     if panel.runModal() == .OK, let url = panel.url { model.configuration.tools[name] = url.path }
-                } label: { Image(systemName: "folder").frame(width: 24, height: 24).contentShape(Rectangle()) }.buttonStyle(.plain).iconHover().accessibilityLabel(localized("Choose \(name)"))
+                } label: { Image(systemName: "folder").frame(width: 24, height: 24).contentShape(Rectangle()) }.buttonStyle(.plain).iconHover().accessibilityLabel(localized("Choose \(name)")).help(localized("Choose \(name)"))
                 Button { model.configuration.tools.removeValue(forKey: name) } label: { Image(systemName: "arrow.counterclockwise").frame(width: 24, height: 24).contentShape(Rectangle()) }
                     .buttonStyle(.plain).iconHover().disabled(model.configuration.tools[name] == nil).help(localized("Use automatic discovery"))
                     .accessibilityLabel(localized("Reset \(name) path"))

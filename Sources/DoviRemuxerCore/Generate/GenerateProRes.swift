@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 extension GenerateJob {
     // The encoder copies color tags from frames. When only the container declares PQ, cm_analyze would read the MOV as SDR.
@@ -105,8 +106,7 @@ extension GenerateJob {
                 if prepared.fel { workspace.emit("ProRes", .warning, localized("BL only selected: FEL reconstruction is skipped.")) }
                 if prepared.video.transfer != "smpte2084" { workspace.emit("ProRes", .warning, localized("Input does not declare PQ. Check HDR and source validity before analysis.")) }
                 // Analyze Base in its own coordinates, before any container rotation or crop.
-                var args = ["-v", "error", "-nostdin", "-stats", "-noautorotate", "-apply_cropping", "codec"]
-                if plan.options.encoder == .videotoolbox { args += ["-hwaccel", "videotoolbox"] }
+                var args = ["-noautorotate", "-apply_cropping", "codec"]
                 if sourceExtension == "hevc" { args += ["-r", rate] }
                 // FFmpeg rebases TS video and corrects transport discontinuities without -copyts.
                 if timing != nil, !isTransport { args.append("-copyts") }
@@ -121,7 +121,23 @@ extension GenerateJob {
                     args += ["-f", "hevc", raw.path]
                 }
                 if let timing { args += VideoTimestamps.frameCRCArguments(timing) }
-                try RemuxMux.run(ToolCommand(tools["ffmpeg"], args, progressFrames: prepared.frames > 0 ? prepared.frames : nil, progressDuration: prepared.video.duration), tools: tools, runner: runner, job: plan.source, stage: "ProRes", source: plan.source, log: log)
+                let decodingFailed = Mutex(false)
+                func run(_ decoding: [String]) throws {
+                    try RemuxMux.run(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin", "-stats"] + decoding + args, progressFrames: prepared.frames > 0 ? prepared.frames : nil, progressDuration: prepared.video.duration),
+                                     tools: tools, runner: runner, job: plan.source, stage: "ProRes", source: plan.source) { event in
+                        if event.level == .tool, event.message.contains("[dec:") { decodingFailed.withLock { $0 = true } }
+                        log(event)
+                    }
+                }
+                do {
+                    // Without -xerror, VideoToolbox silently drops the frames that follow damaged video.
+                    try run(["-xerror", "-hwaccel", "videotoolbox"])
+                } catch let error as ToolFailure {
+                    guard decodingFailed.withLock({ $0 }) else { throw error }
+                    workspace.emit("ProRes", .warning, localized("Hardware decoding failed. Rendering again with software decoding; check the source for damage."))
+                    for file in [movie, raw, timing].compactMap({ $0 }) where FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+                    try run([])
+                }
             }
             frames = try checked(ProResMovie.read(movie, tools: tools, runner: runner, log: log))
             if try MOVMasteringMinimum.repairInPlace(movie) > 0 { workspace.emit("MDL", .warning, localized("ProRes: minimum MDL repaired (0.0000 → 0.0001 nits). Video and maximum luminance are unchanged.")) }

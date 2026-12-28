@@ -96,7 +96,8 @@ extension DoviRemuxerAppChecks {
                    "A valid RPU takes precedence over an earlier no-RPU marker")
         context.configuration.check.requireMovieTitle.toggle()
         check.refresh([a, b], context: context, automatic: false)
-        try expect(check.outcomes.isEmpty, "Check setting changes invalidate unselected outcomes without starting work")
+        try expect(check.outcomes.isEmpty && check.staleOutcomes.count == 2,
+                   "Check setting changes invalidate unselected outcomes without starting work, and the previous reports stay visible")
 
         for rule in CheckRule.allCases where rule.group == .rpu { context.configuration.check.setEnabled(rule, false) }
         check.refresh([a, b], context: context)

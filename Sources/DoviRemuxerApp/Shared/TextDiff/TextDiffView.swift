@@ -104,7 +104,7 @@ struct TextDiffView<Leading: View>: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(Color(nsColor: .textBackgroundColor).opacity(0.65))
+        .analysisSourceBackground()
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 }

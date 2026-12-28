@@ -48,7 +48,7 @@ struct CheckView: View {
         func select() { check.selected = source }
         let assessment: CheckAssessment? = if case .report(let report) = outcome(source) { report.assessment } else { nil }
         let status: CheckStatus? = if case .failure = outcome(source) { .error } else { assessment?.status }
-        let rechecking = check.activeSource == source || check.queuedRPUCheck(source)
+        let rechecking = check.checkingRPU(source) || check.queuedRPUCheck(source)
         return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
                 SourceSelectionButton(selected: selected, select: select) {
@@ -102,14 +102,13 @@ struct CheckView: View {
                     Text(source.lastPathComponent).font(.headline).lineLimit(1).truncationMode(.middle).help(source.path)
                     Spacer(minLength: 8)
                     if case .report(let report) = outcome(source) {
-                        Text(check.busy && check.outcomes[source] == nil ? localized("Updating checks…") : localized("Last checked \(report.checkedAt.formatted(date: .abbreviated, time: .standard))"))
-                            .font(.caption).foregroundStyle(.secondary).fixedSize()
+                        DelayedActivity(active: check.busy && check.outcomes[source] == nil) { updating in
+                            Text(updating ? localized("Updating checks…") : localized("Last checked \(report.checkedAt.formatted(date: .abbreviated, time: .standard))"))
+                                .font(.caption).foregroundStyle(.secondary).fixedSize()
+                        }
                     }
                 }.frame(height: 28)
                 if case .report(let report) = outcome(source) {
-                    if check.busy && report.options != context.configuration.checkOptions {
-                        Text(localized("Updating checks…")).font(.caption).foregroundStyle(.secondary)
-                    }
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
                             ForEach(CheckGroup.allCases.filter { context.configuration.check.enabled($0) }, id: \.self) { group in

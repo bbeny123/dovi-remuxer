@@ -116,7 +116,7 @@ struct SubtitleDiffView<Leading: View>: View {
             .onChange(of: leftWidth - leftViewport) { _, range in leftScroll.offset = min(leftScroll.offset, range) }
             .onChange(of: rightWidth - rightViewport) { _, range in rightScroll.offset = min(rightScroll.offset, range) }
         }
-        .background(Color(nsColor: .textBackgroundColor).opacity(0.65)).clipShape(RoundedRectangle(cornerRadius: 8))
+        .analysisSourceBackground().clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
     @ViewBuilder private func scrollBar(_ scroll: SubtitleHorizontalPosition, width: CGFloat, textWidth: CGFloat,

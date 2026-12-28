@@ -66,7 +66,7 @@ struct RPUFixView: View {
                                    choose: { chooseJSON(false) }, saveExample: { saveJSON(RPUFixOptions.example, "dovi-editor.json") })
                 }) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Toggle(localized("Scene cut on the first frame"), isOn: $options.firstCut)
+                        Toggle(localized("First frame scene cut"), isOn: $options.firstCut)
                         Toggle(localized("Remove last frame scene cut"), isOn: $options.lastCut)
                         Toggle(localized("Clear consecutive cuts at start/end"), isOn: $options.edgeCuts)
                             .help(localized("For a consecutive run touching the first or last frame, keeps its first and last scene-cut flags and clears those between them. Of two adjacent flags, keeps only the one on the first or last frame. Video frames are unchanged."))

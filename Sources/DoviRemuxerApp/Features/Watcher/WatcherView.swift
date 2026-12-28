@@ -117,6 +117,7 @@ struct WatcherView: View {
 
     private var quickSettings: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if watcher.running { Text(localized("Stop Watcher to change these settings.")).foregroundStyle(.secondary) }
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                 number(localized("Scan interval (s)"), value: $settingsDraft.interval)
                 number(localized("Sample (s)"), value: $settingsDraft.sample)
