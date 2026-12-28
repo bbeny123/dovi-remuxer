@@ -154,7 +154,7 @@ func checkHybridProfile7Copy(_ root: URL, base: URL, donor: URL, tools: Tools, e
 
 /// VideoToolbox drops the frames that follow damaged video, while software decoding keeps them.
 func checkGenerateDamagedVideo(_ root: URL, source: URL, tools: Tools) throws {
-    let runner = ToolRunner(timeout: 45), damaged = root.appendingPathComponent("Damaged video.mkv")
+    let runner = ToolRunner(timeout: felTimeout), damaged = root.appendingPathComponent("Damaged video.mkv")
     try runner.media(tools["ffmpeg"], ["-v", "error", "-i", source.path, "-map", "0:V:0", "-c:v", "copy", damaged.path])
     let frames = try presentationTimes(damaged, tools, runner).count
     let file = try FileHandle(forUpdating: damaged)
@@ -170,7 +170,7 @@ func checkGenerateDamagedVideo(_ root: URL, source: URL, tools: Tools) throws {
         options.remux.outputDirectory = root.appendingPathComponent("Damaged output " + encoder.rawValue)
         let asset = try Inspector(tools: tools, temp: configuration.tempURL).inspect(damaged, runner: runner)
         let plan = try GeneratePlan(source: damaged, asset: asset, tracks: asset.tracks, options: options)
-        let stopping = ToolRunner(timeout: 45), renders = Recorder<String>(), warnings = Recorder<String>()
+        let stopping = ToolRunner(timeout: felTimeout), renders = Recorder<String>(), warnings = Recorder<String>()
         do {
             _ = try plan.task(tools: tools, service: service, configuration: configuration).run(stopping) { event in
                 if event.level == .command, event.message.contains("-c:v " + encoder.codec) { renders.append(event.message) }

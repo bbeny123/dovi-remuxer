@@ -60,10 +60,11 @@ enum CheckOutcome: Sendable {
             return nil
         }
         for (source, outcome) in outcomes where outcomeKeys[source]?.identity.matchesContext(identityInputs(source, context: context)) != true {
-            // Without tools, nothing will replace the old result.
-            staleOutcomes[source] = context.tools == nil ? nil : outcome
+            staleOutcomes[source] = outcome
             outcomes[source] = nil; outcomeKeys[source] = nil
         }
+        // Without tools, nothing will replace previous reports.
+        if context.tools == nil { staleOutcomes.removeAll() }
         let reports = outcomes, publications = outcomeKeys
         enqueueAutomatic(context: context, enabled: automatic)
         guard !reports.isEmpty else { return nil }

@@ -223,7 +223,9 @@ public final class RemuxJob: Sendable {
                     checkpoint.editingMetadata = true
                     try save()
                     _ = try runner.run(edit, job: plan.output.lastPathComponent, stage: localized("Writing application"), source: plan.output, log: log)
-                    guard try writingApplication(partial, edited: true, defaultDuration: execution.mkvDefaultDuration, log: log) == label else {
+                    let expectedTitle = plan.setsTitleAfterMux ? plan.request.options.title : nil
+                    guard try writingApplication(partial, edited: true, expectedTitle: expectedTitle,
+                                                 defaultDuration: execution.mkvDefaultDuration, log: log) == label else {
                         throw DoviRemuxerError(localized("Output did not preserve the writing application."))
                     }
                     checkpoint.muxed = try FileStamp(partial)
@@ -398,7 +400,8 @@ public final class RemuxJob: Sendable {
             return tags.contains { key, value in key.uppercased() == "TITLE" && (key != "title" || value != track.title) }
         }
     }
-    private func writingApplication(_ url: URL, edited: Bool = false, defaultDuration: RemuxMKVMetadata.DefaultDuration? = nil, log: @escaping LogSink) throws -> String {
+    private func writingApplication(_ url: URL, edited: Bool = false, expectedTitle: String? = nil,
+                                    defaultDuration: RemuxMKVMetadata.DefaultDuration? = nil, log: @escaping LogSink) throws -> String {
         let document = try RemuxMKVMetadata.identify(url, edited: edited, tools: tools, runner: runner, log: log)
         if let defaultDuration {
             guard let video = RemuxMKVMetadata.videoTracks(document).first?["properties"] as? [String: Any],
@@ -407,6 +410,9 @@ public final class RemuxJob: Sendable {
             }
         }
         let properties = try RemuxMKVMetadata.properties(document)
+        if let expectedTitle, properties["title"] as? String != expectedTitle {
+            throw DoviRemuxerError(localized("Output did not preserve the title."))
+        }
         guard let value = properties["writing_application"] as? String, !value.isEmpty else {
             throw DoviRemuxerError(localized("Cannot read the writing application."))
         }

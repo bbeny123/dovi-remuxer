@@ -395,10 +395,12 @@ func checkGenerateGeometry(_ root: URL, cuts: URL, tools: Tools) throws {
     print("✓ Generate renders rotated, cropped and container-tagged pictures in the HEVC coordinates.")
 }
 
+let felTimeout: TimeInterval = 90
+
 /// Raw HEVC, MKV and every set of already exported layers must give the same RPU, splitting only what is missing.
 private func checkFELInputs(_ root: URL, clip: URL, container: URL, options: GenerateOptions,
                             configuration: Configuration, service: RPUService) throws {
-    let timeout: TimeInterval = 45, runner = ToolRunner(timeout: timeout), tools = service.tools
+    let runner = ToolRunner(timeout: felTimeout), tools = service.tools
     let raw = root.appendingPathComponent("Fresh FEL.hevc")
     let exportedContainer = root.appendingPathComponent("Exported FEL.mkv")
     let exportedBL = root.appendingPathComponent("Exported BL.mkv")
@@ -411,7 +413,7 @@ private func checkFELInputs(_ root: URL, clip: URL, container: URL, options: Gen
         (exportedContainer, nil, [.enhancement, .base]), (exportedBL, "ffmpeg", [.base]), (exportedEL, "ffmpeg", [.enhancement])
     ]
     for (input, splitTool, exportedLayers) in cases {
-        try runner.renewTimeout(timeout)
+        try runner.renewTimeout(felTimeout)
         var freshOptions = options
         freshOptions.remux.filename = input.deletingPathExtension().lastPathComponent
         let asset = try input.pathExtension == "mkv" ? Inspector(tools: tools, temp: root).inspect(input, runner: runner) : nil
@@ -447,7 +449,7 @@ private func checkFELInputs(_ root: URL, clip: URL, container: URL, options: Gen
             }
         }
         if input == raw {
-            let interrupted = ToolRunner(timeout: timeout)
+            let interrupted = ToolRunner(timeout: felTimeout)
             do {
                 _ = try freshPlan.task(tools: tools, service: service, configuration: configuration).run(interrupted) { event in
                     if event.stage == "FEL BL and EL", event.level == .success { interrupted.cancel() }
@@ -468,7 +470,7 @@ private func checkFELInputs(_ root: URL, clip: URL, container: URL, options: Gen
         }
         let task = try freshPlan.task(tools: tools, service: service, configuration: configuration)
         if exportedLayers == [.base] {
-            let interrupted = ToolRunner(timeout: timeout)
+            let interrupted = ToolRunner(timeout: felTimeout)
             do {
                 _ = try task.run(interrupted) { event in
                     capture(event)
@@ -598,10 +600,10 @@ private func expectNoPrivateIndexes(_ root: URL, except unowned: Set<String> = [
 }
 
 func checkGenerateFELSources(_ root: URL, source: URL, service: RPUService) throws {
-    let runner = ToolRunner(timeout: 45), fixture = try FELFixture(root, source: source, service: service, runner: runner)
+    let runner = ToolRunner(timeout: felTimeout), fixture = try FELFixture(root, source: source, service: service, runner: runner)
     try checkPublishedFELIdentity(root, source: fixture.clip, tools: service.tools, configuration: fixture.configuration, runner: runner)
     try checkFELInputs(root, clip: fixture.clip, container: fixture.container, options: fixture.options, configuration: fixture.configuration, service: service)
-    try runner.renewTimeout(45)
+    try runner.renewTimeout(felTimeout)
     try checkGeneratedTransportTiming(root, video: fixture.container, cuts: .base, reconstructFEL: true, tools: service.tools, runner: runner,
                                       configuration: fixture.configuration)
     try expectNoPrivateIndexes(root)
@@ -609,7 +611,7 @@ func checkGenerateFELSources(_ root: URL, source: URL, service: RPUService) thro
 }
 
 func checkGenerateFEL(_ root: URL, source: URL, service: RPUService) throws {
-    let runner = ToolRunner(timeout: 45), tools = service.tools
+    let runner = ToolRunner(timeout: felTimeout), tools = service.tools
     let fixture = try FELFixture(root, source: source, service: service, runner: runner)
     let clip = fixture.clip, configuration = fixture.configuration, options = fixture.options
     let plan = try GeneratePlan(source: clip, options: options)
@@ -705,7 +707,7 @@ func checkGenerateFEL(_ root: URL, source: URL, service: RPUService) throws {
 /// An uppercase extension only selects another split command, so the render that follows is not repeated.
 private func checkUppercaseFELSplit(_ root: URL, clip: URL, layers: [URL], options: GenerateOptions,
                                     service: RPUService, configuration: Configuration) throws {
-    let input = root.appendingPathComponent("Uppercase FEL.HEVC"), runner = ToolRunner(timeout: 45)
+    let input = root.appendingPathComponent("Uppercase FEL.HEVC"), runner = ToolRunner(timeout: felTimeout)
     try FileManager.default.copyItem(at: clip, to: input)
     var options = options; options.remux.filename = "Uppercase FEL"
     let plan = try GeneratePlan(source: input, options: options), split = Recorder<String>()

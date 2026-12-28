@@ -98,6 +98,11 @@ extension DoviRemuxerAppChecks {
         check.refresh([a, b], context: context, automatic: false)
         try expect(check.outcomes.isEmpty && check.staleOutcomes.count == 2,
                    "Check setting changes invalidate unselected outcomes without starting work, and the previous reports stay visible")
+        let tools = context.tools
+        context.tools = nil
+        check.refresh([a, b], context: context)
+        try expect(check.staleOutcomes.isEmpty, "Unavailable tools must not leave previous reports visible indefinitely")
+        context.tools = tools
 
         for rule in CheckRule.allCases where rule.group == .rpu { context.configuration.check.setEnabled(rule, false) }
         check.refresh([a, b], context: context)
