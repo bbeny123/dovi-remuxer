@@ -62,6 +62,18 @@ extension DoviRemuxerAppChecks {
         pair.swapInputs(session)
         try expect(session.manualShift(b, a) == nil && session.shift(b, a) == -3 && pair.shift.isEmpty,
                    "Swap inverts the detected shift instead of restoring an old manual shift")
+        let (plotContext, plotGate) = try gatedModel(configured, tool: "dovi_tool", root: root.appendingPathComponent("info-plot-independence"))
+        defer { plotGate.release() }
+        let plots = InfoModel()
+        plots.setInputs([try RPUFixtures.file("cmv40_full_rpu.bin")], session: plotContext.session)
+        plots.tab = .plots; plots.plotTrim = 0; plots.refresh(context: plotContext, queue: queue)
+        try await waitUntil { fm.fileExists(atPath: plotGate.entered.path) }
+        plots.tab = .cuts
+        plotGate.release()
+        try await waitUntil { !plots.busy }
+        plots.refresh(context: plotContext, queue: queue)
+        try await waitUntil { !plots.busy }
+        try expect(plots.plots.count == 1 && plots.cutResults.count == 1 && plots.error == nil, "Cuts opened while a plot is still loading are read once it finishes")
         print("PASS: Info L5 and other reads, errors, margins and shifts stay independent")
     }
 

@@ -23,7 +23,7 @@ struct InfoView: View {
         .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { info.inherit(context.session); validateTab() }
         .onChange(of: context.configuration.check.isEnabled) { validateTab() }
-        .onChange(of: info.tab) { info.restoreShifts(context.session); info.warnings = [] }
+        .onChange(of: info.tab) { info.restoreShifts(context.session) }
         .task(id: request) { await info.refreshRPUAvailability(request, context: context) }
         .task(id: info.automaticReadTrigger(context)) {
             guard !Task.isCancelled else { return }

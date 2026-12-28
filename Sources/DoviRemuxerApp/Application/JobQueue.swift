@@ -156,12 +156,7 @@ fileprivate struct JobLeases: Sendable {
         return entries
     }
     func removeWaiting() {
-        let removed = jobs.filter { $0.status == .waiting }
-        jobs.removeAll { $0.status == .waiting }
-        for job in removed {
-            discardVideoWorkingFiles(job)
-            job.finish(.stopped); job.completion?(job)
-        }
+        for job in jobs where job.status == .waiting { remove(job) }
     }
     func removeCompleted() { jobs.removeAll { $0.status == .done } }
     /// Changes places with the nearest waiting job. Other jobs keep their position.

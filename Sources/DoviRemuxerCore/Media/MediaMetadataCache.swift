@@ -58,7 +58,7 @@ final class MediaMetadataCache: @unchecked Sendable {
     }
     private let lock = NSCondition()
     private var flights: [Key: Flight] = [:]
-    private var results = LRUCache<Key, Data>(capacity: 256)
+    private var results = LRUCache<Key, Data>(capacity: 1000)
     private var assets = LRUCache<FileStamp, CachedAsset>(capacity: 128)
 
     func asset(_ stamp: FileStamp) -> CachedAsset? { lock.withLock { assets[stamp] } }

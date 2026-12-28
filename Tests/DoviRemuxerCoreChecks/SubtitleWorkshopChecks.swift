@@ -11,6 +11,12 @@ func checkSubtitleWorkshop() throws {
     let clipped = try original.prepared(inputFPS: 24, targetFPS: 24, shift: -3000, normalization: SubtitleNormalization())
     try expect(clipped.cues.count == 1 && original.cues[0].start == 1000, "Fully negative cues disappear without destructive changes to source timing")
     try expect(try SRTDocument(prepared.srt).cues.map(\.text) == prepared.cues.map(\.text), "Export remains valid multiline SRT")
+    let tagLine = try SRTDocument("1\n00:00:01,000 --> 00:00:02,000\n<i>One\n</i>\n<i>Two</i>\n")
+    for (style, text) in [(SubtitleItalicsStyle.cue, "<i>One\nTwo</i>"), (.line, "<i>One</i>\n<i>Two</i>")] {
+        var normalization = SubtitleNormalization(); normalization.italics = style
+        let cues = try tagLine.prepared(inputFPS: 24, targetFPS: 24, shift: 0, normalization: normalization).cues
+        try expect(cues.map(\.text) == [text], "Joined italics leave no blank line inside a cue: \(cues.map(\.text))")
+    }
     let partial = "Some <i>italic</i> text\nPlain"
     try expect(SubtitleNormalization().apply(partial) == partial, "Partial italics survive normalization")
     try expect(SubtitleNormalization.normalizeItalics("<i>One\nTwo</i>", style: .line) == "<i>One</i>\n<i>Two</i>", "Per-line italics preserve the same emphasized text")

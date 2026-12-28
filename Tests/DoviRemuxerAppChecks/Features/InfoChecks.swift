@@ -162,6 +162,13 @@ extension DoviRemuxerAppChecks {
         let a = try RPUFixtures.file("cmv2_9_xml_with_l5_rpu.bin")
         let b = try service.sync(RPUFixtures.file("cmv40_full_rpu.bin"), baseFrames: 108, shift: 0, runner: runner)
         info.clearSources(context.session); info.setInputs([a, b], session: context.session); info.sampleSeconds = nil
+        info.tab = .cuts
+        try await waitUntil { !info.busy && !info.visibleWarnings.isEmpty }
+        info.tab = .l5
+        try await settle(window.contentView!)
+        info.tab = .cuts
+        try await settle(window.contentView!)
+        try expect(!info.busy && info.cutResults.count == 2 && !info.visibleWarnings.isEmpty, "Cuts aligned with the fallback shift keep their warning after a tab change")
         info.tab = .plots; info.setShift("0", session: context.session)
         info.plotTrim = 0; info.plotType = .l2; info.plotTarget = 100
         info.perform(.plots, context: context, queue: queue)

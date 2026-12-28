@@ -229,7 +229,7 @@ enum CheckOutcome: Sendable {
             value.rpu = cachedRPU.flatMap { try? FileStamp($0) }
             value.noRPU = value.rpu == nil && (service.hasNoRPU(source) || inputs.hasNonHEVCVideo)
             // Complete results remain valid even if exported helper files are later cleaned up.
-            if outcome?.rpuUnchecked == true, let rpu = value.rpu {
+            if outcome?.rpuUnchecked != false, let rpu = value.rpu {
                 let url = URL(fileURLWithPath: rpu.path)
                 value.rpuCache = [service.cachedSummary(url)?.text ?? ""] + service.cachedExportFiles(url).values.map(\.key).sorted()
             }
@@ -303,8 +303,8 @@ enum CheckOutcome: Sendable {
                     guard tools === context.tools else { continue }
                     key.metadataStatus = context.analysis.reads[source]?.status
                     let current = await identity(source, context: context, outcome: outcome)
-                    // Metadata exports may have been produced by this check; all source/tool/options identities must still match.
-                    key.rpuCache = current.rpuCache
+                    // A full check produces exports itself. Exports that another tab adds during a cached check must repeat it.
+                    if work.allowsRPU || !outcome.rpuUnchecked { key.rpuCache = current.rpuCache }
                     if case .report(let report) = outcome, key.options.enabled(.rpu) {
                         key.rpu = report.rpuStamp; key.noRPU = report.noRPU
                     }

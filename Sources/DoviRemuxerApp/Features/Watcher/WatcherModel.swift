@@ -159,7 +159,6 @@ struct WatchedFile: Identifiable {
                 guard let self else { return }
                 func remaining() -> Double { deadline - ProcessInfo.processInfo.systemUptime }
                 let sink: LogSink = { event in Task { @MainActor in context.append(event) } }
-                defer { if generation == token { running = false; runner = nil; task = nil } }
                 while generation == token, !Task.isCancelled {
                     if remaining() <= 0 { stop(reason: localized("Stopped: reached the limit of \(settings.minutes.formatted()) min")); break }
                     let maxLevels = scanLevels(context.session)
@@ -197,14 +196,13 @@ struct WatchedFile: Identifiable {
                         guard let i = files.firstIndex(where: { $0.id == path && $0.isVisible && $0.needsProbe }) else { continue }
                         let revision = files[i].sampleRevision
                         let shortened = remaining() < settings.timeout
-                        let url = files[i].url, attempted = files[i].stamp, probe = ToolRunner(timeout: min(settings.timeout, remaining())), probeID = UUID()
+                        let url = files[i].url, probe = ToolRunner(timeout: min(settings.timeout, remaining())), probeID = UUID()
                         files[i].attempted = files[i].stamp; files[i].active = true; runner = probe; context.lightRunners[probeID] = probe; context.lightInputs[probeID] = [url]
                         do {
                             let value = try await Task.detached { try Watcher.probe(url, options: settings, tools: tools, runner: probe, log: sink) }.value
                             if generation == token, let index = files.firstIndex(where: { $0.id == path && $0.sampleRevision == revision }) {
                                 files[index].result = value
                                 files[index].stamp = value.stamp
-                                files[index].attempted = value.complete ? value.stamp : attempted
                                 files[index].error = nil
                             }
                         } catch {
@@ -217,8 +215,6 @@ struct WatchedFile: Identifiable {
                         context.lightRunners.removeValue(forKey: probeID); context.lightInputs.removeValue(forKey: probeID)
                         if generation == token, let index = files.firstIndex(where: { $0.id == path }) { files[index].active = false }
                     }
-                    if generation != token { break }
-                    if remaining() <= 0 { stop(reason: localized("Stopped: reached the limit of \(settings.minutes.formatted()) min")); break }
                     if scanLevels(context.session) != maxLevels { continue }
                     do { try await Task.sleep(for: .seconds(min(settings.interval, remaining()))) } catch { break }
                 }

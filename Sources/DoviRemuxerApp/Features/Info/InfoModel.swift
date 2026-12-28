@@ -1035,7 +1035,7 @@ struct InfoRPUAvailabilityRequest: Equatable {
                 resolvedAlignment = result.alignment; pairShift = result.alignment
                 error = result.error; alignmentFailure = result.alignmentFailure
                 if error != nil { status = localized("Analysis failed") }
-                lastAutomaticKey = refreshKey(context)
+                if tab == .plots { lastAutomaticKey = refreshKey(context) }
             case .comparison(let values):
                 guard mergeComparison(values, context: context) else {
                     status = localized("Settings changed — read again"); lastAutomaticKey = nil; return

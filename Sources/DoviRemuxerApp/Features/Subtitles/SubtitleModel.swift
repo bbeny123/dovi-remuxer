@@ -238,7 +238,7 @@ import DoviRemuxerCore
             sources.append(source); imported.append(source); fresh.append(source); session.register(url)
         }
         guard let first = imported.first else { return }
-        if selectRoles {
+        if selectRoles || empty {
             if asTarget, !empty {
                 requestedTarget = imported.first(where: { !Self.isTopsubs($0.url) })?.id
             } else if empty { initialSelection = imported.map(\.id); selectedID = first.id }
@@ -263,7 +263,7 @@ import DoviRemuxerCore
         }
         if targetID == nil, let first = sources.first(where: { !$0.isImages && ($0.loading || $0.document != nil) }), first.document != nil { targetID = first.id }
         if let initialSelection, targetID != nil || !sources.contains(where: \.loading) {
-            selectedID = initialSelection.first { $0 != targetID } ?? targetID
+            selectedID = initialSelection.first { $0 != targetID } ?? targetID ?? selectedID
             self.initialSelection = nil
         }
         if reference?.isImages == true { tab = .timing }

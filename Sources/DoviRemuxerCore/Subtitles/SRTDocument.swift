@@ -90,15 +90,19 @@ public struct SRTDocument: Equatable, Sendable {
         var result: [SRTCue] = []
         for cue in cues {
             let start = try time(cue.start), end = try time(cue.end)
-            let cleaned = keepingEmptyCues ? cue.text : cue.text.replacingOccurrences(of: "\r\n", with: "\n")
-                .replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
-                .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: "\n")
-            let text = normalization.apply(cleaned)
-            if end > 0, keepingEmptyCues || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // Joining italics can leave a line that held only tags blank. Players end a cue there.
+            let text = keepingEmptyCues ? normalization.apply(cue.text)
+                : Self.withoutBlankLines(normalization.apply(Self.withoutBlankLines(cue.text)))
+            if end > 0, keepingEmptyCues || !text.isEmpty {
                 result.append(SRTCue(id: cue.id, start: max(0, start), end: end, text: text))
             }
         }
         return SRTDocument(cues: result)
+    }
+
+    private static func withoutBlankLines(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: "\n")
     }
 
     public var srt: String {
