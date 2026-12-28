@@ -26,8 +26,14 @@ if inheritedCheckData == nil {
 try AppDataStorage.configure([checkDataPath])
 setenv("DOVI_REMUXER_CHECK_DATA", checkDataPath, 1)
 
-func expect(_ value: @autoclosure () throws -> Bool, _ message: String, line: Int = #line) throws {
-    guard try value() else { throw DoviRemuxerError("Check failed (line \(line)): \(message)") }
+func expect(_ value: @autoclosure () throws -> Bool, _ message: String, file: String = #fileID, line: Int = #line) throws {
+    guard try value() else { throw DoviRemuxerError("Check failed (\(file):\(line)): \(message)") }
+}
+
+/// An error thrown at top level would crash, leaving a crash report and temporary files.
+func exitOnFailure(_ run: () throws -> Void) {
+    do { try run() }
+    catch { FileHandle.standardError.write(Data("\(error)\n".utf8)); exit(1) }
 }
 
 /// Prints every event of a job when DOVI_REMUXER_VERBOSE_CHECKS=1.
@@ -38,7 +44,7 @@ let verboseLog: LogSink = { event in
 // Usage: DoviRemuxerCoreChecks [root [sample [group]]]
 if CommandLine.arguments.count == 4, !CommandLine.arguments[1].hasPrefix("--") {
     let sample = CommandLine.arguments[2]
-    try runCheckGroup(CommandLine.arguments[3], path: CommandLine.arguments[1], sample: sample.isEmpty ? nil : URL(fileURLWithPath: sample))
+    exitOnFailure { try runCheckGroup(CommandLine.arguments[3], path: CommandLine.arguments[1], sample: sample.isEmpty ? nil : URL(fileURLWithPath: sample)) }
     exit(0)
 }
 
@@ -82,5 +88,5 @@ try checkBatchRules()
 print("✓ Audio, subtitles, naming, containers, sidecars and batch rules passed.")
 if let path = CommandLine.arguments.dropFirst().first {
     let sample = CommandLine.arguments.dropFirst(2).first.map { URL(fileURLWithPath: $0) }
-    try runCheckGroups(path: path, sample: sample)
+    exitOnFailure { try runCheckGroups(path: path, sample: sample) }
 }

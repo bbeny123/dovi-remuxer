@@ -119,6 +119,23 @@ extension DoviRemuxerAppChecks {
         await save.value
         try expect(!context.checkingTools && context.tools?.paths["ffmpeg"] == gate.wrapper && context.settingsNotice == "Settings saved",
                    "Finishing version checks applies the saved tools")
+
+        let oldData = AppDataStorage.root
+        defer { _ = try? AppDataStorage.configure([oldData.path]) }
+        var recovered = context.configuration
+        for (name, reload) in [("unavailable-data", false), ("malformed-config", true)] {
+            let data = root.appendingPathComponent(name)
+            recovered.storage.appDataDirectories = ["/Volumes/Offline-\(UUID().uuidString)/data"]
+            if reload { try "{invalid".write(to: file, atomically: true, encoding: .utf8) } else { try recovered.save(to: file) }
+            let launched = RemuxModel()
+            await launched.loadInitialTools()
+            try expect(launched.tools == nil && launched.settingsError != nil, "A bad launch configuration disables tools")
+            recovered.storage.appDataDirectories = [data.path]
+            if reload { try recovered.save(to: file); await launched.reloadSettings() }
+            else { launched.configuration = recovered; await launched.saveSettings() }
+            try expect(launched.tools != nil && launched.settingsError == nil && AppDataStorage.root.path == data.path,
+                       "Correcting the configuration (\(name)) enables tools and its App data directory without a relaunch: \(launched.settingsError ?? AppDataStorage.root.path)")
+        }
         print("PASS: Watcher drafts, session and default persistence, Settings failure recovery")
     }
 

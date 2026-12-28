@@ -599,8 +599,9 @@ private final class RemuxRPUChecks: Sendable {
             request.options.outputDirectory = root.appendingPathComponent(name)
             return request
         }
+        /// Hashes compressed base layer slices, which needs no decoding.
         func picture(_ file: URL) throws -> [Substring] {
-            String(decoding: try run("ffmpeg", ["-v", "error", "-i", file.path, "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "framemd5", "-"]), as: UTF8.self)
+            String(decoding: try run("ffmpeg", ["-v", "error", "-i", file.path, "-map", "0:v:0", "-c", "copy", "-bsf:v", "hevc_mp4toannexb,filter_units=pass_types=0-31", "-f", "framemd5", "-"]), as: UTF8.self)
                 .split(separator: "\n").filter { !$0.hasPrefix("#") }.map { $0.split(separator: ",")[5] }
         }
         func converted(_ request: RemuxRequest) throws -> URL {

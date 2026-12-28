@@ -229,6 +229,21 @@ func checkRemuxDVCompatibility(_ root: URL, request original: RemuxRequest, tool
                 }
                 try expect(try compatibility(retry) == expected && FileStamp(working) == before && !injected.withLock { $0 },
                            "Hybrid preserves DV 8.\(id) when reusing HEVC without its HDR signal and retains the original artifact")
+                hybrid.remux.outputDirectory = root.appendingPathComponent("Hybrid HDR borrowed")
+                let folder = try HybridPlan(base: input, asset: request.asset, options: hybrid).outputURL().deletingLastPathComponent()
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let borrowed = folder.appendingPathComponent(input.lastPathComponent + ".Mux.mkv")
+                let untagged = root.appendingPathComponent("Untagged Hybrid.hevc")
+                _ = try run("ffmpeg", ["-v", "error", "-i", working.path, "-c:v", "copy", "-bsf:v",
+                                       "hevc_metadata=colour_primaries=2:transfer_characteristics=2:matrix_coefficients=2", untagged.path])
+                _ = try run("mkvmerge", ["-o", borrowed.path, "--default-duration", "0:24fps", untagged.path])
+                try expect(try compatibility(borrowed) != expected, "The borrowed MKV has the wrong DV compatibility identifier")
+                let muxReused = Mutex(false)
+                let corrected = try runHybrid(hybrid) { event in
+                    if event.level == .command, event.message.contains(borrowed.path) { muxReused.withLock { $0 = true } }
+                }
+                try expect(try compatibility(corrected) == expected && muxReused.withLock { $0 },
+                           "Hybrid corrects DV 8.\(id) when reusing an MKV without its HDR signal")
             }
         }
 

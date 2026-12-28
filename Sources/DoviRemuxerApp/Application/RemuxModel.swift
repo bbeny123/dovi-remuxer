@@ -63,6 +63,7 @@ import DoviRemuxerCore
     var appDataCleanupStatus: String?
     @ObservationIgnored private(set) var appDataCleanupFailed = false
     @ObservationIgnored private var startupDataCleanupStarted = false
+    @ObservationIgnored private var storageReady = false
     @ObservationIgnored private var storageSetupError: Error?
     @ObservationIgnored var lightRunners: [UUID: ToolRunner] = [:]
     @ObservationIgnored private(set) var isShuttingDown = false
@@ -83,8 +84,8 @@ import DoviRemuxerCore
         configuration = loaded
         savedConfiguration = loaded
         directories = DirectorySession(configuration: loaded)
-        do { try AppDataStorage.configure(loaded.storage.appDataDirectories) }
-        catch { storageSetupError = error; toolError = error.localizedDescription }
+        configureStorage()
+        toolError = storageSetupError?.localizedDescription
         session = SourceSession(configuration: loaded)
         remux = RemuxWorkspace(configuration: loaded, directories: directories.remux)
         remux.session = session
@@ -137,10 +138,7 @@ import DoviRemuxerCore
         let current = temp ? try? remux.directories.workingDirectory : remux.directories.outputDirectory ?? remux.items.first?.url.deletingLastPathComponent()
         if let url = NSOpenPanel.chooseDirectory(from: current) {
             if temp { remux.tempPath = url.path }
-            else {
-                remux.outputPath = url.path
-                if configuration.rememberOutputDirectory { remux.directories.rememberOutput() }
-            }
+            else { remux.outputPath = url.path }
         }
     }
     func cancel() { status = localized("Cancelling reading…"); runner?.cancel() }
@@ -177,7 +175,16 @@ import DoviRemuxerCore
         settingsReloadError = nil
         return unreadable != nil
     }
+    /// Uses the first valid settings, also when they are corrected after launch. The directory then stays until relaunch.
+    private func configureStorage() {
+        guard !storageReady else { return }
+        do {
+            try AppDataStorage.configure(configuration.storage.appDataDirectories)
+            storageReady = true; storageSetupError = nil
+        } catch { storageSetupError = error }
+    }
     private func reloadTools() async {
+        configureStorage()
         if let storageSetupError { toolError = storageSetupError.localizedDescription; return }
         let id = UUID(), runner = ToolRunner(), previous = tools, configuration = configuration
         checkingTools = true

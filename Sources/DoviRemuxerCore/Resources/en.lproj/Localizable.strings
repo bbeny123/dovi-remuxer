@@ -833,7 +833,6 @@
 "Invalid plot range or target." = "Invalid plot range or target.";
 "Invalid prepared MKV track type, codec or order." = "Invalid prepared MKV track type, codec or order.";
 "Invalid sample length." = "Invalid sample length.";
-"Invalid sample range or FPS." = "Invalid sample range or FPS.";
 "Invalid scene cut frame: %@." = "Invalid scene cut frame: %@.";
 "Invalid scene cut range: %@." = "Invalid scene cut range: %@.";
 "Invalid set of transfer levels." = "Invalid set of transfer levels.";
@@ -1044,7 +1043,7 @@
 "Mux" = "Mux";
 "Mux MKV" = "Mux MKV";
 "N/A" = "N/A";
-"Names a movie and its subfolder “Movie (2024)” when the source name has a release year. The metadata title stays without it. Applies to newly added sources." = "Names a movie and its subfolder “Movie (2024)” when the source name has a release year. The metadata title stays without it. Applies to newly added sources.";
+"Names a movie and its subfolder “Movie (2024)” when the source name has a release year. The metadata title stays without it." = "Names a movie and its subfolder “Movie (2024)” when the source name has a release year. The metadata title stays without it.";
 "Names and metadata" = "Names and metadata";
 "Names are clean." = "Names are clean.";
 "Names match." = "Names match.";
