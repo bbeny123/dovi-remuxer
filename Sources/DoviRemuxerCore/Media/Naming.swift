@@ -112,7 +112,7 @@ public enum Subtitles {
         var insertion: String.Index
         var flags = Set<String>()
     }
-    private static let suffixFlags: Set<String> = ["forced", "sdh", "cc", "commentary", "description", "vi", "hi"]
+    private static let suffixFlags: Set<String> = ["forced", "default", "sdh", "cc", "commentary", "description", "vi", "hi"]
 
     private static func languageTag(_ token: String) -> (code: String, label: String)? {
         let code = Language.canonical(token)
@@ -139,10 +139,10 @@ public enum Subtitles {
             if suffix.language == nil {
                 // Try a compound language tag before interpreting its region as a separate token.
                 for start in max(1, index - 2)...index {
+                    let primary = stem[words[start]]
+                    // Keep release markers outside the language suffix.
+                    if primary == "DV" { continue }
                     if start < index {
-                        let primary = stem[words[start]]
-                        // Keep release markers outside the language suffix.
-                        if primary == "DV" { continue }
                         if primary == "SD", start + 1 == index, languageTag(token) != nil { continue }
                         // Keep HI/VI as flags before a separate language, while allowing tags such as hi-IN.
                         if suffixFlags.contains(word(start)), languageTag(token) != nil,

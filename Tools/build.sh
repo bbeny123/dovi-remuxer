@@ -57,7 +57,7 @@ build_args=(
 if [[ "$build_configuration" == release ]]; then
     build_args+=(-debug-info-format none -Xlinker -x)
     swift build "${build_args[@]}" --product dovi_remuxer
-    swift build "${build_args[@]}" --product DoviRemuxerProcess
+    swift build "${build_args[@]}" --product dovi_remuxer_process
 else
     mkdir -p "$build_root/localization"
     build_args+=(
@@ -94,7 +94,7 @@ resources="$staged_app/Contents/Resources"
 core_bundle="DoviRemuxer_DoviRemuxerCore.bundle"
 mkdir -p "$executables" "$resources"
 cp "$bin_dir/dovi_remuxer" "$executables/"
-cp "$bin_dir/DoviRemuxerProcess" "$executables/dovi_remuxer_process"
+cp "$bin_dir/dovi_remuxer_process" "$executables/"
 cp "$repo_dir/Resources/AppIcon.icns" "$resources/"
 cp -R "$bin_dir/$core_bundle" "$resources/"
 cp "$repo_dir/Tools/Info.plist" "$app_plist"
@@ -108,7 +108,6 @@ for localization in "$resources/$core_bundle/"*.lproj; do
 done
 codesign --force --sign - "$executables/dovi_remuxer_process"
 codesign --force --sign - "$staged_app"
-cp "$bin_dir/DoviRemuxerProcess" "$bin_dir/dovi_remuxer_process"
 
 if [[ -e "$app" || -L "$app" ]]; then
     mkdir "$stage/previous"

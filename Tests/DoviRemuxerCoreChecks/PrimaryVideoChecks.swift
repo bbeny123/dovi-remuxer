@@ -47,8 +47,9 @@ func checkPrimaryVideo(_ root: URL) throws {
     }
     try expect(frameCount == 4 && frameCommands.withLock { $0.isEmpty },
                "Frame count reuses the full probe and selects the movie rather than its one-frame cover")
-    try expect(try warmedService.videoFrameCount(source, sampleSeconds: 0.1, fps: 24, runner: runner) == 3,
-               "Sample frame count still rounds up and clips to the complete movie")
+    try expect(try warmedService.videoFrameCount(source, firstFrames: 3, runner: runner) == 3
+               && warmedService.videoFrameCount(source, firstFrames: 9, runner: runner) == 4,
+               "Sample frame count clips to the complete movie")
     let extraction = RPUService(tools: tools, temp: folder.appendingPathComponent("extraction"))
     try expect(try extraction.videoFrameCount(source, runner: runner) == 4, "Frame count excludes the attached cover")
     let extracted = try extraction.extract(source, persistIntermediate: false, runner: runner)

@@ -110,7 +110,8 @@ func checkAudioNames() throws {
         ("DTS XLL X IMAX", 8, "L R C LFE Ls Rs Lb Rb", "DTS:X IMAX 7.1"),
         ("DTS XLL X", 8, "L R C LFE Ls Rs Lb Rb", "DTS:X 7.1"),
         ("DTS XLL", 6, "L R C LFE Ls Rs", "DTS-HD MA 5.1"),
-        ("DTS-ES", 7, "L R C LFE Ls Rs Cb", "DTS-ES 6.1"),
+        ("DTS ES XLL", 7, "L R C LFE Ls Rs Cb", "DTS-HD MA 6.1"),
+        ("DTS ES", 7, "L R C LFE Ls Rs Cb", "DTS-ES 6.1"),
         ("DTS", 6, "L R C LFE Ls Rs", "DTS 5.1"),
         ("MLP FBA 16-ch", 8, "L R C LFE Ls Rs Lb Rb", "TrueHD Atmos 7.1"),
         ("MLP FBA", 6, "L R C LFE Ls Rs", "TrueHD 5.1"),
@@ -161,7 +162,7 @@ func checkSubtitleNames() throws {
     }
     try expect(!matchesSubtitle("Example.Film2.pol", "Example Film"), "title boundary")
     try expect(matchesSubtitle("Film.[Cut].eng", "Film [Cut]"), "regex metacharacters are literal")
-    for name in ["Film.pol.forced.srt", "Film-FORCED.pl.srt", "Film.FORCED.pol.srt"] {
+    for name in ["Film.pol.forced.srt", "Film.pol.forced.default.srt", "Film-FORCED.pl.srt", "Film.FORCED.pol.srt"] {
         let track = Subtitles.track(at: URL(fileURLWithPath: "/" + name))
         try expect(track.language == "pol" && track.forced, "language and forced are independent: \(name)")
     }
@@ -173,7 +174,7 @@ func checkSubtitleNames() throws {
     // The language, flags and release name must survive the "Edited" copy.
     for (source, stem, language) in [
         ("The Devil Wears Prada 2.pl.srt", "The Devil Wears Prada 2.Edited.pl", "pol"),
-        ("Film.srt", "Film.Edited", "und"), ("Film.1080p.srt", "Film.1080p.Edited", "und"),
+        ("Film.srt", "Film.Edited", "und"), ("Film.DV.srt", "Film.DV.Edited", "und"), ("Film.1080p.srt", "Film.1080p.Edited", "und"),
         ("Film.POL.forced.srt", "Film.Edited.POL.forced", "pol"), ("Film.forced.pl.srt", "Film.Edited.forced.pl", "pol"),
         ("Film.pt-BR.sdh.srt", "Film.Edited.pt-BR.sdh", "por"), ("Film.en.sdh.track-2.srt", "Film.Edited.en.sdh.track-2", "eng"),
         ("Film.hi.srt", "Film.Edited.hi", "hin"), ("Film.en.hi.srt", "Film.Edited.en.hi", "eng"), ("Film.vi.forced.srt", "Film.Edited.vi.forced", "vie"),
@@ -190,7 +191,7 @@ func checkSubtitleNames() throws {
     }
     try expect(Language.filenameCode("../../outside") == "und", "invalid language metadata cannot become an output path")
 
-    for (code, expected) in [("pol", "pl"), ("eng", "en"), ("ger", "de"), ("fre", "fr"), ("cze", "cs"), ("dut", "nl"), ("chi", "zh"), ("ukr", "uk"), ("pl", "pl"), ("und", "und"), ("fil", "fil")] {
+    for (code, expected) in [("pol", "pl"), ("eng", "en"), ("ger", "de"), ("fre", "fr"), ("cze", "cs"), ("dut", "nl"), ("chi", "zh"), ("ukr", "uk"), ("pl", "pl"), ("und", "und"), ("fil", "fil"), ("no", "no"), ("nob", "nb"), ("jp", "ja"), ("esp", "es")] {
         try expect(Language.filenameCode(code) == expected, "sidecar language code: \(code)")
     }
 }

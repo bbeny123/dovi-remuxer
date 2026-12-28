@@ -4,10 +4,10 @@ public enum AudioTrackName {
         let format = format.uppercased()
         let name: String
         switch format {
-        case let value where value.contains("DTS-UHD") || value.contains("DTS XLL X IMAX"): name = "DTS:X IMAX"
-        case let value where value.contains("DTS XLL X"): name = "DTS:X"
-        case let value where value.contains("DTS XLL"): name = "DTS-HD MA"
-        case let value where value.contains("DTS-ES"): name = "DTS-ES"
+        case let value where value.contains("DTS-UHD") || value.contains("XLL X IMAX"): name = "DTS:X IMAX"
+        case let value where value.contains("XLL X"): name = "DTS:X"
+        case let value where value.contains("XLL"): name = "DTS-HD MA"
+        case let value where value.contains("DTS ES"): name = "DTS-ES"
         case let value where value.contains("DTS"): name = "DTS"
         case let value where value.contains("MLP FBA 16-CH"): name = "TrueHD Atmos"
         case let value where value.contains("MLP FBA") || value.contains("TRUEHD"): name = "TrueHD"

@@ -165,9 +165,8 @@ public struct Attachment: Codable, Hashable, Identifiable, Sendable {
 }
 
 public enum Language {
-    private static let aliases = ["pl": "pol", "en": "eng", "de": "deu", "ger": "deu",
-        "fr": "fra", "fre": "fra", "es": "spa", "esp": "spa", "it": "ita", "ja": "jpn",
-        "jp": "jpn", "ko": "kor", "pt": "por", "ru": "rus", "zh": "zho", "chi": "zho"]
+    // Unofficial codes that Locale does not know.
+    private static let aliases = ["esp": "spa", "jp": "jpn"]
     public static func canonical(_ value: String) -> String {
         let value = value.lowercased().split(separator: "-").first.map(String.init) ?? "und"
         if let alias = aliases[value] { return alias }
@@ -179,8 +178,7 @@ public enum Language {
     public static func filenameCode(_ value: String) -> String {
         let code = canonical(value)
         guard (2...3).contains(code.count), code.unicodeScalars.allSatisfy({ (97...122).contains($0.value) }) else { return "und" }
-        let identifier = Locale.canonicalLanguageIdentifier(from: code)
-        return Locale.LanguageCode(identifier).identifier(.alpha2) ?? code
+        return Locale.LanguageCode(code).identifier(.alpha2) ?? code
     }
     public static func name(_ code: String) -> String {
         let code = canonical(code)

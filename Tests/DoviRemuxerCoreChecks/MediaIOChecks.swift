@@ -156,10 +156,8 @@ func checkFrameCountReuse(_ root: URL, source: URL, donor: URL, tools: Tools) th
     do { _ = try short.extract(base, sampleSeconds: 0.125, fps: 24, runner: runner); throw DoviRemuxerError("Unexpected RPU") }
     catch is NoRPUMetadata { }
     commands.withLock { $0.removeAll() }
-    // Stream copy can include B-frame reorder packets past the requested timestamp.
-    let boundedCount = try short.videoFrameCount(base, sampleSeconds: 0.125, fps: 24, runner: runner, log: capture)
-    try expect((3..<12).contains(boundedCount) && commands.withLock { $0.isEmpty },
-               "a sample-only negative extraction records only the bounded sample count")
+    try expect(try short.videoFrameCount(base, runner: runner, log: capture) == 12 && commands.withLock { $0.isEmpty },
+               "a short sample without RPU keeps the known full frame count")
     let invalidDonor = root.appendingPathComponent("unreadable-donor.bin")
     try Data("not RPU".utf8).write(to: invalidDonor)
     options.sync = .auto; options.remux.sampleSeconds = nil

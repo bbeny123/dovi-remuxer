@@ -6,6 +6,9 @@ func checkAnalysis() throws {
     try expect(plotSummary.plotTargets(.l2) == [100, 600, 1000], "L2 targets are parsed, sorted and deduplicated independently of L8")
     try expect(plotSummary.plotTargets(.l8) == [300, 1000] && plotSummary.plotTargets(.saturation) == [300, 1000]
                && plotSummary.plotTargets(.hue) == [300, 1000], "All L8 plot types use the RPU's L8 targets")
+    for (layers, layer) in [("FEL", "FEL"), ("MEL", "MEL"), ("FEL, MEL", "FEL")] {
+        try expect(try RPUSummary(text: "Frames: 1\nProfile: 7 (\(layers))").enhancementLayer == layer, "DV7 layer: \(layers)")
+    }
     let noTrims = try RPUSummary(text: "Frames: 1\nProfile: 8\nL2 trims: N/A\nL8 trims: ")
     try expect(noTrims.plotTargets(.l1).isEmpty && noTrims.plotTargets(.l2).isEmpty && noTrims.plotTargets(.l8).isEmpty,
                "Absent trim metadata exposes no target plots and L1 has no nit target")

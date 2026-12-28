@@ -48,7 +48,7 @@ public struct RPUSummary: Codable, Sendable {
             throw DoviRemuxerError(localized("Invalid dovi_tool info summary."))
         }
         self.frames = frames; self.profile = profile
-        enhancementLayer = value.contains("(FEL)") ? "FEL" : value.contains("(MEL)") ? "MEL" : nil
+        enhancementLayer = ["FEL", "MEL"].first { value.contains($0) }
         self.text = lines.filter { !$0.isEmpty && $0 != "Parsing RPU file..." && $0 != "Summary:" }.joined(separator: "\n")
     }
     public var profileName: String { "DV \(profile)" + (enhancementLayer.map { " " + $0 } ?? "") }
@@ -183,31 +183,20 @@ public final class RPUService: @unchecked Sendable {
         if let full = try existingOriginal(source, outputDirectory: outputDirectory, runner: runner, log: log) { return full }
         return try extract(source, sampleSeconds: 2, outputDirectory: outputDirectory, runner: runner, log: log)
     }
-    public func videoFrameCount(_ source: URL, sampleSeconds: Double? = nil, fps: Double = MediaTime.defaultFPS,
+    public func videoFrameCount(_ source: URL, firstFrames: Int? = nil,
                                 runner: ToolRunner, log: @escaping LogSink = { _ in }) throws -> Int {
-        try videoFrameCount(source, sample: RPUSample(seconds: sampleSeconds, fps: fps), runner: runner, log: log)
-    }
-
-    func videoFrameCount(_ source: URL, sample: RPUSample?, runner: ToolRunner, log: @escaping LogSink) throws -> Int {
         try runner.checkCancellation()
-        let target: Int?
-        if case .duration(let seconds, let fps, _) = sample {
-            guard seconds.isFinite, seconds > 0, fps.isFinite, fps > 0, seconds * fps < Double(Int.max) else {
-                throw DoviRemuxerError(localized("Invalid sample range or FPS."))
-            }
-            target = Int(ceil(seconds * fps))
-        } else { target = sample?.frames }
         let dataLease = try AppDataStorage.lease(source)
         defer { withExtendedLifetime(dataLease) {} }
         let stamp = try FileStamp(source)
-        let scope = Self.extractionScope(source, sample: sample)
+        let scope = Self.extractionScope(source, sample: firstFrames.map(RPUSample.firstFrames))
         if let count = lock.withLock({ frameCounts[stamp.key + scope] }) { return count }
         let folder = try AppDataStorage.directory(source: source, kind: "frame-count-" + scope)
         if let data = try? Data(contentsOf: folder.appendingPathComponent("frame-count.json")),
            let saved = try? JSONDecoder().decode(SavedFrameCount.self, from: data), saved.source == stamp, saved.frames > 0 {
             lock.withLock { frameCounts[stamp.key + scope] = saved.frames }; return saved.frames
         }
-        if let target { return min(try videoFrameCount(source, sample: nil, runner: runner, log: log), target) }
+        if let firstFrames { return min(try videoFrameCount(source, runner: runner, log: log), firstFrames) }
         let data = try tools.metadata.read(source, query: .video, tools: tools, runner: runner, log: log)
         let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
         let dualTrack = DualTrackDV7.read(object, source: source)
@@ -223,7 +212,7 @@ public final class RPUService: @unchecked Sendable {
             + ["-i", source.path, "-map", "0:V:0", "-c:v", "copy", "-f", "null", "-"])
         let counted = try runCountingFrames(command, source: source, stage: localized("Frame count"), sample: false, runner: runner, log: log)
         guard let frames = counted.frames else { throw VideoScanRequired() }
-        try rememberFrameCount(source, stamp: counted.stamp, seconds: nil, frames: frames)
+        try rememberFrameCount(source, stamp: counted.stamp, frames: frames)
         return frames
     }
     func runCountingFrames(_ command: ToolCommand, source: URL, stage: String, sample: Bool,
@@ -235,12 +224,9 @@ public final class RPUService: @unchecked Sendable {
         }
         return (counter.frames, stamp)
     }
-    func rememberFrameCount(_ source: URL, stamp: FileStamp, seconds: Double?, fps: Double = MediaTime.defaultFPS, frames: Int?) throws {
-        try rememberFrameCount(source, stamp: stamp, scope: Self.extractionScope(source, sample: RPUSample(seconds: seconds, fps: fps)), frames: frames)
-    }
-
-    private func rememberFrameCount(_ source: URL, stamp: FileStamp, scope: String, frames: Int?) throws {
+    func rememberFrameCount(_ source: URL, stamp: FileStamp, firstFrames: Int? = nil, frames: Int?) throws {
         guard let frames, frames > 0 else { return }
+        let scope = Self.extractionScope(source, sample: firstFrames.map(RPUSample.firstFrames))
         guard try FileStamp(source) == stamp else { throw DoviRemuxerError(localized("Input changed while extracting RPU.")) }
         let lease = try TemporarySourceLease(input: source, root: temp, createDirectory: false)
         defer { withExtendedLifetime(lease) {} }
@@ -563,8 +549,9 @@ public final class RPUService: @unchecked Sendable {
                 let intermediate = frames.map { _ in files[0].appendingPathExtension("lookahead") }
                 defer { if let intermediate { try? FileManager.default.removeItem(at: intermediate) } }
                 func rememberSampleFrameCount() throws {
+                    guard sample?.seconds == nil else { return }
                     let count = counter.frames.map { min($0, frames ?? $0) }
-                    try rememberFrameCount(source, stamp: sourceStamp, scope: scope, frames: count)
+                    try rememberFrameCount(source, stamp: sourceStamp, firstFrames: frames, frames: count)
                 }
                 let extract = Self.extractionCommand(input: extractionInput?.path ?? "-", output: intermediate ?? files[0], tools: tools)
                 do {

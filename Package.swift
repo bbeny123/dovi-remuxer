@@ -9,7 +9,7 @@ let package = Package(
         .executable(name: "dovi_remuxer", targets: ["DoviRemuxerApp"])
     ],
     targets: [
-        .executableTarget(name: "DoviRemuxerProcess"),
+        .executableTarget(name: "dovi_remuxer_process", path: "Sources/DoviRemuxerProcess"),
         .target(name: "DoviRemuxerCore", resources: [.process("Resources")]),
         .executableTarget(name: "DoviRemuxerIntegrationDriver", dependencies: ["DoviRemuxerCore"], path: "Tests/DoviRemuxerIntegrationDriver"),
         .executableTarget(name: "DoviRemuxerApp", dependencies: ["DoviRemuxerCore"]),

@@ -18,7 +18,8 @@ public struct FileStamp: Codable, Hashable, Sendable {
         identity = (values[.systemFileNumber] as? NSNumber).map { "\(volume ?? "unknown"):\($0)" }
     }
     func matchesMovedFile(_ original: FileStamp) -> Bool {
-        identity == original.identity && size == original.size && modified == original.modified
+        // exFAT gives an empty file a new number when it is renamed.
+        (identity == original.identity || size == 0) && size == original.size && modified == original.modified
     }
     public var key: String { Self.hash("\(path)|\(size)|\(modified.timeIntervalSince1970)|\(identity ?? "")") }
     public static func hash(_ text: String) -> String {

@@ -238,8 +238,8 @@ extension ExportJob {
                 try layerState.save(bytes > 0)
             }
             // The EL/RPU output of a full Profile 7 source carries one packet per picture.
-            if !inspectLayers, rpu != nil || countVideoFrames {
-                try service.rememberFrameCount(input, stamp: inputStamp, seconds: rpuSeconds, frames: counter.frames)
+            if rpuSeconds == nil, !inspectLayers, rpu != nil || countVideoFrames {
+                try service.rememberFrameCount(input, stamp: inputStamp, frames: counter.frames)
             }
             if let rpu {
                 if absent.absent {
@@ -248,9 +248,9 @@ extension ExportJob {
                 }
                 let summary = try service.summary(rpu, runner: runner, log: log)
                 rpuSummary = summary
-                if inspectLayers, plan.isDV7MKV {
+                if rpuSeconds == nil, inspectLayers, plan.isDV7MKV {
                     // Progress counts the EL probe; DV7 has one RPU per picture.
-                    try service.rememberFrameCount(input, stamp: inputStamp, seconds: rpuSeconds, frames: summary.frames)
+                    try service.rememberFrameCount(input, stamp: inputStamp, frames: summary.frames)
                 }
             }
             return true
@@ -316,8 +316,8 @@ extension ExportJob {
                                                                           directInput: video.file, runner: runner, log: log)
                                 let summary = try copyRPU(extracted, to: rpu, workspace: workspace)
                                 rpuSummary = summary
-                                if hevc[.combined] != nil {
-                                    try service.rememberFrameCount(input, stamp: inputStamp, seconds: rpuSeconds, frames: summary.frames)
+                                if rpuSeconds == nil, hevc[.combined] != nil {
+                                    try service.rememberFrameCount(input, stamp: inputStamp, frames: summary.frames)
                                 }
                                 copiedFrom = extracted
                                 if rpuSeconds == nil { embedded = service.isFullExtraction(extracted, from: input) }

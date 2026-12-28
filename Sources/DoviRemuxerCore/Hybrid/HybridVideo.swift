@@ -286,7 +286,7 @@ extension HybridJob {
             let sampling = plan.options.remux.sampleSeconds != nil
             let counted = try service.runCountingFrames(ToolCommand(tools["ffmpeg"], ["-v", "error", "-nostdin"] + FFmpegProgress.arguments + args),
                                                         source: plan.base, stage: stage, sample: sampling, runner: runner, log: log)
-            if !sampling, frames == nil { try service.rememberFrameCount(plan.base, stamp: counted.stamp, seconds: nil, frames: counted.frames) }
+            if !sampling, frames == nil { try service.rememberFrameCount(plan.base, stamp: counted.stamp, frames: counted.frames) }
         }
         if let timing {
             try VideoTimestamps.convertFrameCRC(timing, expectedFrames: frameCount, offset: timeline?.extractionOrigin ?? 0)

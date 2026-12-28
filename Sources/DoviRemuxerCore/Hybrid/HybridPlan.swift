@@ -314,7 +314,7 @@ extension HybridPlan {
         else if let videoSampleFrames { frameCount = videoSampleFrames }
         else {
             let count: Int
-            do { count = try service.videoFrameCount(base, sample: sampling.basePrefix, runner: runner, log: log) }
+            do { count = try service.videoFrameCount(base, firstFrames: sampling.basePrefix?.frames, runner: runner, log: log) }
             catch is VideoScanRequired where allowExtraction { count = try service.countVideoFrames(base, runner: runner, log: log) }
             frameCount = min(count, sampleLimit ?? count)
         }
