@@ -65,6 +65,17 @@ func checkToolDeadlines() throws {
     } catch let error as ToolFailure {
         try expect(error.localizedDescription.contains("yes (13), false (1)"), "A pipeline error names every failed tool")
     }
+    let shell = URL(fileURLWithPath: "/bin/sh")
+    do {
+        _ = try ToolRunner(timeout: 5).pipeline([
+            ToolCommand(shell, ["-c", "echo 'Error writing: Broken pipe' >&2; exit 1"]),
+            ToolCommand(URL(fileURLWithPath: "/bin/bash"), ["-c", "echo '[out#0 @ 0x1] Error muxing: No space left on device' >&2; echo 'Error closing file' >&2; exit 1"])
+        ], job: "Failure check", stage: "Pipe")
+        throw DoviRemuxerError("A failed pipeline was accepted")
+    } catch let error as ToolFailure {
+        try expect(error.localizedDescription.hasSuffix(". Error muxing: No space left on device"),
+                   "A tool error ends with its cause, not with the broken pipe that follows: \(error.localizedDescription)")
+    }
     let release = FileManager.default.temporaryDirectory.appendingPathComponent("live-output-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: release) }
     _ = try ToolRunner(timeout: 5).run(ToolCommand(URL(fileURLWithPath: "/bin/sh"), ["-c",

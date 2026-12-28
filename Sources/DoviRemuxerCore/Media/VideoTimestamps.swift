@@ -24,8 +24,25 @@ enum VideoTimestamps {
         }
     }
 
+    /// A video cut at an open GOP begins with frames that depend on the missing part. Their RPU remains, but they cannot be decoded.
+    static func validateDecodableStart(_ source: URL, tools: Tools, runner: ToolRunner, log: @escaping LogSink) throws {
+        let data = try runner.run(ToolCommand(tools["ffprobe"], ["-v", "error", "-select_streams", "V:0", "-read_intervals", "%+#8", "-show_packets", "-show_frames",
+            "-show_entries", "packet=pts:frame=pts", "-of", "json", source.path]), job: source.lastPathComponent, stage: LogStage.metadata, source: source, capture: true, log: log)
+        let entries = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["packets_and_frames"] as? [[String: Any]] ?? []
+        func first(_ type: String) -> Int64? { entries.filter { $0["type"] as? String == type }.compactMap { $0["pts"] as? Int64 }.min() }
+        if let packet = first("packet"), let frame = first("frame"), packet < frame {
+            throw DoviRemuxerError(localized("Base starts with frames that cannot be decoded after a cut. Use the untrimmed source."))
+        }
+    }
+
+    // MKV has no decoding times. FFmpeg's guess can go backwards after a cut at an open GOP, which stops the muxer.
+    /// Keeps valid decoding times. Only frames that cannot be decoded after such a cut may move.
+    static let increasingDTS = "setts=pts=PTS:dts='if(N,max(DTS,PREV_OUTDTS+1),DTS)'"
+    /// framecrc needs only presentation times. These decoding times always increase and precede them.
+    static let presentationOnly = ["-bsf:v", "setts=pts=PTS:dts=N-1000000000", "-f", "framecrc"]
+
     static func frameCRCArguments(_ output: URL) -> [String] {
-        ["-map", "0:V:0", "-c:v", "copy", "-f", "framecrc", output.path]
+        ["-map", "0:V:0", "-c:v", "copy"] + presentationOnly + [output.path]
     }
     // framecrc reports actual presentation timestamps. Sorting puts B-frames in presentation order.
     static func convertFrameCRC(_ file: URL, to output: URL? = nil, rawFPS: Double? = nil, expectedFrames: Int? = nil, offset: Double = 0) throws {
@@ -74,6 +91,7 @@ enum VideoTimestamps {
 struct VideoTimeline {
     var copyTimestamps = false
     var extractionOrigin: Double = 0
+    /// Presentation time of the frame a muxer puts at zero in a prepared video: mkvmerge the first shown, FFmpeg the first keyframe.
     var videoStart: Double = 0
     /// Presentation time of RPU frame zero. In a video cut at an open GOP it precedes the first keyframe.
     var firstFrame: Double = 0
@@ -106,7 +124,8 @@ struct VideoTimeline {
         let isTransport = formatName == "mpegts"
         // Keep FFmpeg's correction of TS discontinuities, which also rebases a video-only read to its start.
         let extractionOrigin = isTransport ? videoStart : (sample ? formatStart : 0)
-        var timeline = VideoTimeline(copyTimestamps: !isTransport, extractionOrigin: extractionOrigin, videoStart: videoStart, firstFrame: min(firstFrame, videoStart))
+        var timeline = VideoTimeline(copyTimestamps: !isTransport, extractionOrigin: extractionOrigin, firstFrame: min(firstFrame, videoStart))
+        timeline.videoStart = output == .mp4 ? videoStart : timeline.firstFrame
         // MKV keeps Matroska timestamps. For TS it subtracts the transport origin.
         // FFmpeg with TS and mkvmerge with MP4 instead use the first selected track.
         let usesSelectedTracks = output == .mp4 ? isTransport : formatName.split(separator: ",").contains("mp4")

@@ -405,7 +405,7 @@ struct RemuxRPUJob {
                 }
             }
             if (try? FileStamp(injected)) == injectedFiles[0] { try workspace.removeTemporary(injected) }
-            return PreparedVideo(video: videoFiles[0], timestamps: nil, offset: start, temporary: [prepared] + workingTimestamps)
+            return PreparedVideo(video: videoFiles[0], timestamps: nil, offset: start + timeline.videoStart - timeline.firstFrame, temporary: [prepared] + workingTimestamps)
         }
         return PreparedVideo(video: injectedFiles[0], timestamps: timing, offset: 0, temporary: [injected] + workingTimestamps)
     }
@@ -506,7 +506,7 @@ struct RemuxRPUJob {
         if let pair = video.dualTrackDV7, let enhancement {
             args += ["-map", "0:\(pair.enhancement)", "-c:v", "copy", "-f", "hevc", enhancement.path]
         }
-        args += stream + ["-f", "framecrc", timestamps.path]
+        args += stream + VideoTimestamps.presentationOnly + [timestamps.path]
         var frames: Int?
         if let (service, output) = extractingRPU {
             let rpu = try service.extractOriginalWhileCopyingVideo(video.source, outputDirectory: output, ffmpegCopy: args,

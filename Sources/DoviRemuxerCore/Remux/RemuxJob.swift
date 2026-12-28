@@ -34,7 +34,7 @@ public final class RemuxJob: Sendable {
             let timeline = try VideoTimeline.read(video: replaced, remainingTracks: original.chosen, output: initialPlan.format,
                                                   sample: original.options.sampleSeconds != nil, clipsSubtitles: initialPlan.clipsMKVSubtitles,
                                                   tools: tools, runner: runner, log: log)
-            request.options.sourceOffsets[added.source.resolvingSymlinksInPath().path] = max(0, timeline.firstFrame - timeline.muxOrigin)
+            request.options.sourceOffsets[added.source.resolvingSymlinksInPath().path] = max(0, timeline.videoStart - timeline.muxOrigin)
             request.options.replacementSourceOffset = timeline.sourceOffset
         }
         var rebuildsMKVVideo = initialPlan.rebuildsMKVVideo
@@ -200,6 +200,7 @@ public final class RemuxJob: Sendable {
                     let prefix = ApplicationIdentity.writingApplication + " + "
                     let label = existing.hasPrefix(prefix) ? existing : prefix + existing
                     var arguments = [partial.path, "--edit", "info", "--set", "writing-application=" + label]
+                    if plan.setsTitleAfterMux { arguments += ["--set", "title=" + plan.request.options.title] }
                     if let duration = execution.mkvDefaultDuration {
                         arguments += ["--edit", "track:v1"] + duration.editArguments
                     }
@@ -222,7 +223,7 @@ public final class RemuxJob: Sendable {
                     checkpoint.editingMetadata = true
                     try save()
                     _ = try runner.run(edit, job: plan.output.lastPathComponent, stage: localized("Writing application"), source: plan.output, log: log)
-                    guard try writingApplication(partial, defaultDuration: execution.mkvDefaultDuration, log: log) == label else {
+                    guard try writingApplication(partial, edited: true, defaultDuration: execution.mkvDefaultDuration, log: log) == label else {
                         throw DoviRemuxerError(localized("Output did not preserve the writing application."))
                     }
                     checkpoint.muxed = try FileStamp(partial)
@@ -385,7 +386,7 @@ public final class RemuxJob: Sendable {
         }
         let mkvTitle = try plan.format == .mkv ? RemuxMKVMetadata.properties(url, tools: tools, runner: runner, log: log)["title"] as? String : nil
         let title = plan.format == .mkv ? mkvTitle : tags["title"]
-        guard (title ?? "") == plan.request.options.title else { throw DoviRemuxerError(localized("Output did not preserve the title.")) }
+        guard (title ?? "") == plan.request.options.title || plan.setsTitleAfterMux && title == nil else { throw DoviRemuxerError(localized("Output did not preserve the title.")) }
         guard try FileStamp(url).size > 0 else { throw DoviRemuxerError(localized("Empty remux output.")) }
         guard plan.format == .mkv else { return false }
         let staleGlobalTitle = tags.contains { key, value in
@@ -397,8 +398,8 @@ public final class RemuxJob: Sendable {
             return tags.contains { key, value in key.uppercased() == "TITLE" && (key != "title" || value != track.title) }
         }
     }
-    private func writingApplication(_ url: URL, defaultDuration: RemuxMKVMetadata.DefaultDuration? = nil, log: @escaping LogSink) throws -> String {
-        let document = try RemuxMKVMetadata.identify(url, tools: tools, runner: runner, log: log)
+    private func writingApplication(_ url: URL, edited: Bool = false, defaultDuration: RemuxMKVMetadata.DefaultDuration? = nil, log: @escaping LogSink) throws -> String {
+        let document = try RemuxMKVMetadata.identify(url, edited: edited, tools: tools, runner: runner, log: log)
         if let defaultDuration {
             guard let video = RemuxMKVMetadata.videoTracks(document).first?["properties"] as? [String: Any],
                   (video["default_duration"] as? Int64) == defaultDuration.nanoseconds else {

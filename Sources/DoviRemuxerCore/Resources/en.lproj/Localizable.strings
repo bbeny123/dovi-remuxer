@@ -197,6 +197,7 @@
 "Base has no RPU. Use the full donor RPU or choose a Dolby Vision base." = "Base has no RPU. Use the full donor RPU or choose a Dolby Vision base.";
 "Base is Profile 7, but the output RPU uses a different profile. Video output keeps the base layer and removes the enhancement layer (FEL/MEL)." = "Base is Profile 7, but the output RPU uses a different profile. Video output keeps the base layer and removes the enhancement layer (FEL/MEL).";
 "Base only" = "Base only";
+"Base starts with frames that cannot be decoded after a cut. Use the untrimmed source." = "Base starts with frames that cannot be decoded after a cut. Use the untrimmed source.";
 "Base timestamps" = "Base timestamps";
 "Base, otherwise Donor" = "Base, otherwise Donor";
 "Batch · %@" = "Batch · %@";

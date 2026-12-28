@@ -54,7 +54,9 @@ private let checkGroups: [(name: String, needsSample: Bool, run: @Sendable (URL,
         try checkRemuxSubtitleRules(folder)
         try checkRemuxTruncatedSource(folder)
         try checkIncompleteReads(folder)
+        try checkRemuxOnHFSPlus(folder)
     }),
+    ("open-gop", false, { folder, _ in try checkOpenGOPCut(folder) }),
     ("hybrid-generate", false, { folder, _ in try checkHybridGenerate(fixtureDirectory(in: folder.path, prefix: "hybrid-generate-")) }),
     ("hybrid-results", false, { folder, _ in try checkHybridResults(folder) }),
     ("remux-results", false, { folder, _ in try checkRemuxResults(folder) }),

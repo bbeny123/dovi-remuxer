@@ -452,16 +452,15 @@ extension HybridJob {
         request.options.videoTimestamps = timestamps.map { URL(fileURLWithPath: $0.path) }
         if let timeline {
             request.options.replacementSourceOffset = timeline.sourceOffset
-            let start = firstPTS - timeline.muxOrigin
             if isMP4 {
-                request.options.replacementVideoOffset = start
+                request.options.replacementVideoOffset = timeline.videoStart - timeline.muxOrigin
             } else if !preserveTiming {
                 // Prepared CFR video starts at zero. Borrowed Matroska may already have an offset.
                 let inputStart = if isMKV && muxVideo == video && metadata.baseVideoStart == nil {
                     try VideoTimeline.read(video: request.tracks[0], remainingTracks: [], output: .mkv, sample: false, clipsSubtitles: false,
                                            tools: tools, runner: runner, log: log).videoStart
                 } else { 0.0 }
-                request.options.sourceOffsets[muxVideo.resolvingSymlinksInPath().path] = start - inputStart
+                request.options.sourceOffsets[muxVideo.resolvingSymlinksInPath().path] = firstPTS - timeline.muxOrigin - inputStart
             }
         }
         let recovery = try RemuxRecovery(request.plan(), additionalInputs: workspace.inputStamps + muxInputs + [timestamps].compactMap { $0 })

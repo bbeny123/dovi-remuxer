@@ -87,6 +87,7 @@ extension GenerateJob {
                 return (output, frames, stamp, bl)
             }
         }
+        try VideoTimestamps.validateDecodableStart(plan.source, tools: tools, runner: runner, log: log)
         var encoding = ["-c:v", plan.options.encoder.codec, "-profile:v", String(profile)]
         if plan.options.encoder == .software { encoding += ["-qscale:v", "4", "-vendor", "apl0", "-pix_fmt", profile >= 4 ? "yuva444p10le" : "yuv422p10le"] }
         encoding += ["-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-an", "-map_chapters", "-1", "-map_metadata", "-1",

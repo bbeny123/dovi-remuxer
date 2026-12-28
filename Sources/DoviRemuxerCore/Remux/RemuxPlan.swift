@@ -257,6 +257,8 @@ public struct RemuxPlan: Equatable, Sendable {
         }
         return sources
     }
+    /// mkvmerge reads any argument that starts with @ as an options file.
+    var setsTitleAfterMux: Bool { format == .mkv && request.options.title.hasPrefix("@") }
     public var inputFiles: [URL] {
         sources + (fixesRPU && request.options.rpu.l5 == .file ? [request.options.rpu.l5File].compactMap { $0 } : [])
             + [request.options.videoTimestamps].compactMap { $0 }
@@ -267,7 +269,7 @@ public struct RemuxPlan: Equatable, Sendable {
         let chapterFile = try chapters ?? request.shiftedChaptersFile()
         let sources = self.sources
         if format == .mkv {
-            var args = ["-o", output.path, "--title", request.options.title]
+            var args = ["-o", output.path, "--title", setsTitleAfterMux ? "" : request.options.title]
             if let scale = mkvTimestampScale, scale != 1_000_000 {
                 args += ["--timestamp-scale", String(scale)]
             }
@@ -354,7 +356,7 @@ public struct RemuxPlan: Equatable, Sendable {
             args += ["-map", "\(sources.firstIndex(of: track.source)!):\(index)"]
         }
         args += ["-map_metadata", "0", "-map_chapters", chapterFile != nil ? String(sources.count) : request.chaptersSource.flatMap { sources.firstIndex(of: $0) }.map(String.init) ?? "-1",
-                 "-c:v", "copy", "-c:a", "copy", "-strict", "-2", "-metadata", "title=" + request.options.title]
+                 "-c:v", "copy", "-bsf:v", VideoTimestamps.increasingDTS, "-c:a", "copy", "-strict", "-2", "-metadata", "title=" + request.options.title]
         if let writingApplication { args += ["-metadata", "encoding_tool=" + writingApplication] }
         if writeColorRecord || tracks.first?.needsMP4ColorRecord == true { args += ["-movflags", "+write_colr"] }
         if let video = tracks.first, video.codec == "hevc" { args += ["-tag:v", video.mp4HEVCSampleEntry] }

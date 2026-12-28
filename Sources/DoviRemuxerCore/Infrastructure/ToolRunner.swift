@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import Synchronization
 
 public struct ToolFailure: LocalizedError {
     public let command: ToolCommand
@@ -7,9 +8,12 @@ public struct ToolFailure: LocalizedError {
     public let stage: String
     /// Every tool that failed in the pipeline. A failing consumer also breaks its producer.
     var failures: [String] = []
+    /// First error reported by the tool, for example a full disk.
+    var reason: String?
     public var errorDescription: String? {
-        failures.count > 1 ? localized("Tools failed: \(failures.joined(separator: ", ")). See the log for stage \(stage).") :
+        let failure = failures.count > 1 ? localized("Tools failed: \(failures.joined(separator: ", ")). See the log for stage \(stage).") :
         localized("\(command.executable.lastPathComponent) exited with code \(exitCode). See the log for stage \(stage).")
+        return [failure, reason].compactMap { $0 }.joined(separator: " ")
     }
 }
 
@@ -204,10 +208,15 @@ public final class ToolRunner: @unchecked Sendable {
             }
             if stopping { for process in children { Self.signalGroup(process, SIGKILL) } }
         }
+        let reasons = Mutex<[URL: String]>([:])
         func read(_ handle: FileHandle, executable: URL, collect: Bool) {
             let tool = executable.lastPathComponent
             let role = toolRoles[executable] ?? tool
             let record: @Sendable (String) -> Void = { line in
+                // A broken pipe only follows from the failure of the next tool.
+                if let error = line.range(of: "Error"), !line.contains("Broken pipe") {
+                    reasons.withLock { if $0[executable] == nil { $0[executable] = String(line[error.lowerBound...]) } }
+                }
                 let counter = tracker?.consume(tool: role, message: line, pid: children[0].processIdentifier) ?? false
                 log(LogEvent(job: job, stage: stage, source: source, level: .tool, message: line, tool: tool, toolRole: role, detailedOnly: counter))
             }
@@ -277,9 +286,10 @@ public final class ToolRunner: @unchecked Sendable {
         try checkCancellation()
         for (i, p) in children.enumerated() {
             guard commands[i].allowedExitCodes.contains(p.terminationStatus) else {
-                let failures = zip(commands, children).filter { !$0.allowedExitCodes.contains($1.terminationStatus) }
-                    .map { "\($0.executable.lastPathComponent) (\($1.terminationStatus))" }
-                throw ToolFailure(command: commands[i], exitCode: p.terminationStatus, stage: stage, failures: failures)
+                let failed = zip(commands, children).filter { !$0.allowedExitCodes.contains($1.terminationStatus) }
+                throw ToolFailure(command: commands[i], exitCode: p.terminationStatus, stage: stage,
+                                  failures: failed.map { "\($0.executable.lastPathComponent) (\($1.terminationStatus))" },
+                                  reason: reasons.withLock { reasons in failed.compactMap { reasons[$0.0.executable] }.first })
             }
             if p.terminationStatus == 1 && commands[i].executable.lastPathComponent == "mkvmerge" {
                 log(LogEvent(job: job, stage: stage, source: source, level: .warning, message: localized("Tool completed the stage with warnings.")))

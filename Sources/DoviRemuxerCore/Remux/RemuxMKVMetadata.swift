@@ -124,8 +124,11 @@ enum RemuxMKVMetadata {
         return a
     }
 
-    static func identify(_ url: URL, tools: Tools, runner: ToolRunner, log: @escaping LogSink) throws -> [String: Any] {
-        let data = try tools.metadata.read(url, query: .mkvIdentify, tools: tools, runner: runner, log: log)
+    /// An in-place edit can keep the file stamp on a volume with whole-second dates, such as HFS+. Read an edited file again.
+    static func identify(_ url: URL, edited: Bool = false, tools: Tools, runner: ToolRunner, log: @escaping LogSink) throws -> [String: Any] {
+        let query = MediaMetadataCache.Query.mkvIdentify
+        let data = try edited ? query.run(url, tools: tools, runner: runner, log: log)
+            : tools.metadata.read(url, query: query, tools: tools, runner: runner, log: log)
         guard let document = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw DoviRemuxerError(localized("Cannot verify remux output."))
         }
