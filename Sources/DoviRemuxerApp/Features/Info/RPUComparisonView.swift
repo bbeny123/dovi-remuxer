@@ -21,7 +21,9 @@ struct RPUComparisonView: View {
         .onAppear { info.inherit(context.session) }
         .task(id: request) { await info.refreshRPUAvailability(request, context: context) }
         .task(id: info.automaticReadTrigger(context)) {
-            do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
+            try? await Task.sleep(for: .milliseconds(40))
+            // The task can be cancelled after the sleep ends. A cancelled refresh would block the next one.
+            guard !Task.isCancelled else { return }
             info.refresh(context: context, queue: queue)
         }
         .onChange(of: info.scanning) { if !info.scanning { info.refresh(context: context, queue: queue) } }
